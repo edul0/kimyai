@@ -5116,6 +5116,8 @@ def start_preview_server(api, port: int = 8799) -> int | None:
             path = path.split("?", 1)[0].split("#", 1)[0]
             path = urllib.parse.unquote(path)
             parts = [p for p in path.split("/") if p and p not in (".", "..")]
+            if parts and parts[0] == "_kemy_l2d":   # modelos Live2D do usuário (só esta pasta)
+                return os.path.join(str(config_dir() / "live2d"), *parts[1:])
             root = getattr(api, "_preview_dir", "") or str(Path.home())
             return os.path.join(root, *parts)
 
@@ -7962,6 +7964,80 @@ class WebApi:
                 self._msg("kemy", "Li o arquivo mas não achei dados novos pra guardar.")
             self._state("idle")
         threading.Thread(target=work, daemon=True).start()
+
+    # ===================== LIVE2D: modelo animado escolhido pelo usuário =====================
+    def _l2d_pref(self) -> Path:
+        return config_dir() / "kemy_l2d_model.txt"
+
+    def live2d_model_url(self) -> str:
+        """URL local do modelo Live2D escolhido ('' = modelo padrão). Servido pelo servidor local."""
+        try:
+            rel = self._l2d_pref().read_text(encoding="utf-8").strip()
+            base = (config_dir() / "live2d").resolve()
+            alvo = (base / rel).resolve()
+            if not rel or base not in alvo.parents or not alvo.is_file():
+                return ""
+            self._start_preview()
+            if not self._preview_port:
+                return ""
+            return f"http://127.0.0.1:{self._preview_port}/_kemy_l2d/" + urllib.parse.quote(rel)
+        except Exception:
+            return ""
+
+    def choose_live2d_model(self) -> None:
+        """Escolhe um modelo Live2D baixado (Booth/nizima): o usuário aponta o .model3.json, a Kemy
+        copia a PASTA do modelo pra dela (texturas, física, movimentos) e passa a usá-lo."""
+        try:
+            res = self.window.create_file_dialog(webview_open_dialog(),
+                                                 file_types=("Modelo Live2D (*.model3.json)", "Todos (*.*)"))
+        except Exception:
+            try:
+                res = self.window.create_file_dialog(webview_open_dialog())
+            except Exception:
+                res = None
+        if not res:
+            return
+        src = Path(res[0] if isinstance(res, (list, tuple)) else res)
+        if not src.name.lower().endswith(".model3.json"):
+            self._msg("kemy", "Esse não é um modelo Live2D. Escolhe o arquivo que termina em .model3.json "
+                      "(fica dentro da pasta do modelo que você baixou e descompactou). Modelos antigos "
+                      "(.model.json, Cubism 2) não são suportados.")
+            return
+        pasta = src.parent
+        try:
+            arqs = [f for f in pasta.rglob("*") if f.is_file()]
+            total = sum(f.stat().st_size for f in arqs)
+        except Exception as exc:
+            self._msg("sys", f"Não consegui ler a pasta do modelo: {exc}", store=False)
+            return
+        if len(arqs) > 3000 or total > 300 * 1024 * 1024:   # protege de copiar uma pasta gigante por engano
+            self._msg("kemy", "Essa pasta é grande demais pra ser só um modelo (mais de 300 MB ou 3000 arquivos). "
+                      "Coloca o modelo numa pasta só dele e escolhe de novo.")
+            return
+        nome = re.sub(r"[^\w.-]+", "_", pasta.name).strip("._")[:40] or "modelo"
+        dest = config_dir() / "live2d" / nome
+        try:
+            if dest.exists():
+                shutil.rmtree(dest)
+            shutil.copytree(pasta, dest)
+            self._l2d_pref().write_text(f"{nome}/{src.name}", encoding="utf-8")
+        except Exception as exc:
+            self._msg("sys", f"Falha ao copiar o modelo: {exc}", store=False)
+            return
+        url = self.live2d_model_url()
+        if not url:
+            self._msg("sys", "Modelo copiado, mas o servidor local não subiu. Reinicia a Kemy.", store=False)
+            return
+        self._js(f"useLocalL2D({json.dumps(url)})")
+        self._msg("kemy", f"Modelo '{pasta.name}' instalado! Carregando ela agora…")
+
+    def reset_live2d_model(self) -> None:
+        try:
+            self._l2d_pref().unlink()
+        except Exception:
+            pass
+        self._js("useLocalL2D('')")
+        self._msg("sys", "Voltei pro modelo Live2D padrão.", store=False)
 
     def import_env(self) -> None:
         try:

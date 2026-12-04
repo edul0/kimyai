@@ -611,6 +611,7 @@
   html.avatar-neon .neon-avatar{display:block}
   html.avatar-neon #svgAvatar{display:none!important}
   html.l2d-on .neon-avatar{display:none!important}
+  html.l2d-on #svgAvatar{display:none!important}
   .neon-svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 0 12px rgba(255,31,90,.28)) drop-shadow(0 0 4px rgba(139,92,255,.5))}
   .neon-avatar.kn-off .neon-svg{filter:grayscale(1);opacity:.55}
   html.avatar-neon .cy-scan{inset:8px}
@@ -1615,14 +1616,15 @@
   }
   var L2D_DEFAULT="https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display/test/assets/haru/haru_greeter_t03.model3.json";
   function _l2dModelUrl(){
+    if(window._l2dLocalUrl && /^http:\/\/127\.0\.0\.1:\d+\/_kemy_l2d\//.test(window._l2dLocalUrl)) return window._l2dLocalUrl;
     try{ var u=localStorage.getItem('kemyL2DModel')||''; if(/^https:\/\/[^\s"'<>]+\.model3\.json(\?[^\s"'<>]*)?$/i.test(u)) return u; }catch(e){}
     return L2D_DEFAULT;
   }
   // VIDA: ela segue o cursor com os olhos e a cabeça; parada, olha em volta sozinha de vez em quando
-  function _l2dAlive(model, app){
+  function _l2dAlive(app){
     var cv=app.view, last=Date.now();
-    function olhar(cx, cy){ var r=cv.getBoundingClientRect(); if(!r.width) return;
-      model.focus((cx-r.left)*(app.renderer.width/r.width), (cy-r.top)*(app.renderer.height/r.height)); }
+    function olhar(cx, cy){ var m=window._l2dModel, r=cv.getBoundingClientRect(); if(!m||!r.width) return;
+      m.focus((cx-r.left)*(app.renderer.width/r.width), (cy-r.top)*(app.renderer.height/r.height)); }
     window.addEventListener('mousemove', function(ev){ last=Date.now(); try{ olhar(ev.clientX, ev.clientY); }catch(e){} }, {passive:true});
     setInterval(function(){
       if(Date.now()-last < 4000) return;
@@ -1633,47 +1635,62 @@
     }, 2600);
   }
   function setL2DModel(){
+    if(window.pywebview&&pywebview.api&&pywebview.api.choose_live2d_model){ pywebview.api.choose_live2d_model(); return; }
     var atual=''; try{ atual=localStorage.getItem('kemyL2DModel')||''; }catch(e){}
-    var u=prompt('Cole o link (https) do arquivo .model3.json do modelo Live2D que você quer pra Kemy.\nDeixe vazio pra voltar ao modelo padrão.', atual);
+    var u=prompt('Cole o link (https) do arquivo .model3.json do modelo Live2D.\nDeixe vazio pra voltar ao modelo padrão.', atual);
     if(u===null) return;
     u=(u||'').trim();
     try{
       if(!u){ localStorage.removeItem('kemyL2DModel'); }
       else if(/^https:\/\/[^\s"'<>]+\.model3\.json(\?[^\s"'<>]*)?$/i.test(u)){ localStorage.setItem('kemyL2DModel', u); }
       else { addMsg('sys','Link inválido: precisa ser https e terminar em .model3.json (modelo Live2D Cubism 3/4).'); return; }
-      localStorage.setItem('kemyLive2D','on');
     }catch(e){}
-    addMsg('sys','Modelo salvo. Recarregando a Kemy…'); setTimeout(function(){ location.reload(); }, 600);
+    useLocalL2D(window._l2dLocalUrl||'');
+  }
+  // chamado pelo Python ao instalar um modelo do PC ('' = voltar ao padrão): liga o Live2D e troca na hora
+  function useLocalL2D(url){
+    window._l2dLocalUrl=url||'';
+    try{ localStorage.setItem('kemyLive2D','on'); }catch(e){}
+    if(window._l2dApp){ _l2dLoadModel(_l2dModelUrl()); } else { loadLive2D(); }
   }
   function loadLive2D(){
     if(window.__l2dStarted) return; window.__l2dStarted=true;
-    _loadScript("https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js")
+    var pergunta=(window.pywebview&&pywebview.api&&pywebview.api.live2d_model_url)
+      ? pywebview.api.live2d_model_url().then(function(u){ if(u && !window._l2dLocalUrl) window._l2dLocalUrl=u; }).catch(function(){})
+      : Promise.resolve();
+    pergunta
+      .then(function(){ return _loadScript("https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js"); })
       .then(function(){ return _loadScript("https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js"); })
       .then(function(){ return _loadScript("https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js"); })
       .then(_startL2D)
-      .catch(function(e){ console.log('Live2D libs falharam, mantendo SVG:',e); });
+      .catch(function(e){ window.__l2dStarted=false; console.log('Live2D libs falharam, mantendo o avatar leve:',e);
+        addMsg('sys','Não consegui baixar o motor do Live2D (precisa de internet). Mantive o avatar leve.'); });
   }
   function _startL2D(){
     try{
       if(!window.PIXI||!window.PIXI.live2d){ return; }
-      var MODEL=_l2dModelUrl();
-      var W=190,H=220, box=document.getElementById('l2dwrap');
-      var app=new PIXI.Application({view:document.getElementById('l2d'),width:W,height:H,backgroundAlpha:0,antialias:true});
+      var app=new PIXI.Application({view:document.getElementById('l2d'),width:190,height:220,backgroundAlpha:0,antialias:true});
       window._l2dApp=app;
-      PIXI.live2d.Live2DModel.from(MODEL).then(function(model){
-        app.stage.addChild(model);
-        box.style.display='flex';
-        var sv=document.getElementById('svgAvatar'); if(sv) sv.style.display='none';
-        window._l2dModel=model; document.documentElement.classList.add('l2d-on');
-        window._l2dFit=function(){ var w=app.renderer.width,h=app.renderer.height;
-          model.anchor.set(0.5,0.0); var s=(w/model.width)*1.3; model.scale.set(s); model.x=w/2; model.y=-h*0.05; };
+      app.ticker.add(function(){ var m=window._l2dModel; if(!m) return;
+        try{ m.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', window._l2dMouth); }catch(e){} });
+      _l2dAlive(app);
+      _l2dLoadModel(_l2dModelUrl());
+    }catch(e){ console.log('Live2D init falhou, mantendo o avatar leve:',e); }
+  }
+  // carrega (ou TROCA) o modelo sem recarregar o app; se o novo falhar, mantém o anterior
+  function _l2dLoadModel(url){
+    var app=window._l2dApp, box=document.getElementById('l2dwrap'); if(!app) return;
+    PIXI.live2d.Live2DModel.from(url).then(function(model){
+      var velho=window._l2dModel;
+      if(velho){ app.stage.removeChild(velho); try{ velho.destroy(); }catch(e){} }
+      app.stage.addChild(model);
+      box.style.display='flex';
+      window._l2dModel=model; document.documentElement.classList.add('l2d-on');
+      window._l2dFit=function(){ var w=app.renderer.width,h=app.renderer.height;
+        model.anchor.set(0.5,0.0); var s=(w/model.width)*1.3; model.scale.set(s); model.x=w/2; model.y=-h*0.05; };
         window._l2dFit();
-        app.ticker.add(function(){
-          try{ model.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', window._l2dMouth); }catch(e){}
-        });
-        _l2dAlive(model, app);
-      }).catch(function(e){ console.log('Live2D model falhou, usando SVG:',e); });
-    }catch(e){ console.log('Live2D init falhou, usando SVG:',e); }
+    }).catch(function(e){ console.log('Live2D model falhou:',e);
+      addMsg('sys','Esse modelo Live2D não abriu (arquivo faltando ou versão antiga Cubism 2). '+(window._l2dModel?'Mantive o anterior.':'Mantive o avatar leve.')); });
   }
   // ===================== AVATAR NEON (estilo Edgerunners): a Kemy VIVA, feita em código =====================
   // Personagem original da Kemy na linguagem visual de cacos neon (rosa-choque, verde, silhueta preta,
