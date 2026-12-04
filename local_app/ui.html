@@ -621,12 +621,25 @@
   /* avatar emo gótica (retrato): enquadra o rosto no círculo; sem boca/ponto desenhados por cima */
   .avatar .kemy-chibi{width:170%;height:170%;left:-35%;top:-22%;object-fit:cover}
   .chibi-mouth,.avatar.has-chibi::before{display:none}
+
+  /* ===== LIMPEZA: menos ruído, uma identidade só ===== */
+  .topcontext,.aihealth{display:none!important}
+  .welcome::before{display:none!important}                 /* logo "K" duplicava o avatar */
+  .welcome h2::before{display:none!important}              /* selo "KEMY DESKTOP · AGENTE LOCAL" */
+  .welcome{padding-top:6px;padding-bottom:18px}
+  .welcome p{margin-bottom:16px}
+  .wchips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:620px;margin:0 auto}
+  .wchip{max-width:none}
+  .wchips .wchip:last-child{grid-column:auto!important;padding:15px 16px 14px 54px!important;text-align:left!important;justify-content:flex-start!important}
+  .wchips .wchip:last-child>*{text-align:left!important}
+  .top .iconbtn{padding:7px 9px}
+  .top .iconbtn>span:not(.badge){display:none}            /* topo só com ícones (rótulo no tooltip) */
 </style>
 </head>
 <body class="idle">
   <div class="app">
     <aside class="side">
-      <div class="brand"><b>Kemy</b><small>· local</small></div>
+      <div class="brand"><b>Kemy</b></div>
       <button class="newbtn" onclick="api('new_convo')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Nova conversa</button>
       <div class="lbl">CONVERSAS</div>
       <div class="convos" id="convos"></div>
@@ -665,7 +678,6 @@
             <button onclick="api('list_versions');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>Linha do tempo (versões)</button>
             <div class="menulbl">Avatar & Voz</div>
             <button onclick="toggleAvatar();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><line x1="3" y1="3" x2="21" y2="21"/></svg>Ocultar / mostrar avatar</button>
-            <button onclick="toggleAvatarStyle();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 7 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z"/></svg>Avatar: Neon animada / Chibi</button>
             <button onclick="toggleLive2D();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M8 14c2 2 6 2 8 0"/><path d="M9 9h.01M15 9h.01"/></svg>Live2D animado (liga/desliga)</button>
             <button onclick="setL2DModel();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/><path d="M18 3l3 3-3 3"/></svg>Trocar modelo animado (Live2D)</button>
             <button onclick="openVoice();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/></svg>Voz da Kemy</button>
@@ -676,22 +688,15 @@
             <div class="menulbl">Conexões</div>
             <button onclick="api('connect_mobile');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>Conectar celular</button>
             <button onclick="api('cloud_sync');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a4 4 0 0 0-7.7-1.3A3.5 3.5 0 1 0 8 16h9a3 3 0 0 0 1-5.8z"/><path d="M12 12v6m0 0l-2-2m2 2l2-2"/></svg>Sincronizar na nuvem</button>
-            <button onclick="api('cloud_sql');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>Configurar nuvem (SQL)</button>
             <button onclick="api('show_obs_url');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>Overlay pro OBS</button>
             <button onclick="api('vts_connect');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/></svg>Conectar VTube Studio</button>
-            <button onclick="api('vts_test');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9.5" x2="9.01" y2="9.5"/><line x1="15" y1="9.5" x2="15.01" y2="9.5"/></svg>Testar boca (VTS)</button>
             <div class="menulbl">Sistema</div>
             <button onclick="api('full_diagnostic');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/><circle cx="12" cy="12" r="10" opacity=".25"/></svg>Diagnóstico completo (testar tudo)</button>
             <button onclick="api('help_kemy');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 2.5"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>O que a Kemy faz</button>
             <button onclick="api('me_panel');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Painel de mim (o que ela sabe)</button>
-            <button onclick="api('show_memory');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 0-7 7c0 3 2 4 2 7h10c0-3 2-4 2-7a7 7 0 0 0-7-7z"/><line x1="9" y1="21" x2="15" y2="21"/></svg>Minha memória (ver/limpar)</button>
             <button onclick="api('export_chat');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/></svg>Exportar conversa</button>
-            <button onclick="api('test_providers');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Testar IAs (diagnóstico)</button>
-            <button onclick="api('show_telemetry');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>Telemetria (latência/falhas)</button>
-            <button onclick="api('self_benchmark');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Prova da Kemy (auto-avaliação)</button>
             <button onclick="api('toggle_econ');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5a2.5 2.5 0 0 0-2.5-1.5c-1.4 0-2.5.7-2.5 2s1.1 1.8 2.5 2 2.5.6 2.5 2-1.1 2-2.5 2a2.5 2.5 0 0 1-2.5-1.5M12 6.5v11"/></svg>Modo econômico (poupa tokens)</button>
             <button onclick="api('import_ai_data');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Importar dados de outra IA</button>
-            <button onclick="api('git_undo');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>Desfazer última alteração</button>
             <button onclick="openSettings();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Configurações (chaves, Minecraft…)</button>
             <button id="updItem" onclick="doUpdate();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg><span class="lab">Atualizar a Kemy</span></button>
           </div>
@@ -1042,8 +1047,7 @@
     ["Crie um site","faça uma landing page moderna pra uma cafeteria premium"],
     ["Monte um sistema","crie um ERP completo de oficina com vendas, estoque e ordens de serviço"],
     ["Gere uma arte","crie um post de Black Friday pra minha loja, estilo moderno"],
-    ["Jogue comigo","entra no minecraft"],
-    ["O que você faz?","__help__"]
+    ["Jogue comigo","entra no minecraft"]
   ];
   function showWelcome(){
     var c=document.getElementById('chat'); if(!c||c.children.length) return;
