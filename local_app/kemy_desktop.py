@@ -8190,6 +8190,25 @@ class WebApi:
             return achada
         return "spotify:search:" + urllib.parse.quote("Wake Up to Reality")
 
+    def _work_music_url(self) -> str:
+        """URL que JÁ ABRE TOCANDO no YouTube: link do YouTube salvo pelo usuário (playlist/vídeo), ou a
+        música 'Wake Up to Reality' emendando num mix automático (list=RD...)."""
+        try:
+            v = (config_dir() / "kemy_playlist_trabalho.txt").read_text(encoding="utf-8").strip()
+        except Exception:
+            v = ""
+        mv = re.search(r"[?&]v=([\w-]{11})", v)
+        ml = re.search(r"[?&]list=([\w-]+)", v)
+        if re.match(r"https://(www\.|music\.)?youtube\.com/|https://youtu\.be/", v) and (mv or ml):
+            vid = mv.group(1) if mv else ""
+            if ml and vid:
+                return f"https://www.youtube.com/watch?v={vid}&list={ml.group(1)}&autoplay=1"
+            if ml:   # só playlist: começa pelo 1º vídeo dela
+                return f"https://www.youtube.com/watch?list={ml.group(1)}&index=1&autoplay=1"
+            return f"https://www.youtube.com/watch?v={vid}&list=RD{vid}&autoplay=1"
+        vid = youtube_first_video("Wake Up to Reality")
+        return f"https://www.youtube.com/watch?v={vid}&list=RD{vid}&autoplay=1" if vid else ""
+
     def _find_playlist(self, nome: str) -> str:
         """Acha a playlist pública no Spotify pela web (sem login/chave) e guarda pra próxima vez."""
         try:
@@ -8261,15 +8280,17 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
         m = re.search(r"(?i)minha playlist (?:de|do) trabalho (?:é|e)\s+(\S+)", t)
         if m:   # 'minha playlist de trabalho é <link do spotify>'
             link = m.group(1).strip()
-            if re.fullmatch(r"(https://open\.spotify\.com/(?:intl-[\w-]+/)?playlist/[A-Za-z0-9]+(?:\?[\w=&.-]*)?|spotify:playlist:[A-Za-z0-9]+)", link):
+            if re.match(r"https://((www\.|music\.)?youtube\.com/\S*[?&](v|list)=[\w-]+|youtu\.be/[\w-]{11})", link):
                 (config_dir() / "kemy_playlist_trabalho.txt").write_text(link, encoding="utf-8")
                 self._say_reply("Anotado! Essa é a sua playlist do modo trabalho.")
             else:
-                self._say_reply("Esse link não parece de playlist do Spotify. Copia em Compartilhar > Copiar link da playlist.")
+                self._say_reply("Esse link não parece do YouTube. Abre a playlist no YouTube Music e copia o link da barra de endereço.")
             return True
         if getattr(self, "work_mode", False) and re.fullmatch(
                 r"(?i)\s*(iniciar|inicia|come[çc]a|play|d[aá] (o )?play|toca(r)?|solta o som|m[uú]sica)[.!]?\s*", t):
-            threading.Thread(target=self._media_play, daemon=True).start()   # no modo trabalho: 'iniciar' = play
+            url = self._work_music_url()   # no modo trabalho: 'iniciar' = abre tocando
+            if url:
+                webbrowser.open(url)
             self._say_reply("Dando o play, " + (self._tratamento() or "senhor") + ".")
             return True
         if self._ROTINA_FIM.search(t):
@@ -8279,27 +8300,20 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
         if not self._ROTINA_TRABALHO.search(t):
             return False
         self.work_mode = True
-        alvo = self._work_playlist()
-        mp = re.search(r"playlist[/:]([A-Za-z0-9]+)", alvo)
-        if mp:
-            alvo = "spotify:playlist:" + mp.group(1)   # abre direto no APP do Spotify, não no navegador
+        url = self._work_music_url()
+        mp = bool(url)
         try:
-            if os.name == "nt":
-                os.startfile(alvo)
-                if mp:   # Spotify não tem link 'abre tocando': aperta a tecla de mídia Play depois que ele carrega
-                    threading.Timer(3.0, self._media_play).start()
-            else:
-                webbrowser.open(alvo)
+            webbrowser.open(url or ("https://music.youtube.com/search?q=" + urllib.parse.quote("Wake Up to Reality")))
         except Exception:
-            webbrowser.open("https://open.spotify.com/search/" + urllib.parse.quote("Wake Up to Reality"))
+            mp = False
         log_telemetry({"ev": "rotina", "nome": "trabalho"})
         trat = self._tratamento() or "senhor"
         if mp:
             self._say_reply(f"Bem-vindo de volta, {trat}. Modo trabalho ativado: sua playlist já vai começar a tocar "
                             "e eu não vou te interromper. Quando terminar, é só dizer \"fim do expediente\".")
         else:
-            self._say_reply(f"Bem-vindo de volta, {trat}. Modo trabalho ativado. Abri o Spotify na busca da Wake Up to "
-                            "Reality; pra eu já dar o play nela, me diga uma vez: minha playlist de trabalho é, e cole o link.")
+            self._say_reply(f"Bem-vindo de volta, {trat}. Modo trabalho ativado. Não achei a música agora, então abri "
+                            "a busca no YouTube Music. Se quiser, me diga: minha playlist de trabalho é, e cole o link.")
         return True
 
     def _clap_pref(self) -> Path:
