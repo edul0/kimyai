@@ -5788,6 +5788,10 @@ class WebApi:
             remote = m.group(1) if m else ""
             if remote and not remote.startswith(local) and not local.startswith(remote):
                 self._js("setUpdate(true)")
+                # atualiza SOZINHA (baixa a versão nova e reinicia); KEMY_AUTO_UPDATE=0 desliga
+                if os.environ.get("KEMY_AUTO_UPDATE", "1") != "0" and not self.busy:
+                    self._msg("sys", "Tem versão nova da Kemy — atualizando sozinha…", store=False)
+                    self._do_update()
         except Exception:
             pass
 
@@ -8183,14 +8187,41 @@ class WebApi:
             pass
         return "spotify:search:" + urllib.parse.quote("Wake Up to Reality")
 
-    @staticmethod
-    def _media_play() -> None:
-        """Tecla de mídia Play/Pause do Windows (o Spotify obedece mesmo em segundo plano)."""
+    _PS_SPOTIFY_PLAY = r"""
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]
+function Await($op,$t){$x=$asTask.MakeGenericMethod($t).Invoke($null,@($op));$x.Wait(-1)|Out-Null;$x.Result}
+$M=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
+$mgr=Await ($M::RequestAsync()) ($M)
+$s=$mgr.GetSessions()|?{$_.SourceAppUserModelId -like '*Spotify*'}|Select -First 1
+if(-not $s){'NOSESSION';exit}
+if("$($s.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing'){'PLAYING';exit}
+$ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
+"""
+
+    def _media_play(self) -> None:
+        """Dá play no Spotify de forma CONFIÁVEL pelo controle de mídia oficial do Windows: pergunta se já
+        está tocando e só manda 'tocar' se não estiver (nunca pausa por engano). Tenta por ~20s, enquanto
+        o Spotify termina de abrir. Sem isso disponível, cai pra tecla de mídia Play."""
+        for _ in range(7):
+            try:
+                r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                                    self._PS_SPOTIFY_PLAY], capture_output=True, text=True, timeout=12,
+                                   **proc_quiet())
+                out = (r.stdout or "").strip()
+            except Exception:
+                out = "ERRO"
+            if out == "PLAYING":
+                return
+            if out.startswith("ERRO") or (r.returncode != 0 and not out):
+                break   # sem o controle de mídia: usa a tecla
+            time.sleep(3)   # NOSESSION (abrindo) ou TRIED (confere de novo se começou a tocar)
         try:
             import ctypes
             u32 = ctypes.windll.user32   # type: ignore[attr-defined]
-            u32.keybd_event(0xB3, 0, 0, 0)   # VK_MEDIA_PLAY_PAUSE down
-            u32.keybd_event(0xB3, 0, 2, 0)   # up
+            u32.keybd_event(0xB3, 0, 0, 0)   # VK_MEDIA_PLAY_PAUSE
+            u32.keybd_event(0xB3, 0, 2, 0)
         except Exception:
             pass
 
@@ -8235,7 +8266,7 @@ class WebApi:
             if os.name == "nt":
                 os.startfile(alvo)
                 if mp:   # Spotify não tem link 'abre tocando': aperta a tecla de mídia Play depois que ele carrega
-                    threading.Timer(6.0, self._media_play).start()
+                    threading.Timer(3.0, self._media_play).start()
             else:
                 webbrowser.open(alvo)
         except Exception:
