@@ -7969,8 +7969,25 @@ class WebApi:
     def _l2d_pref(self) -> Path:
         return config_dir() / "kemy_l2d_model.txt"
 
+    def _install_bundled_l2d(self) -> None:
+        """1ª execução: instala a modelo animada que vem com o app (MaoGoth) como padrão."""
+        try:
+            if self._l2d_pref().exists():
+                return
+            for src in (ROOT_DIR / "assets" / "live2d" / "MaoGoth",
+                        Path(__file__).resolve().parent / "assets" / "live2d" / "MaoGoth"):
+                if (src / "MaoGoth.model3.json").is_file():
+                    dest = config_dir() / "live2d" / "MaoGoth"
+                    if not dest.exists():
+                        shutil.copytree(src, dest)
+                    self._l2d_pref().write_text("MaoGoth/MaoGoth.model3.json", encoding="utf-8")
+                    return
+        except Exception:
+            pass
+
     def live2d_model_url(self) -> str:
-        """URL local do modelo Live2D escolhido ('' = modelo padrão). Servido pelo servidor local."""
+        """URL local do modelo Live2D escolhido (ou o padrão embutido). Servido pelo servidor local."""
+        self._install_bundled_l2d()
         try:
             rel = self._l2d_pref().read_text(encoding="utf-8").strip()
             base = (config_dir() / "live2d").resolve()
@@ -8036,8 +8053,8 @@ class WebApi:
             self._l2d_pref().unlink()
         except Exception:
             pass
-        self._js("useLocalL2D('')")
-        self._msg("sys", "Voltei pro modelo Live2D padrão.", store=False)
+        self._js(f"useLocalL2D({json.dumps(self.live2d_model_url())})")
+        self._msg("sys", "Voltei pra modelo animada padrão da Kemy.", store=False)
 
     def import_env(self) -> None:
         try:
