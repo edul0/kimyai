@@ -8197,6 +8197,8 @@ class WebApi:
             v = (config_dir() / "kemy_playlist_trabalho.txt").read_text(encoding="utf-8").strip()
         except Exception:
             v = ""
+        if not re.match(r"https://((www\.|music\.)?youtube\.com|youtu\.be)/", v):
+            v = "https://music.youtube.com/playlist?list=PLmycyaG0MM3AnVyd58p5b-FYmgLSebowB"   # Wake Up to Reality (padrão)
         mv = re.search(r"[?&]v=([\w-]{11})", v)
         ml = re.search(r"[?&]list=([\w-]+)", v)
         if re.match(r"https://(www\.|music\.)?youtube\.com/|https://youtu\.be/", v) and (mv or ml):
