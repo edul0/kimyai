@@ -604,6 +604,18 @@
     95%{transform:translate(-1px,-1px) skewX(-2deg);filter:hue-rotate(25deg)}}
   @media (max-height:760px){.cyber-frame{width:144px;height:144px}.cy-scan{inset:20px}}
   @media (prefers-reduced-motion:reduce){.cy-ring,.cy-ticks,.cy-scan::after,.cyber-frame,.cy-tag em::after{animation:none!important}}
+
+  /* ===== Avatar NEON (padrão): personagem viva em SVG, estilo Edgerunners ===== */
+  .neon-avatar{grid-area:1/1;position:relative;z-index:1;width:196px;height:196px;display:none;cursor:pointer;
+    -webkit-tap-highlight-color:transparent}
+  html.avatar-neon .neon-avatar{display:block}
+  html.avatar-neon #svgAvatar{display:none!important}
+  html.l2d-on .neon-avatar{display:none!important}
+  .neon-svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 0 12px rgba(255,31,90,.28)) drop-shadow(0 0 4px rgba(139,92,255,.5))}
+  .neon-avatar.kn-off .neon-svg{filter:grayscale(1);opacity:.55}
+  html.avatar-neon .cy-scan{inset:8px}
+  body.overlay .neon-avatar{width:50vh;height:50vh}
+  @media (max-height:760px){.neon-avatar{width:156px;height:156px}}
 </style>
 </head>
 <body class="idle">
@@ -648,7 +660,9 @@
             <button onclick="api('list_versions');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>Linha do tempo (versões)</button>
             <div class="menulbl">Avatar & Voz</div>
             <button onclick="toggleAvatar();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><line x1="3" y1="3" x2="21" y2="21"/></svg>Ocultar / mostrar avatar</button>
-            <button onclick="toggleLive2D();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M8 14c2 2 6 2 8 0"/><path d="M9 9h.01M15 9h.01"/></svg>Live2D (modo mais pesado)</button>
+            <button onclick="toggleAvatarStyle();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 7 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z"/></svg>Avatar: Neon animada / Chibi</button>
+            <button onclick="toggleLive2D();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M8 14c2 2 6 2 8 0"/><path d="M9 9h.01M15 9h.01"/></svg>Live2D animado (liga/desliga)</button>
+            <button onclick="setL2DModel();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/><path d="M18 3l3 3-3 3"/></svg>Trocar modelo animado (Live2D)</button>
             <button onclick="openVoice();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/></svg>Voz da Kemy</button>
             <button onclick="api('toggle_wake');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12a10 10 0 0 1 20 0"/><path d="M6 12a6 6 0 0 1 12 0"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>Ei Kemy (wake word)</button>
             <button onclick="api('toggle_clap');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13l-1.5-6a1.4 1.4 0 0 1 2.7-.7L11 12"/><path d="M11 12l-1.2-7.2a1.4 1.4 0 0 1 2.8-.4L14 11"/><path d="M14 11l.4-4.5a1.4 1.4 0 0 1 2.8.3L17 14c0 4-2.5 7-6.5 7-2.4 0-4-1.3-5-3.5L4 13.5a1.4 1.4 0 0 1 2.5-1.2L8 15"/><path d="M19 3l1.5-1.5M21 7h1.5M17.5 2V.5"/></svg>Palmas acordam a Kemy (clap-clap)</button>
@@ -740,6 +754,7 @@
             <path d="M64 109l-5 7 5 7" fill="none" stroke="#a77cff" stroke-width="1.4" opacity=".8"/>
           </svg>
         </div>
+        <div class="neon-avatar" id="neonAvatar" title="Kemy"></div>
         <span class="cy-scan" aria-hidden="true"></span>
         </div>
         <div class="cy-tag" aria-hidden="true"><b>KEMY</b><i>//</i><em id="cyState">ONLINE</em></div>
@@ -1037,6 +1052,12 @@
   // tema claro/escuro (persistido)
   function applyTheme(){ try{ var t=localStorage.getItem('kemytheme'); document.documentElement.classList.toggle('light', t==='light'); }catch(e){} }
   function toggleTheme(){ try{ var on=document.documentElement.classList.toggle('light'); localStorage.setItem('kemytheme', on?'light':'dark'); }catch(e){} }
+  function applyAvatarStyle(){ try{ document.documentElement.classList.toggle('avatar-neon', localStorage.getItem('kemyAvatarStyle')!=='chibi'); }catch(e){ document.documentElement.classList.add('avatar-neon'); } }
+  function toggleAvatarStyle(){ var neon=!document.documentElement.classList.contains('avatar-neon');
+    try{ localStorage.setItem('kemyAvatarStyle', neon?'neon':'chibi'); }catch(e){}
+    document.documentElement.classList.toggle('avatar-neon', neon);
+    addMsg('sys', neon?'Avatar Neon ligado (animado, estilo Edgerunners).':'Avatar chibi ligado.'); }
+  applyAvatarStyle();
   function applyAvatarPref(){ try{ document.documentElement.classList.toggle('noavatar', localStorage.getItem('kemyavatar')==='off'); }catch(e){} }
   function _refitAvatar(){ try{
     var box=document.getElementById('l2dwrap');
@@ -1592,6 +1613,38 @@
       }
     }catch(e){}
   }
+  var L2D_DEFAULT="https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display/test/assets/haru/haru_greeter_t03.model3.json";
+  function _l2dModelUrl(){
+    try{ var u=localStorage.getItem('kemyL2DModel')||''; if(/^https:\/\/[^\s"'<>]+\.model3\.json(\?[^\s"'<>]*)?$/i.test(u)) return u; }catch(e){}
+    return L2D_DEFAULT;
+  }
+  // VIDA: ela segue o cursor com os olhos e a cabeça; parada, olha em volta sozinha de vez em quando
+  function _l2dAlive(model, app){
+    var cv=app.view, last=Date.now();
+    function olhar(cx, cy){ var r=cv.getBoundingClientRect(); if(!r.width) return;
+      model.focus((cx-r.left)*(app.renderer.width/r.width), (cy-r.top)*(app.renderer.height/r.height)); }
+    window.addEventListener('mousemove', function(ev){ last=Date.now(); try{ olhar(ev.clientX, ev.clientY); }catch(e){} }, {passive:true});
+    setInterval(function(){
+      if(Date.now()-last < 4000) return;
+      try{ var r=cv.getBoundingClientRect();
+        var ang=Math.random()*Math.PI*2, d=(Math.random()<.35?0:1)*(120+Math.random()*260);
+        olhar(r.left+r.width/2+Math.cos(ang)*d, r.top+r.height*0.35+Math.sin(ang)*d*0.6);
+      }catch(e){}
+    }, 2600);
+  }
+  function setL2DModel(){
+    var atual=''; try{ atual=localStorage.getItem('kemyL2DModel')||''; }catch(e){}
+    var u=prompt('Cole o link (https) do arquivo .model3.json do modelo Live2D que você quer pra Kemy.\nDeixe vazio pra voltar ao modelo padrão.', atual);
+    if(u===null) return;
+    u=(u||'').trim();
+    try{
+      if(!u){ localStorage.removeItem('kemyL2DModel'); }
+      else if(/^https:\/\/[^\s"'<>]+\.model3\.json(\?[^\s"'<>]*)?$/i.test(u)){ localStorage.setItem('kemyL2DModel', u); }
+      else { addMsg('sys','Link inválido: precisa ser https e terminar em .model3.json (modelo Live2D Cubism 3/4).'); return; }
+      localStorage.setItem('kemyLive2D','on');
+    }catch(e){}
+    addMsg('sys','Modelo salvo. Recarregando a Kemy…'); setTimeout(function(){ location.reload(); }, 600);
+  }
   function loadLive2D(){
     if(window.__l2dStarted) return; window.__l2dStarted=true;
     _loadScript("https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js")
@@ -1603,7 +1656,7 @@
   function _startL2D(){
     try{
       if(!window.PIXI||!window.PIXI.live2d){ return; }
-      var MODEL="https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display/test/assets/haru/haru_greeter_t03.model3.json";
+      var MODEL=_l2dModelUrl();
       var W=190,H=220, box=document.getElementById('l2dwrap');
       var app=new PIXI.Application({view:document.getElementById('l2d'),width:W,height:H,backgroundAlpha:0,antialias:true});
       window._l2dApp=app;
@@ -1611,16 +1664,168 @@
         app.stage.addChild(model);
         box.style.display='flex';
         var sv=document.getElementById('svgAvatar'); if(sv) sv.style.display='none';
-        window._l2dModel=model;
+        window._l2dModel=model; document.documentElement.classList.add('l2d-on');
         window._l2dFit=function(){ var w=app.renderer.width,h=app.renderer.height;
           model.anchor.set(0.5,0.0); var s=(w/model.width)*1.3; model.scale.set(s); model.x=w/2; model.y=-h*0.05; };
         window._l2dFit();
         app.ticker.add(function(){
           try{ model.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', window._l2dMouth); }catch(e){}
         });
+        _l2dAlive(model, app);
       }).catch(function(e){ console.log('Live2D model falhou, usando SVG:',e); });
     }catch(e){ console.log('Live2D init falhou, usando SVG:',e); }
   }
+  // ===================== AVATAR NEON (estilo Edgerunners): a Kemy VIVA, feita em código =====================
+  // Personagem original da Kemy na linguagem visual de cacos neon (rosa-choque, verde, silhueta preta,
+  // contorno roxo, olhos em máscara). Tudo SVG + JS: leve, offline, sem CDN. Ela segue o cursor com
+  // os olhos e a cabeça, pisca, respira, o cabelo de cacos balança, a boca acompanha a voz de verdade
+  // (kemyMouth), dá glitch quando pensa e apronta umas travessuras quando fica parada.
+  (function(){
+    var NS='http://www.w3.org/2000/svg';
+    var host=document.getElementById('neonAvatar'); if(!host) return;
+    var reduz=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // cacos do cabelo: [pivô x, pivô y, pontos, preenchimento, fase, ganho]
+    var HAIR=[
+      // massa de cabelo por trás (balança pouco) + cacos GROSSOS em volta + pontas verdes que vão junto
+      [100,70,'56,66 38,26 64,40 58,2 88,28 100,-14 114,26 140,0 134,38 164,24 146,62 172,74 128,76 72,76','g',0.4,.35],
+      [72,62,'72,62 14,30 50,78','g',0.0,1.0],[70,82,'70,82 -2,92 58,102','g',1.1,.9],
+      [74,96,'74,96 18,156 72,110','g',2.0,.8],[128,62,'128,62 188,26 150,78','g',2.7,1.0],
+      [130,82,'130,82 202,88 142,102','g',3.5,.9],[126,96,'126,96 182,158 128,110','g',4.2,.8],
+      [88,54,'88,54 66,-14 106,44','g',4.9,1.1],[106,48,'106,48 124,-22 132,54','g',5.6,1.1],
+      [72,62,'24,40 2,22 30,50','v',0.0,1.0],[128,62,'178,36 200,18 172,46','v',2.7,1.0],
+      [88,54,'72,-4 62,-24 80,-6','v',4.9,1.1],[74,96,'24,146 10,168 32,152','v',2.0,.8],
+      [126,96,'176,148 192,170 170,154','v',4.2,.8]];
+    var svg=document.createElementNS(NS,'svg'); svg.setAttribute('viewBox','-20 -24 240 240');
+    svg.setAttribute('class','neon-svg'); svg.setAttribute('aria-hidden','true');
+    svg.innerHTML=
+      '<defs>'+
+        '<pattern id="knGlit" width="22" height="22" patternUnits="userSpaceOnUse">'+
+          '<rect width="22" height="22" fill="#ff1f5a"/>'+
+          '<circle cx="3" cy="4" r=".9" fill="#fff" opacity=".9"/><circle cx="14" cy="9" r=".6" fill="#ffd1dc"/>'+
+          '<circle cx="9" cy="17" r=".8" fill="#fff" opacity=".8"/><circle cx="19" cy="20" r=".5" fill="#fff"/>'+
+          '<circle cx="17" cy="2" r=".4" fill="#fff" opacity=".7"/></pattern>'+
+        '<filter id="knGlow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.4" result="b"/>'+
+          '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'+
+        '<filter id="knCyan"><feColorMatrix type="matrix" values="0 0 0 0 .13  0 0 0 0 .9  0 0 0 0 1  0 0 0 1 0"/></filter>'+
+        '<filter id="knMag"><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 .24  0 0 0 0 .94  0 0 0 1 0"/></filter>'+
+      '</defs>'+
+      '<g id="knGhostA" opacity="0" filter="url(#knCyan)"><use href="#knChar"/></g>'+
+      '<g id="knGhostB" opacity="0" filter="url(#knMag)"><use href="#knChar"/></g>'+
+      '<g id="knChar"><g id="knRoot">'+
+        '<g id="knHair" filter="url(#knGlow)"></g>'+
+        // corpo esguio preto com decalques
+        '<g id="knBody">'+
+          '<polygon points="93,124 107,124 113,150 126,212 74,212 87,150" fill="#07060c" stroke="#8b5cff" stroke-width="1.6"/>'+
+          '<polygon points="87,136 62,160 56,186 66,184 71,165 92,148" fill="#07060c" stroke="#8b5cff" stroke-width="1.4"/>'+
+          '<polygon points="113,136 140,158 146,184 136,182 130,165 108,148" fill="#07060c" stroke="#8b5cff" stroke-width="1.4"/>'+
+          '<polygon points="101,138 114,160 100,178 105,156" fill="url(#knGlit)"/>'+
+          '<polygon points="85,152 96,149 91,172" fill="#2bff88"/>'+
+          '<polygon points="108,170 123,174 119,206 106,198" fill="#f4f1ff"/>'+
+          '<polygon points="80,190 92,186 96,210 78,210" fill="url(#knGlit)"/>'+
+        '</g>'+
+        '<g id="knHead">'+
+          '<polygon points="76,68 124,68 131,94 113,123 100,130 87,123 69,94" fill="#07060c" stroke="#8b5cff" stroke-width="1.6"/>'+
+          // máscara verde dos olhos (retângulos inclinados)
+          '<polygon points="70,80 98,84 98,106 73,102" fill="#2bff88"/>'+
+          '<polygon points="102,84 130,80 127,102 102,106" fill="#2bff88"/>'+
+          '<polygon points="70,80 82,82 76,90" fill="#07060c"/><polygon points="130,80 118,82 124,90" fill="#07060c"/>'+
+          '<g id="knEyeL"><circle cx="86" cy="94" r="8" fill="#07060c" stroke="#2bff88" stroke-width="1.4"/>'+
+            '<circle id="knRingL" cx="86" cy="94" r="7.6" fill="none" stroke="#2bff88" stroke-width=".9" stroke-dasharray="3 2.2" opacity=".9"/>'+
+            '<g id="knPupL"><circle cx="86" cy="94" r="4.6" fill="#1e5bff"/><circle cx="86" cy="94" r="1.9" fill="#fff"/></g></g>'+
+          '<g id="knEyeR"><circle cx="114" cy="94" r="8" fill="#07060c" stroke="#2bff88" stroke-width="1.4"/>'+
+            '<circle id="knRingR" cx="114" cy="94" r="7.6" fill="none" stroke="#2bff88" stroke-width=".9" stroke-dasharray="3 2.2" opacity=".9"/>'+
+            '<g id="knPupR"><circle cx="114" cy="94" r="4.6" fill="#1e5bff"/><circle cx="114" cy="94" r="1.9" fill="#fff"/></g></g>'+
+          '<polyline id="knMouth" fill="none" stroke="#f4f1ff" stroke-width="1.3" stroke-linejoin="round" points=""/>'+
+        '</g>'+
+      '</g></g>';
+    host.appendChild(svg);
+    var $=function(id){ return svg.querySelector('#'+id); };
+    var hairG=$('knHair'), shards=[];
+    HAIR.forEach(function(h){
+      var p=document.createElementNS(NS,'polygon');
+      p.setAttribute('points',h[2]);
+      p.setAttribute('fill', h[3]==='g' ? 'url(#knGlit)' : '#2bff88');
+      p.setAttribute('stroke','#8b5cff'); p.setAttribute('stroke-width','1.4'); p.setAttribute('stroke-linejoin','round');
+      hairG.appendChild(p); shards.push({el:p, px:h[0], py:h[1], ph:h[4], g:h[5]});
+    });
+    var root=$('knRoot'), head=$('knHead'), eyeL=$('knEyeL'), eyeR=$('knEyeR'), pupL=$('knPupL'), pupR=$('knPupR'),
+        ringL=$('knRingL'), ringR=$('knRingR'), mouth=$('knMouth'), gA=$('knGhostA'), gB=$('knGhostB'),
+        glit=svg.querySelector('#knGlit');
+    var mx=null, my=null, lastMove=0, look={x:0,y:0}, tilt=0;
+    window.addEventListener('mousemove', function(e){ mx=e.clientX; my=e.clientY; lastMove=performance.now(); }, {passive:true});
+    // travessuras e piscadas: horários aleatórios
+    var nextBlink=1.5, blinkT=-1, winkT=-1, flareT=-1, spinT=-1, glitchT=-1, nextMischief=6, nextGlitch=7;
+    var wander={x:0,y:0}, nextWander=0;
+    function st(){ var c=document.body.className||''; return /speaking/.test(c)?'speaking':/listening/.test(c)?'listening':
+      /thinking/.test(c)?'thinking':/offline/.test(c)?'offline':'idle'; }
+    function eyeBox(g, s){ return 'translate(0 94) scale(1 '+s.toFixed(3)+') translate(0 -94)'; }
+    var t0=performance.now()/1000;
+    function frame(now){
+      requestAnimationFrame(frame);
+      if(document.hidden || !host.offsetParent) return;
+      var t=now/1000-t0, s=st(), k=reduz?.35:1;
+      var mouthV=Math.max(0, Math.min(1, +window._l2dMouth||0));
+      if(s==='speaking' && mouthV<0.02) mouthV=.25+.25*Math.abs(Math.sin(t*11)+Math.sin(t*7.3));  // fallback sem nível real
+      // olhar: cursor, ou passeando sozinha quando você para de mexer
+      var r=svg.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height*0.42, tx=0, ty=0;
+      if(mx!==null && now-lastMove<4000){ var dx=mx-cx, dy=my-cy, d=Math.sqrt(dx*dx+dy*dy)||1, f=Math.min(1,d/260);
+        tx=dx/d*f; ty=dy/d*f; }
+      else { if(t>nextWander){ wander={x:Math.random()*2-1, y:(Math.random()*2-1)*.6}; nextWander=t+1.6+Math.random()*2.4; }
+        tx=wander.x; ty=wander.y; }
+      if(s==='thinking'){ tx=Math.sin(t*1.7)*.4; ty=-.7; }   // olha pra cima "pensando"
+      look.x+=(tx-look.x)*.12; look.y+=(ty-look.y)*.12;
+      var px=look.x*2.6, py=look.y*2.2;
+      pupL.setAttribute('transform','translate('+px.toFixed(2)+' '+py.toFixed(2)+')');
+      pupR.setAttribute('transform','translate('+px.toFixed(2)+' '+py.toFixed(2)+')');
+      tilt+=((look.x*7)-tilt)*.06;
+      var bob=Math.sin(t*1.7)*1.6*k;
+      head.setAttribute('transform','rotate('+(tilt*k).toFixed(2)+' 100 118) translate('+(look.x*2).toFixed(2)+' '+(look.y*1.5).toFixed(2)+')');
+      root.setAttribute('transform','translate(0 '+bob.toFixed(2)+')');
+      // piscar (às vezes só um olho = piscadinha)
+      if(t>nextBlink){ blinkT=t; nextBlink=t+2.4+Math.random()*3.8; }
+      var bl=1, wl=1;
+      if(blinkT>0 && t-blinkT<.16){ bl=Math.max(.08, Math.abs((t-blinkT)/.08-1)); }
+      if(winkT>0 && t-winkT<.38){ wl=Math.max(.08, Math.abs((t-winkT)/.19-1)); }
+      var wide=(s==='listening')?1.15:1;
+      eyeL.setAttribute('transform', eyeBox(eyeL, bl*wide));
+      eyeR.setAttribute('transform', eyeBox(eyeR, Math.min(bl, wl)*wide));
+      // anéis verdes: giram quando ela pensa ou quando dá a "girada" de travessura
+      var spin=(s==='thinking'? t*240 : 0) + (spinT>0 && t-spinT<.7 ? (t-spinT)/.7*360 : 0);
+      ringL.setAttribute('transform','rotate('+spin.toFixed(1)+' 86 94)');
+      ringR.setAttribute('transform','rotate('+(-spin).toFixed(1)+' 114 94)');
+      var pulse=(s==='listening')? 1.4+Math.sin(t*9)*.6 : .9;
+      ringL.setAttribute('stroke-width',pulse.toFixed(2)); ringR.setAttribute('stroke-width',pulse.toFixed(2));
+      // boca em zigue-zague: abre com o nível REAL da voz
+      var amp=.8+mouthV*6.5, pts=[];
+      for(var i=0;i<=8;i++){ var x=89+i*2.75, yy=113+((i%2)? -amp*.5 : amp*.5)+(s==='speaking'? Math.sin(t*30+i)*mouthV*.8:0); pts.push(x.toFixed(1)+','+yy.toFixed(1)); }
+      mouth.setAttribute('points', pts.join(' '));
+      // cabelo de cacos: cada um balança no seu ritmo; reage ao estado e às travessuras
+      var baseAmp={idle:3,listening:6,speaking:4+mouthV*7,thinking:2,offline:.5}[s]*k;
+      var flare=(flareT>0 && t-flareT<.7)? Math.sin((t-flareT)/.7*Math.PI)*9 : 0;
+      for(var j=0;j<shards.length;j++){ var h=shards[j];
+        var a=(Math.sin(t*(1.3+h.g*.5)+h.ph)*baseAmp + flare*(j%2?1:-1))*h.g;
+        if(s==='listening') a-=4*h.g*Math.sign(h.px-100||1);
+        h.el.setAttribute('transform','rotate('+a.toFixed(2)+' '+h.px+' '+h.py+')'); }
+      // brilho do cabelo (glitter) cintilando
+      if(Math.random()<.35) glit.setAttribute('patternTransform','translate('+(Math.random()*22).toFixed(1)+' '+(Math.random()*22).toFixed(1)+')');
+      // glitch: fantasmas ciano/magenta deslocados (frequente pensando, raro parada)
+      if(!reduz && t>nextGlitch){ glitchT=t; nextGlitch=t+(s==='thinking'? .5+Math.random()*1.2 : 5+Math.random()*7); }
+      var gl=(glitchT>0 && t-glitchT<.14);
+      gA.setAttribute('opacity', gl?'.55':'0'); gB.setAttribute('opacity', gl?'.55':'0');
+      if(gl){ var o=2+Math.random()*4; gA.setAttribute('transform','translate('+(-o).toFixed(1)+' '+(Math.random()*2-1).toFixed(1)+')');
+        gB.setAttribute('transform','translate('+o.toFixed(1)+' 0)');
+        root.setAttribute('transform','translate('+(Math.random()*4-2).toFixed(1)+' '+bob.toFixed(2)+')'); }
+      // travessuras quando está à toa: piscadinha, cabelo arrepiado, olhos girando
+      if(s==='idle' && t>nextMischief){ var m=Math.random();
+        if(m<.4) winkT=t; else if(m<.75) flareT=t; else spinT=t;
+        nextMischief=t+5+Math.random()*7; }
+      host.classList.toggle('kn-off', s==='offline');
+    }
+    requestAnimationFrame(frame);
+    window.kemyNeon={pokeWink:function(){ winkT=performance.now()/1000-t0; }};
+    // clique nela = reação (cabelo arrepia + piscadinha)
+    host.addEventListener('click', function(){ var t=performance.now()/1000-t0; flareT=t; winkT=t; glitchT=t; });
+  })();
 </script>
 <div class="activitymodal" id="activityModal" onclick="if(event.target===this)closeActivity()">
   <div class="activitybox"><div class="activityhead"><b id="activityTitle">Atividade da Kemy</b><button class="lc-close" onclick="closeActivity()">×</button></div>
