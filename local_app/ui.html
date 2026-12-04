@@ -1675,6 +1675,8 @@
       if(!window.PIXI||!window.PIXI.live2d){ return; }
       var app=new PIXI.Application({view:document.getElementById('l2d'),width:190,height:220,backgroundAlpha:0,antialias:true});
       window._l2dApp=app;
+      app.ticker.maxFPS=30;   // avatar pequeno: 30 fps sobra e poupa GPU
+      document.addEventListener('visibilitychange', function(){ if(document.hidden) app.ticker.stop(); else app.ticker.start(); });
       app.ticker.add(function(){ var m=window._l2dModel; if(!m) return;
         try{ m.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', window._l2dMouth); }catch(e){}
         (window._l2dHide||[]).forEach(function(id){ try{ m.internalModel.coreModel.setPartOpacityById(id,0); }catch(e){} }); });

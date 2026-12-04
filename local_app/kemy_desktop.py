@@ -8038,6 +8038,9 @@ class WebApi:
                 shutil.rmtree(dest)
             shutil.copytree(pasta, dest)
             self._l2d_pref().write_text(f"{nome}/{src.name}", encoding="utf-8")
+            reduzidas = self._shrink_l2d_textures(dest)
+            if reduzidas:
+                self._msg("sys", f"Otimizei {reduzidas} textura(s) pra 2048px (mais leve e rápido).", store=False)
         except Exception as exc:
             self._msg("sys", f"Falha ao copiar o modelo: {exc}", store=False)
             return
@@ -8047,6 +8050,28 @@ class WebApi:
             return
         self._js(f"useLocalL2D({json.dumps(url)})")
         self._msg("kemy", f"Modelo '{pasta.name}' instalado! Carregando ela agora…")
+
+    @staticmethod
+    def _shrink_l2d_textures(pasta: Path, limite: int = 2048) -> int:
+        """Reduz texturas acima de 2048px. As coordenadas de textura do Live2D são relativas (0..1), então
+        reduzir não quebra o modelo; num avatar pequeno não muda nada visível e corta 4x a memória de vídeo."""
+        try:
+            from PIL import Image
+        except Exception:
+            return 0
+        n = 0
+        for png in pasta.rglob("*.png"):
+            try:
+                with Image.open(png) as im:
+                    if max(im.size) <= limite:
+                        continue
+                    f = limite / float(max(im.size))
+                    novo = im.resize((max(1, int(im.width * f)), max(1, int(im.height * f))), Image.LANCZOS)
+                novo.save(png, optimize=True)
+                n += 1
+            except Exception:
+                continue
+        return n
 
     def reset_live2d_model(self) -> None:
         try:
