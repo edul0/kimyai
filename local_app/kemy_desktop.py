@@ -8183,6 +8183,17 @@ class WebApi:
             pass
         return "spotify:search:" + urllib.parse.quote("Wake Up to Reality")
 
+    @staticmethod
+    def _media_play() -> None:
+        """Tecla de mídia Play/Pause do Windows (o Spotify obedece mesmo em segundo plano)."""
+        try:
+            import ctypes
+            u32 = ctypes.windll.user32   # type: ignore[attr-defined]
+            u32.keybd_event(0xB3, 0, 0, 0)   # VK_MEDIA_PLAY_PAUSE down
+            u32.keybd_event(0xB3, 0, 2, 0)   # up
+        except Exception:
+            pass
+
     def _tratamento(self) -> str:
         """Como o usuário quer ser chamado ('senhor', 'chefe'...). Salvo localmente; vazio = pelo nome."""
         try:
@@ -8217,17 +8228,26 @@ class WebApi:
             return False
         self.work_mode = True
         alvo = self._work_playlist()
+        mp = re.search(r"playlist[/:]([A-Za-z0-9]+)", alvo)
+        if mp:
+            alvo = "spotify:playlist:" + mp.group(1)   # abre direto no APP do Spotify, não no navegador
         try:
             if os.name == "nt":
-                os.startfile(alvo)   # abre no app do Spotify (URI) ou no navegador (link)
+                os.startfile(alvo)
+                if mp:   # Spotify não tem link 'abre tocando': aperta a tecla de mídia Play depois que ele carrega
+                    threading.Timer(6.0, self._media_play).start()
             else:
                 webbrowser.open(alvo)
         except Exception:
             webbrowser.open("https://open.spotify.com/search/" + urllib.parse.quote("Wake Up to Reality"))
         log_telemetry({"ev": "rotina", "nome": "trabalho"})
         trat = self._tratamento() or "senhor"
-        self._say_reply(f"Bem-vindo de volta, {trat}. Modo trabalho ativado: abri o Spotify com a sua "
-                        "playlist e não vou te interromper. Quando terminar, é só dizer \"fim do expediente\".")
+        if mp:
+            self._say_reply(f"Bem-vindo de volta, {trat}. Modo trabalho ativado: sua playlist já vai começar a tocar "
+                            "e eu não vou te interromper. Quando terminar, é só dizer \"fim do expediente\".")
+        else:
+            self._say_reply(f"Bem-vindo de volta, {trat}. Modo trabalho ativado. Abri o Spotify na busca da Wake Up to "
+                            "Reality; pra eu já dar o play nela, me diga uma vez: minha playlist de trabalho é, e cole o link.")
         return True
 
     def _clap_pref(self) -> Path:
