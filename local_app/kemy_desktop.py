@@ -1333,12 +1333,47 @@ def web_search(query: str, limit: int = 6) -> str:
         return ""
 
 
+def is_public_url(url: str) -> bool:
+    """Anti-SSRF: só http(s) cujo host resolve EXCLUSIVAMENTE pra IP público. Barra localhost,
+    rede local (roteador, o servidor mobile da própria Kemy), link-local (metadados de nuvem),
+    reservados e multicast — conferindo TODOS os endereços que o DNS devolver."""
+    import ipaddress
+    import socket
+    try:
+        u = urllib.parse.urlsplit(str(url or ""))
+        if u.scheme not in ("http", "https") or not u.hostname:
+            return False
+        infos = socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80),
+                                   proto=socket.IPPROTO_TCP)
+        if not infos:
+            return False
+        for info in infos:
+            ip = ipaddress.ip_address(info[4][0].split("%", 1)[0])
+            if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                    or ip.is_multicast or ip.is_unspecified or not ip.is_global):
+                return False
+        return True
+    except Exception:
+        return False
+
+
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    """Revalida CADA salto de redirect: site público não pode redirecionar pra rede interna."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not is_public_url(newurl):
+            raise urllib.error.URLError("redirect pra endereço não-público bloqueado")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def web_page_text(url: str, max_chars: int = 3500) -> str:
     """Baixa uma página e devolve o TEXTO limpo (sem HTML) — pra Kemy ler a FONTE de verdade,
-    não só o título do resultado. Best-effort: falhou, devolve ''."""
+    não só o título do resultado. Best-effort: falhou, devolve ''. Só lê endereço público."""
     try:
+        if not is_public_url(url):
+            return ""
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 KemyDesktop"})
-        with urllib.request.urlopen(req, timeout=12) as resp:
+        with urllib.request.build_opener(_SafeRedirect).open(req, timeout=12) as resp:
             ct = (resp.headers.get("Content-Type") or "").lower()
             if ct and ("html" not in ct and "text" not in ct):
                 return ""
@@ -5907,7 +5942,7 @@ class WebApi:
         self.busy = False
         self._say_reply(resp or "Feito.")
 
-    def _perm_ok(self, key: str, desc: str, tier: str) -> bool:
+    def _perm_ok(self, key: str, desc: str, tier: str, lembrar: bool = True) -> bool:
         """Níveis de permissão: trivial/low passam; medium consulta a memória de permissões e, se for
         novidade, pergunta UMA vez (OK = permitir e lembrar). Negou 2x a mesma -> nunca mais pergunta."""
         if tier in ("trivial", "low"):
@@ -5924,6 +5959,8 @@ class WebApi:
                 f"{desc}\n\nOK = permitir e não perguntar de novo pra esta ação.\nCancelar = não fazer agora."))
         except Exception:
             ok = False
+        if ok and not lembrar:   # URL escolhida pelo modelo: aprova SÓ desta vez (mostra o endereço exato)
+            return True
         if ok:
             perms[key] = "always"
         else:
@@ -5942,6 +5979,8 @@ class WebApi:
             q = str(args.get("q") or "")[:200]
             self._msg("sys", f"🔎 Pesquisando: {q}", store=False)
             r = web_search(q, limit=5) or ""
+            self._jarvis_urls = getattr(self, "_jarvis_urls", set()) | set(
+                re.findall(r"\((https?://[^)\s]+)\)", r))
             links = re.findall(r"\((https?://[^)\s]+)\)", r)[:1]
             pag = web_page_text(links[0], 2200) if links else ""
             return (r[:1500] + (f"\n[CONTEÚDO de {links[0]}]: {pag}" if pag else "")) or "(nada encontrado)"
@@ -5949,6 +5988,11 @@ class WebApi:
             url = str(args.get("url") or "")
             if not re.match(r"^https?://", url):
                 return "URL inválida."
+            # anti-exfiltração: o modelo pode ter sido induzido por texto de página a montar uma URL
+            # com dados seus na query. Só leio URL que veio do SEU pedido ou de uma busca deste run.
+            if url not in getattr(self, "_jarvis_urls", set()):
+                return ("Recusado: só leio URLs que apareceram no pedido do usuário ou nos resultados "
+                        "de buscar_web. Use buscar_web primeiro.")
             self._msg("sys", f"📖 Lendo {url[:70]}", store=False)
             return web_page_text(url, 3500) or "(não consegui ler essa página)"
         if nome == "calcular":
@@ -5984,11 +6028,16 @@ class WebApi:
             alvo = str(args.get("alvo") or "").strip()[:80]
             if not alvo:
                 return "Faltou dizer o que abrir."
-            chave = "abrir:" + re.sub(r"\W+", "_", alvo.lower())[:40]
-            if not self._perm_ok(chave, f"A Kemy quer abrir: {alvo}", tier):
+            plan = self._open_plan(alvo)
+            if not plan:
+                return f"Recusado: '{alvo}' não é um endereço/app válido."
+            fixo = plan["key"].startswith(("site:", "app:"))   # da lista fixa = pode lembrar 'sempre'
+            if plan["kind"] == "url" and not fixo and not is_public_url(plan["value"]):
+                return "Recusado: endereço não-público (rede local/localhost)."
+            desc = f"A Kemy quer abrir: {plan['label']}" + ("" if fixo else f"\n\nEndereço exato: {plan['value']}")
+            if not self._perm_ok("abrir:" + plan["key"], desc, tier, lembrar=fixo):
                 return "O usuário NÃO permitiu abrir isso. Não tente de novo; siga sem."
-            r = self._try_open_intent("abre " + alvo)
-            return r or f"Não sei abrir '{alvo}'."
+            return self._open_exec(plan)
         return f"Ferramenta '{nome}' não existe. Use só as da lista."
 
     def _jarvis_agent(self, text: str, max_steps: int = 6) -> str:
@@ -6007,6 +6056,7 @@ class WebApi:
             "ela for verdadeira (diga o que decidiu e por quê); não repita chamada idêntica.\n"
             "Ferramentas:\n" + catalogo)
         guard = LoopGuard()
+        self._jarvis_urls = set(re.findall(r"https?://[^\s<>\"')]+", text or ""))   # URLs que o USUÁRIO deu
         passos: list = []
         self._msg("sys", "🤖 Modo Jarvis: vou resolver em etapas.", store=False)
         for passo in range(1, max_steps + 1):
@@ -6831,47 +6881,89 @@ class WebApi:
         else:
             self._after_speak()
 
+    _OPEN_SITES = {"youtube": "https://www.youtube.com", "google": "https://www.google.com",
+                   "gmail": "https://mail.google.com", "whatsapp": "https://web.whatsapp.com",
+                   "instagram": "https://www.instagram.com", "facebook": "https://www.facebook.com",
+                   "twitch": "https://www.twitch.tv", "netflix": "https://www.netflix.com",
+                   "github": "https://github.com", "chatgpt": "https://chatgpt.com",
+                   "tiktok": "https://www.tiktok.com", "twitter": "https://x.com", "x": "https://x.com"}
+    _OPEN_APPS = {"notepad": "notepad", "bloco de notas": "notepad", "calculadora": "calc", "calc": "calc",
+                  "paint": "mspaint", "explorador": "explorer", "explorador de arquivos": "explorer",
+                  "cmd": "cmd", "terminal": "cmd", "spotify": "spotify", "discord": "discord",
+                  "steam": "steam", "chrome": "chrome", "edge": "msedge", "configuracoes": "ms-settings:"}
+
+    @staticmethod
+    def _safe_url(raw: str):
+        """URL canônica e SEGURA pra abrir, ou None: só http(s), host válido, sem espaço/aspas/
+        metacaractere de shell. Nunca vai pra shell — abre via webbrowser."""
+        raw = (raw or "").strip()
+        if not raw.lower().startswith(("http://", "https://")):
+            raw = "https://" + raw
+        if re.search(r'[\s"\'<>`^|&;$\\{}]', raw):
+            return None
+        try:
+            u = urllib.parse.urlsplit(raw)
+        except Exception:
+            return None
+        if u.scheme not in ("http", "https") or not u.hostname or not re.fullmatch(r"[a-z0-9.-]+", u.hostname):
+            return None
+        return urllib.parse.urlunsplit(u)
+
+    def _open_plan(self, target: str):
+        """Decide O QUE abrir, sem executar: {'kind': url|app, 'value', 'label', 'key'}.
+        'key' é a ação CANÔNICA (host da URL ou ID do app da lista) — base das permissões."""
+        target = re.sub(r"(?i)^(?:o|a|os|as|um|uma|meu|minha|o\s+app|app|site|aba)\s+", "",
+                        (target or "").strip().strip("?.!")).strip()
+        low = target.lower()
+        if not low:
+            return None
+        ym = re.search(r"(?i)(?:canal|v[ií]deo|m[uú]sica|playlist|live)?\s*(.+?)\s+n[oa]\s+youtube", low)
+        if "youtube" in low and ym and ym.group(1).strip() not in ("", "o", "a"):
+            q = ym.group(1).strip()
+            url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(q)
+            return {"kind": "url", "value": url, "label": f"{q} no YouTube", "key": "site:youtube"}
+        if low in self._OPEN_SITES:
+            return {"kind": "url", "value": self._OPEN_SITES[low], "label": target, "key": "site:" + low}
+        if low in self._OPEN_APPS:
+            return {"kind": "app", "value": self._OPEN_APPS[low], "label": target,
+                    "key": "app:" + self._OPEN_APPS[low]}
+        if low.startswith(("http://", "https://")) or re.match(r"^[\w-]+\.\w{2,}", low):
+            url = self._safe_url(target)
+            if not url:
+                return None
+            return {"kind": "url", "value": url, "label": target,
+                    "key": "host:" + (urllib.parse.urlsplit(url).hostname or "")}
+        url = "https://www.google.com/search?q=" + urllib.parse.quote(target)
+        return {"kind": "url", "value": url, "label": f"uma busca por '{target}'", "key": "site:google"}
+
+    def _open_exec(self, plan: dict) -> str:
+        """Executa o plano SEM shell pra URL (webbrowser). App só da lista fixa (valor nosso, não do texto)."""
+        label = plan.get("label", "")
+        try:
+            if plan["kind"] == "url":
+                webbrowser.open(plan["value"])
+            else:
+                a = plan["value"]
+                if a not in self._OPEN_APPS.values():
+                    return f"Não sei abrir '{label}'."
+                if os.name == "nt":
+                    os.startfile(a) if a.endswith(":") else subprocess.Popen(["cmd", "/c", "start", "", a])
+                else:
+                    subprocess.Popen([a])
+            return f"Pronto, abri {label}! 👍"
+        except Exception as exc:
+            return f"Tentei abrir {label} mas deu erro: {exc}"
+
     def _try_open_intent(self, text: str):
         """Abre site/app de verdade quando o usuario pede 'abra ...'. Retorna a resposta
         ou None se nao for um pedido de abrir."""
         m = re.match(r"(?i)^\s*(?:(?:pode|poderia|voc[eê]|vc|me|por\s*favor|pf|ai|a[ií])\s+)*(?:abr(?:a|ir|e)|abre|inicia[r]?|executa[r]?|p[oô]e|coloca)\s+(.+)$", text.strip())
         if not m:
             return None
-        target = m.group(1).strip().strip("?.!").strip()
-        target = re.sub(r"(?i)^(?:o|a|os|as|um|uma|meu|minha|o\s+app|app|site|aba)\s+", "", target).strip()
-        low = target.lower()
-        sites = {"youtube": "https://www.youtube.com", "google": "https://www.google.com",
-                 "gmail": "https://mail.google.com", "whatsapp": "https://web.whatsapp.com",
-                 "instagram": "https://www.instagram.com", "facebook": "https://www.facebook.com",
-                 "twitch": "https://www.twitch.tv", "netflix": "https://www.netflix.com",
-                 "github": "https://github.com", "chatgpt": "https://chatgpt.com",
-                 "tiktok": "https://www.tiktok.com", "twitter": "https://x.com", "x": "https://x.com"}
-        apps = {"notepad": "notepad", "bloco de notas": "notepad", "calculadora": "calc", "calc": "calc",
-                "paint": "mspaint", "explorador": "explorer", "explorador de arquivos": "explorer",
-                "cmd": "cmd", "terminal": "cmd", "spotify": "spotify", "discord": "discord",
-                "steam": "steam", "chrome": "chrome", "edge": "msedge", "configuracoes": "ms-settings:"}
-        cmd, label = None, target
-        ym = re.search(r"(?i)(?:canal|v[ií]deo|m[uú]sica|playlist|live)?\s*(.+?)\s+n[oa]\s+youtube", low)
-        if "youtube" in low and ym and ym.group(1).strip() not in ("", "o", "a"):
-            q = ym.group(1).strip()
-            cmd = f'start "" "https://www.youtube.com/results?search_query={urllib.parse.quote(q)}"'
-            label = f"{q} no YouTube"
-        elif low in sites:
-            cmd = f'start "" "{sites[low]}"'
-        elif low in apps:
-            a = apps[low]
-            cmd = f'start "" "{a}"' if a.startswith(("http", "ms-")) else f"start {a}"
-        elif low.startswith(("http://", "https://")) or re.match(r"^[\w-]+\.\w{2,}", low):
-            url = target if low.startswith("http") else "https://" + target
-            cmd = f'start "" "{url}"'
-        else:
-            cmd = f'start "" "https://www.google.com/search?q={urllib.parse.quote(target)}"'
-            label = f"uma busca por '{target}'"
-        try:
-            subprocess.Popen(cmd, shell=True)
-            return f"Pronto, abri {label}! 👍"
-        except Exception as exc:
-            return f"Tentei abrir {label} mas deu erro: {exc}"
+        plan = self._open_plan(m.group(1))
+        if not plan:
+            return "Esse endereço parece inválido, não vou abrir."
+        return self._open_exec(plan)
 
     def _screen_reply(self, prompt: str) -> str:
         """Tira print da tela e a Kemy analisa (visao). Minimiza a janela antes,
