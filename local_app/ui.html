@@ -1150,7 +1150,13 @@
     c.appendChild(_streamEl); c.scrollTop=c.scrollHeight; }
   function streamChunk(delta){ if(!_streamEl)startStream();
     _streamEl.textContent+=delta; var c=document.getElementById("chat"); c.scrollTop=c.scrollHeight; }
-  function endStream(){ if(_streamEl){ addCopyBtn(_streamEl, _streamEl.textContent); } _streamEl=null; }
+  function endStream(final){
+    if(_streamEl){
+      var t=(typeof final==='string')? final : _streamEl.textContent;
+      if(!t || !t.trim()){ _streamEl.remove(); }
+      else { _streamEl.innerHTML=mdRender(t); addCopyBtn(_streamEl, t); }
+    }
+    _streamEl=null; }
   var _codeDraft='';
   window.codeStreamStart=function(){
     _codeDraft=''; var box=document.getElementById('liveCode'),body=document.getElementById('liveCodeBody');

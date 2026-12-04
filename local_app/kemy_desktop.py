@@ -8171,7 +8171,8 @@ class WebApi:
             self._msg("sys", "Wake word desligado.", store=False)
 
     # ===================== ROTINAS: frase -> sequência de ações =====================
-    _ROTINA_TRABALHO = re.compile(r"(?i)\b(acorda,?\s*(?:a\s+)?(?:crian[çc]a|kemy|kemi)|papai chegou|modo trabalho|bora trabalhar)\b")
+    _ROTINA_TRABALHO = re.compile(r"(?i)\b(acorda,?\s*(?:a\s+)?(?:crian[çc]a|kemy|kemi)|papai chegou|modo trabalho|bora trabalhar)\b"
+                                  r"|^\s*(?:ei,?\s+)?acorda\b(?!.*\b(?:[àa]s|daqui|amanh\w*|em \d))")
     _ROTINA_FIM = re.compile(r"(?i)\b(sai(?:r)? do modo trabalho|desliga(?:r)? o modo trabalho|acabou o trabalho|fim do expediente)\b")
 
     def _routine_match(self, text: str) -> bool:
@@ -8818,6 +8819,7 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
                 buf["last"] = now
 
         mt, fa, pf = _chat_tier_params(tier)
+        full = ""
         try:
             full = self.llm.chat_stream(system, msgs, on_chunk, max_tokens=mt, fast=fa, prefer=pf)
         finally:
@@ -8826,11 +8828,14 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
                     self._js(f"streamChunk({json.dumps(buf['t'])})")
                 except Exception:
                     pass
-            try:
-                self._js("endStream()")
+            final = strip_emojis(strip_reasoning(full or "")).strip()
+            try:   # troca o texto cru pelo limpo (sem raciocínio vazado, com markdown); vazio = some o balão
+                self._js(f"endStream({json.dumps(final)})")
             except Exception:
                 pass
-        return full
+        if not final:
+            raise RuntimeError("resposta vazia no streaming")   # cai pro caminho normal (sem balão em branco)
+        return final
 
     def _code_streaming(self, system: str, msgs: list, max_tokens: int = 16000,
                         prefer_model: str = "") -> str:
