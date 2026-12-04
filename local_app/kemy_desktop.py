@@ -386,6 +386,64 @@ class LoopGuard:
         return True, motivo
 
 
+class ClapDetector:
+    """Detecta PALMA DUPLA (clap-clap) em áudio int16 mono, sem IA nem numpy.
+    Palma = estalo: sobe de repente (ataque) e morre rápido (<~190ms). Voz, música e barulho
+    contínuo são SUSTENTADOS -> não passam. Duas palmas entre 0,12s e 0,9s = aciona."""
+
+    def __init__(self, rate: int = 16000, frame: int = 512, sens: float = 1.0):
+        self.dt = frame / float(rate)
+        self.floor = 300.0            # ruído de fundo (RMS), se adapta sozinho
+        self.prev = 0.0
+        self.t = 0.0
+        self.cand = None              # (t_inicio, rms_max, frames_desde)
+        self.last_clap = -10.0
+        self.cooldown_until = 0.0
+        self.sens = max(0.4, min(2.5, sens))
+
+    @staticmethod
+    def _stats(data: bytes):
+        import array
+        a = array.array("h")
+        a.frombytes(data[: len(data) - (len(data) % 2)])
+        if not a:
+            return 0.0, 0, 0.0
+        peak = max(abs(min(a)), max(a))
+        rms = (sum(x * x for x in a) / len(a)) ** 0.5
+        # cruzamentos por zero: palma = ruído de banda larga (muitos); voz = harmônica (poucos)
+        zcr = sum(1 for i in range(1, len(a)) if (a[i - 1] < 0) != (a[i] < 0)) / float(len(a))
+        return rms, peak, zcr
+
+    def feed(self, data: bytes) -> bool:
+        """Recebe um bloco de áudio; True quando reconhece palma dupla."""
+        rms, peak, zcr = self._stats(data)
+        self.t += self.dt
+        disparou = False
+        if self.cand is None:
+            limiar = max(self.floor * 7.0, 1400.0) / self.sens
+            if rms > limiar and peak > 7000 / self.sens and rms > self.prev * 3.0 and zcr > 0.12:
+                self.cand = [self.t, rms, 0]
+            else:
+                self.floor = 0.97 * self.floor + 0.03 * rms   # só aprende fundo fora de transiente
+        else:
+            self.cand[2] += 1
+            self.cand[1] = max(self.cand[1], rms)
+            if rms < self.cand[1] * 0.35:                     # morreu rápido = palma
+                t0 = self.cand[0]
+                self.cand = None
+                if t0 >= self.cooldown_until:
+                    if 0.12 <= t0 - self.last_clap <= 0.9:
+                        disparou = True
+                        self.last_clap = -10.0
+                        self.cooldown_until = self.t + 2.0
+                    else:
+                        self.last_clap = t0
+            elif self.cand[2] > 6:                            # sustentado = voz/música, descarta
+                self.cand = None
+        self.prev = rms
+        return disparou
+
+
 def permissions_file() -> Path:
     return config_dir() / "kemy_permissoes.json"
 
@@ -6646,6 +6704,12 @@ class WebApi:
             threading.Thread(target=self._proactive_loop, daemon=True).start()
             threading.Thread(target=self._reminder_loop, daemon=True).start()
             threading.Thread(target=self._cloud_loop, daemon=True).start()
+            try:   # 'palmas acordam a Kemy' lembra entre sessões
+                if self._clap_pref().read_text(encoding="utf-8").strip() == "1" and self.listener.available:
+                    self.clap_on = True
+                    threading.Thread(target=self._clap_loop, daemon=True).start()
+            except Exception:
+                pass
             threading.Timer(3.0, self._check_unfinished_tasks).start()   # avisa se tarefa 2º plano ficou incompleta
             threading.Timer(6.0, lambda: threading.Thread(target=self._warm_embeddings, daemon=True).start()).start()
             return
@@ -7983,6 +8047,83 @@ class WebApi:
         else:
             self._msg("sys", "Wake word desligado.", store=False)
 
+    def _clap_pref(self) -> Path:
+        return config_dir() / "kemy_palmas.txt"
+
+    def toggle_clap(self) -> None:
+        """Liga/desliga 'bater palmas acorda a Kemy' (palma dupla -> ela já entra na escuta)."""
+        if not self.listener.available:
+            self._msg("sys", "🎤 Microfone indisponível neste PC — não dá pra usar as palmas.", store=False)
+            return
+        self.clap_on = not getattr(self, "clap_on", False)
+        try:
+            self._clap_pref().write_text("1" if self.clap_on else "0", encoding="utf-8")
+        except Exception:
+            pass
+        if self.clap_on:
+            self._msg("kemy", "👏 Pronto! Bate palma DUAS vezes (clap-clap) que eu já entro na escuta.")
+            threading.Thread(target=self._clap_loop, daemon=True).start()
+        else:
+            self._msg("sys", "Palmas desligadas.", store=False)
+
+    def _clap_loop(self) -> None:
+        """Escuta leve em 2º plano só pelo VOLUME (nada é gravado nem enviado). Solta o microfone
+        enquanto ela fala/ouve/pensa, e ao reconhecer clap-clap já chama a escuta normal."""
+        if getattr(self, "_clap_running", False):
+            return
+        self._clap_running = True
+        try:
+            import pyaudio
+        except Exception:
+            self._clap_running = False
+            self._msg("sys", "👏 Palmas precisam do PyAudio (pip install pyaudio).", store=False)
+            return
+        pa = pyaudio.PyAudio()
+        try:
+            sens = float(os.environ.get("KEMY_CLAP_SENS", "1.0") or 1.0)
+        except ValueError:
+            sens = 1.0
+        try:
+            while not self._quitting and getattr(self, "clap_on", False):
+                if self.busy or self._speaking or self.continuous:
+                    time.sleep(0.3)
+                    continue
+                det = ClapDetector(sens=sens)
+                try:
+                    st = pa.open(format=pyaudio.paInt16, channels=1, rate=16000, input=True,
+                                 frames_per_buffer=512)
+                except Exception:
+                    time.sleep(3)
+                    continue
+                acionou = False
+                try:
+                    while (getattr(self, "clap_on", False) and not self._quitting
+                           and not (self.busy or self._speaking or self.continuous)):
+                        if det.feed(st.read(512, exception_on_overflow=False)):
+                            acionou = True
+                            break
+                finally:
+                    try:
+                        st.stop_stream(); st.close()   # libera o mic ANTES da escuta normal abrir
+                    except Exception:
+                        pass
+                if acionou and self.connected and not self.busy:
+                    log_telemetry({"ev": "clap_wake"})
+                    self._msg("sys", "👏 Ouvi as palmas — pode falar!", store=False)
+                    self.listen()
+                    time.sleep(1.5)
+                    while self.listener_busy():   # espera a escuta/resposta terminar
+                        time.sleep(0.3)
+        finally:
+            try:
+                pa.terminate()
+            except Exception:
+                pass
+            self._clap_running = False
+
+    def listener_busy(self) -> bool:
+        return bool(self.busy or self._speaking or getattr(self, "_last_state", "") in ("listening", "thinking", "speaking"))
+
     def _wake_loop(self) -> None:
         """Escuta em segundo plano; ao ouvir 'Kemy', trata o resto da fala como comando.
         Tolera variações que o reconhecedor faz (kemi, kemmy, quem é…)."""
@@ -8268,6 +8409,15 @@ class WebApi:
         if re.fullmatch(r"(?:fa[çc]a? (?:sua|a sua|uma) prova|se test[ae]|se avali[ae]|auto[- ]?avalia\w*|"
                         r"benchmark|roda (?:seu|o) benchmark|mostra (?:sua|a) evolu[çc][ãa]o)", t):
             self.self_benchmark(); return True
+        # Palmas acordam a Kemy: "liga as palmas" / "desliga as palmas"
+        mclap = re.fullmatch(r"(liga|ativa|desliga|desativa)(?:r)?(?: as| o modo)? palmas?", t)
+        if mclap:
+            quer = mclap.group(1) in ("liga", "ativa")
+            if quer != bool(getattr(self, "clap_on", False)):
+                self.toggle_clap()
+            else:
+                self._msg("sys", "Palmas já estão " + ("ligadas." if quer else "desligadas."), store=False)
+            return True
         # Permissões aprendidas do modo Jarvis: zerar
         if re.fullmatch(r"(?:esquece|apaga|zera|limpa)(?: as| minhas)? permiss[oõ]es", t):
             save_permissions({})
