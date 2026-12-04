@@ -8226,7 +8226,7 @@ class WebApi:
                 first = youtube_playlist_first(ml.group(1))
                 if first:
                     return f"https://www.youtube.com/watch?v={first}&list={ml.group(1)}&autoplay=1"
-                return f"https://music.youtube.com/playlist?list={ml.group(1)}"   # fallback: abre a playlist
+                return f"https://music.youtube.com/watch?list={ml.group(1)}"   # fallback: YT Music toca a playlist do início
             return f"https://www.youtube.com/watch?v={vid}&list=RD{vid}&autoplay=1"
         vid = youtube_first_video("Wake Up to Reality")
         return f"https://www.youtube.com/watch?v={vid}&list=RD{vid}&autoplay=1" if vid else ""
