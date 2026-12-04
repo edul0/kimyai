@@ -1490,6 +1490,22 @@ def web_page_text(url: str, max_chars: int = 3500) -> str:
         return ""
 
 
+def youtube_playlist_first(list_id: str) -> str:
+    """ID do 1º vídeo de uma playlist do YouTube (lê a página pública da playlist). '' se falhar."""
+    if not re.fullmatch(r"[\w-]{10,64}", list_id or ""):
+        return ""
+    try:
+        req = urllib.request.Request("https://www.youtube.com/playlist?list=" + list_id,
+                                     headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+                                              "Accept-Language": "pt-BR,pt;q=0.9"})
+        html = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "ignore")
+        m = (re.search(r'"playlistVideoRenderer":\{"videoId":"([\w-]{11})"', html)
+             or re.search(r'"videoId":"([\w-]{11})"', html))
+        return m.group(1) if m else ""
+    except Exception:
+        return ""
+
+
 def youtube_first_video(query: str):
     """Acha o ID do primeiro video do YouTube para a busca (pra tocar com autoplay).
 
@@ -8206,8 +8222,11 @@ class WebApi:
             vid = mv.group(1) if mv else ""
             if ml and vid:
                 return f"https://www.youtube.com/watch?v={vid}&list={ml.group(1)}&autoplay=1"
-            if ml:   # só playlist: começa pelo 1º vídeo dela
-                return f"https://www.youtube.com/watch?list={ml.group(1)}&index=1&autoplay=1"
+            if ml:   # só playlist: precisa do ID do 1º vídeo (sem 'v=' o YouTube toca um vídeo de aviso)
+                first = youtube_playlist_first(ml.group(1))
+                if first:
+                    return f"https://www.youtube.com/watch?v={first}&list={ml.group(1)}&autoplay=1"
+                return f"https://music.youtube.com/playlist?list={ml.group(1)}"   # fallback: abre a playlist
             return f"https://www.youtube.com/watch?v={vid}&list=RD{vid}&autoplay=1"
         vid = youtube_first_video("Wake Up to Reality")
         return f"https://www.youtube.com/watch?v={vid}&list=RD{vid}&autoplay=1" if vid else ""
