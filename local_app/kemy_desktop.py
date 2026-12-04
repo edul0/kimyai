@@ -354,6 +354,41 @@ def strip_reasoning(text: str) -> str:
 
 
 # ===================== MODO JARVIS: agente que encadeia as ferramentas da Kemy =====================
+_DEAD_MODEL_RE = re.compile(r"(?i)(model\W.{0,40}(not found|does not exist|not exist|decommission|deprecat|no longer|"
+                            r"not supported|unknown|invalid)|no longer available|is not found|model_not_found|"
+                            r"not a valid model)")
+_MODEL_LIST_URLS = {
+    "cerebras": "https://api.cerebras.ai/v1/models", "groq": "https://api.groq.com/openai/v1/models",
+    "mistral": "https://api.mistral.ai/v1/models", "sambanova": "https://api.sambanova.ai/v1/models",
+    "openrouter": "https://openrouter.ai/api/v1/models", "nvidia": "https://integrate.api.nvidia.com/v1/models",
+    "github": "https://models.github.ai/catalog/models"}
+_MODEL_ATTRS = {
+    "cerebras": ["cerebras_models", "cerebras_fast"], "groq": ["groq_models", "groq_fast"],
+    "mistral": ["mistral_models", "mistral_fast"], "sambanova": ["sambanova_models", "sambanova_fast"],
+    "openrouter": ["openrouter_models"], "nvidia": ["nvidia_models", "nvidia_fast"],
+    "github": ["github_models", "github_fast"], "gemini": ["gemini_models"]}
+# preferência quando é preciso ADOTAR um modelo novo (mais forte primeiro); só texto/chat
+_MODEL_RANK = [r"gemini-3.*flash(?!.*lite)", r"gemini-flash-latest", r"gemini-2\.5-flash(?!.*(lite|image))",
+               r"gpt-5(?!.*(mini|nano))", r"kimi-k2", r"glm-5", r"deepseek-v4", r"gpt-oss-120b",
+               r"qwen-?3.*(coder|480b|235b)", r"deepseek-(v3|r1)", r"llama-?4", r"mistral-large|codestral",
+               r"qwen-?3", r"llama-3\.3-70b", r"gpt-oss", r"llama"]
+_NOT_CHAT = re.compile(r"(?i)(embed|whisper|tts|audio|guard|moderat|rerank|vision|image|imagen|veo|ocr|"
+                       r"transcri|speech|aqa|learnlm|gemma-3n|-tts|live)")
+
+
+def _rank_models(ids: list, prov: str = "") -> list:
+    """Ordena modelos descobertos pela preferência da Kemy (o melhor de texto primeiro)."""
+    def nota(m: str) -> int:
+        for i, rx in enumerate(_MODEL_RANK):
+            if re.search(rx, m, re.I):
+                return i
+        return len(_MODEL_RANK) + 1
+    ok = [m for m in ids if m and not _NOT_CHAT.search(m)]
+    if prov == "openrouter":
+        ok = [m for m in ok if m.endswith(":free")] or ok   # openrouter: só os grátis
+    return sorted(dict.fromkeys(ok), key=nota)
+
+
 class LoopGuard:
     """Impede o agente de rodar em círculo: chamada IDÊNTICA (mesma ferramenta + mesmos args)
     repetida, ou vai-e-volta A-B-A-B. Avisa na 1ª vez (dá chance de corrigir), bloqueia na 2ª."""
@@ -2993,6 +3028,68 @@ class LLMClient:
             raise RuntimeError((hint + "\n\n" if hint else "") + base + diag)
         raise RuntimeError("Sem provedor de IA configurado." + diag)
 
+    # ===================== AUTODESCOBERTA DE MODELOS: a lista se atualiza sozinha =====================
+    def _model_lists(self) -> list:
+        return [(k, v) for k, v in vars(self).items()
+                if (k.endswith("_models") or k.endswith("_fast")) and isinstance(v, list)]
+
+    def _kill_model(self, model: str) -> None:
+        """Modelo que respondeu 'não existe mais/descontinuado' sai de TODAS as listas (nunca esvazia uma)."""
+        if not model:
+            return
+        for _, lst in self._model_lists():
+            if model in lst and len(lst) > 1:
+                lst.remove(model)
+        self.dead_models = getattr(self, "dead_models", set()) | {model}
+
+    def _discover(self, prov: str) -> list:
+        """Pergunta ao provedor quais modelos ele oferece HOJE (com a chave do usuário)."""
+        key = {"cerebras": self.cerebras, "groq": self.groq, "mistral": self.mistral, "sambanova": self.sambanova,
+               "openrouter": self.openrouter, "nvidia": self.nvidia, "github": self.github,
+               "gemini": (self.gemini_keys[0] if getattr(self, "gemini_keys", None) else self.gemini)}.get(prov)
+        if not key:
+            return []
+        if prov == "gemini":
+            url, hdr = ("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=" + key), {}
+        else:
+            url = _MODEL_LIST_URLS[prov]
+            hdr = {"Authorization": f"Bearer {key}"}
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Accept": "application/json", **hdr})
+            d = json.loads(urllib.request.urlopen(req, timeout=15).read().decode("utf-8"))
+        except Exception:
+            return []
+        itens = d.get("data") if isinstance(d, dict) else d
+        if prov == "gemini":
+            return [m["name"].split("/", 1)[-1] for m in (d.get("models") or [])
+                    if "generateContent" in (m.get("supportedGenerationMethods") or [])]
+        return [str(m.get("id") or m.get("name") or "") for m in (itens or []) if isinstance(m, dict)]
+
+    def refresh_models(self) -> list:
+        """Confere TODOS os provedores configurados: tira modelo que sumiu e, se um provedor ficaria sem
+        nenhum, adota o melhor que ele oferece agora. Retorna o que mudou (pra Kemy avisar)."""
+        mudancas = []
+        for prov, attrs in _MODEL_ATTRS.items():
+            disp = self._discover(prov)
+            if len(disp) < 2:       # provedor fora do ar/sem chave: não mexe (não confunde falha com 'acabou')
+                continue
+            dset = set(disp)
+            for attr in attrs:
+                lst = getattr(self, attr, None)
+                if not isinstance(lst, list):
+                    continue
+                vivos = [m for m in lst if m in dset]
+                mortos = [m for m in lst if m not in dset]
+                if not vivos:
+                    vivos = _rank_models(disp, prov)[:2]
+                    if vivos:
+                        mudancas.append(f"{prov}: adotei {', '.join(vivos)}")
+                if mortos and vivos:
+                    mudancas.append(f"{prov}: removi {', '.join(mortos)} (não existe mais)")
+                if vivos:
+                    lst[:] = vivos
+        return mudancas
+
     def _post(self, url: str, headers: dict, payload: dict, timeout: float = 60) -> dict:
         data = json.dumps(payload).encode("utf-8")
         # User-Agent de navegador: evita o bloqueio 403/1010 do Cloudflare (Cerebras/Groq).
@@ -3013,6 +3110,9 @@ class LLMClient:
                     body = exc.read().decode("utf-8", "ignore")[:180]
                 except Exception:
                     body = ""
+                if exc.code in (400, 404, 410) and _DEAD_MODEL_RE.search(body or ""):
+                    mm = re.search(r"/models/([^:/?]+):", url)
+                    self._kill_model(payload.get("model") or (mm.group(1) if mm else ""))
                 raise RuntimeError(f"HTTP {exc.code} {body}".strip()) from exc
             except Exception as exc:
                 last_err = exc
@@ -6726,6 +6826,7 @@ class WebApi:
             threading.Thread(target=self._proactive_loop, daemon=True).start()
             threading.Thread(target=self._reminder_loop, daemon=True).start()
             threading.Thread(target=self._cloud_loop, daemon=True).start()
+            threading.Thread(target=self._refresh_models_bg, daemon=True).start()   # modelos sempre atuais
             try:   # 'palmas acordam a Kemy' lembra entre sessões
                 pref = self._clap_pref().read_text(encoding="utf-8").strip() if self._clap_pref().exists() else "1"
                 if pref == "1" and self.listener.available:
@@ -8337,6 +8438,16 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
             self._say_reply(f"Bem-vindo de volta, {trat}. Modo trabalho ativado. Não achei a música agora, então abri "
                             "a busca no YouTube Music. Se quiser, me diga: minha playlist de trabalho é, e cole o link.")
         return True
+
+    def _refresh_models_bg(self) -> None:
+        """Ao abrir: confere com cada provedor quais modelos existem hoje e se atualiza sozinha."""
+        try:
+            mud = self.llm.refresh_models()
+            log_telemetry({"ev": "models_refresh", "mudancas": len(mud)})
+            if mud:
+                self._msg("sys", "🔄 Atualizei meus modelos de IA sozinha:\n- " + "\n- ".join(mud[:8]), store=False)
+        except Exception:
+            pass
 
     def _clap_pref(self) -> Path:
         return config_dir() / "kemy_palmas.txt"
