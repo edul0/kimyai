@@ -8183,8 +8183,23 @@ class WebApi:
             pass
         return "spotify:search:" + urllib.parse.quote("Wake Up to Reality")
 
+    def _tratamento(self) -> str:
+        """Como o usuário quer ser chamado ('senhor', 'chefe'...). Salvo localmente; vazio = pelo nome."""
+        try:
+            return (config_dir() / "kemy_tratamento.txt").read_text(encoding="utf-8").strip()[:30]
+        except Exception:
+            return ""
+
     def _maybe_routine(self, text: str) -> bool:
         t = (text or "").strip()
+        mt = re.search(r"(?i)\bme (?:chame|chama|trate|trata) (?:de|como|por) ([\wÀ-ÿ ]{2,25}?)(?:[,.!?]|$| pique| igual| tipo| que nem| estilo)", t)
+        if mt:   # 'me chama de senhor' -> vale pra sempre (vai pro prompt via memória)
+            trat = mt.group(1).strip()
+            (config_dir() / "kemy_tratamento.txt").write_text(trat, encoding="utf-8")
+            if self._add_memory(f"Sempre chamar o usuário de '{trat}', com respeito e um toque de humor, estilo Jarvis"):
+                save_memorias(self.memories)
+            self._say_reply(f"Como quiser, {trat}. Às suas ordens.")
+            return True
         m = re.search(r"(?i)minha playlist (?:de|do) trabalho (?:é|e)\s+(\S+)", t)
         if m:   # 'minha playlist de trabalho é <link do spotify>'
             link = m.group(1).strip()
@@ -8196,7 +8211,7 @@ class WebApi:
             return True
         if self._ROTINA_FIM.search(t):
             self.work_mode = False
-            self._say_reply("Modo trabalho desligado. Bom descanso!")
+            self._say_reply(f"Modo trabalho desligado. Bom descanso, {self._tratamento() or 'senhor'}.")
             return True
         if not self._ROTINA_TRABALHO.search(t):
             return False
@@ -8210,8 +8225,9 @@ class WebApi:
         except Exception:
             webbrowser.open("https://open.spotify.com/search/" + urllib.parse.quote("Wake Up to Reality"))
         log_telemetry({"ev": "rotina", "nome": "trabalho"})
-        self._say_reply("Acordei! Oi, papai! Modo trabalho ligado: abri o Spotify com a Wake Up to Reality "
-                        "e não vou te interromper. Quando terminar, é só dizer \"fim do expediente\".")
+        trat = self._tratamento() or "senhor"
+        self._say_reply(f"Bem-vindo de volta, {trat}. Modo trabalho ativado: abri o Spotify com a sua "
+                        "playlist e não vou te interromper. Quando terminar, é só dizer \"fim do expediente\".")
         return True
 
     def _clap_pref(self) -> Path:

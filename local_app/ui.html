@@ -634,6 +634,18 @@
   .wchips .wchip:last-child>*{text-align:left!important}
   .top .iconbtn{padding:7px 9px}
   .top .iconbtn>span:not(.badge){display:none}            /* topo só com ícones (rótulo no tooltip) */
+
+  /* com conversa rolando, o avatar encolhe pro canto de cima e a conversa ganha a tela */
+  .main:has(#chat .msg) .stage{padding:6px 0 0}
+  .main:has(#chat .msg) .cyber-frame{width:76px;height:76px}
+  .main:has(#chat .msg) .stage .avatar.has-chibi{width:56px!important;height:56px!important}
+  .main:has(#chat .msg) .l2dwrap{width:64px!important;height:72px!important}
+  .main:has(#chat .msg) .cy-tag,.main:has(#chat .msg) .cy-ticks{display:none}
+  .main:has(#chat .msg) .cy-corners{inset:-3px}
+
+  .msg .copybtn{opacity:0;transition:opacity .15s}
+  .msg:hover .copybtn{opacity:1}
+  #chat{gap:8px!important}
 </style>
 </head>
 <body class="idle">
