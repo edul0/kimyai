@@ -617,6 +617,10 @@
   html.avatar-neon .cy-scan{inset:8px}
   body.overlay .neon-avatar{width:50vh;height:50vh}
   @media (max-height:760px){.neon-avatar{width:156px;height:156px}}
+
+  /* avatar emo gótica (retrato): enquadra o rosto no círculo; sem boca/ponto desenhados por cima */
+  .avatar .kemy-chibi{width:170%;height:170%;left:-35%;top:-22%;object-fit:cover}
+  .chibi-mouth,.avatar.has-chibi::before{display:none}
 </style>
 </head>
 <body class="idle">
@@ -700,7 +704,7 @@
         <div class="l2dwrap" id="l2dwrap" style="display:none"><canvas id="l2d"></canvas></div>
         <div class="avatar has-chibi" id="svgAvatar">
           <div class="halo"></div>
-          <img class="kemy-chibi" src="assets/kemy-avatar-chibi.png" alt="Kemy, assistente virtual chibi">
+          <img class="kemy-chibi" src="assets/kemy-avatar-goth.jpg" alt="Kemy, assistente virtual">
           <span class="chibi-mouth" aria-hidden="true"></span>
           <svg viewBox="0 0 200 200" aria-hidden="true">
             <defs>
