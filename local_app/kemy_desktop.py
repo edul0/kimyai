@@ -32,6 +32,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import webbrowser
+import http.client
 import http.cookiejar
 import zipfile
 from pathlib import Path
@@ -1337,7 +1338,6 @@ def is_public_url(url: str) -> bool:
     """Anti-SSRF: só http(s) cujo host resolve EXCLUSIVAMENTE pra IP público. Barra localhost,
     rede local (roteador, o servidor mobile da própria Kemy), link-local (metadados de nuvem),
     reservados e multicast — conferindo TODOS os endereços que o DNS devolver."""
-    import ipaddress
     import socket
     try:
         u = urllib.parse.urlsplit(str(url or ""))
@@ -1347,12 +1347,7 @@ def is_public_url(url: str) -> bool:
                                    proto=socket.IPPROTO_TCP)
         if not infos:
             return False
-        for info in infos:
-            ip = ipaddress.ip_address(info[4][0].split("%", 1)[0])
-            if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
-                    or ip.is_multicast or ip.is_unspecified or not ip.is_global):
-                return False
-        return True
+        return all(_ip_is_public(info[4][0]) for info in infos)
     except Exception:
         return False
 
@@ -1366,6 +1361,53 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _ip_is_public(ip: str) -> bool:
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(str(ip).split("%", 1)[0])
+        return a.is_global and not (a.is_private or a.is_loopback or a.is_link_local
+                                    or a.is_reserved or a.is_multicast or a.is_unspecified)
+    except Exception:
+        return False
+
+
+def _check_peer(conn) -> None:
+    """Anti DNS-rebinding: confere o IP com que a conexão REALMENTE abriu (não o que o DNS disse
+    antes). Com proxy configurado, quem resolve e conecta é o proxy — aí vale a checagem prévia."""
+    if getattr(conn, "_tunnel_host", None):
+        return
+    peer = conn.sock.getpeername()[0] if conn.sock else ""
+    if not _ip_is_public(peer):
+        conn.close()
+        raise urllib.error.URLError(f"conexão com endereço não-público bloqueada ({peer})")
+
+
+class _PinnedHTTP(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        _check_peer(self)
+
+
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    def connect(self):
+        super().connect()
+        _check_peer(self)
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        if urllib.request.getproxies().get("http"):
+            return super().http_open(req)
+        return self.do_open(_PinnedHTTP, req)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        if urllib.request.getproxies().get("https"):
+            return super().https_open(req)
+        return self.do_open(_PinnedHTTPS, req, context=self._context)
+
+
 def web_page_text(url: str, max_chars: int = 3500) -> str:
     """Baixa uma página e devolve o TEXTO limpo (sem HTML) — pra Kemy ler a FONTE de verdade,
     não só o título do resultado. Best-effort: falhou, devolve ''. Só lê endereço público."""
@@ -1373,7 +1415,8 @@ def web_page_text(url: str, max_chars: int = 3500) -> str:
         if not is_public_url(url):
             return ""
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 KemyDesktop"})
-        with urllib.request.build_opener(_SafeRedirect).open(req, timeout=12) as resp:
+        opener = urllib.request.build_opener(_SafeRedirect, _PinnedHTTPHandler, _PinnedHTTPSHandler)
+        with opener.open(req, timeout=12) as resp:
             ct = (resp.headers.get("Content-Type") or "").lower()
             if ct and ("html" not in ct and "text" not in ct):
                 return ""
