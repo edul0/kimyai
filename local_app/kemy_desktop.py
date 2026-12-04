@@ -8185,7 +8185,23 @@ class WebApi:
                 return v
         except Exception:
             pass
+        achada = self._find_playlist("Wake Up to Reality")
+        if achada:
+            return achada
         return "spotify:search:" + urllib.parse.quote("Wake Up to Reality")
+
+    def _find_playlist(self, nome: str) -> str:
+        """Acha a playlist pública no Spotify pela web (sem login/chave) e guarda pra próxima vez."""
+        try:
+            r = web_search(f'"{nome}" spotify playlist', limit=8) or ""
+            m = re.search(r"open\.spotify\.com/(?:intl-[\w-]+/)?playlist/([A-Za-z0-9]{22})", r)
+            if not m:
+                return ""
+            link = "https://open.spotify.com/playlist/" + m.group(1)
+            (config_dir() / "kemy_playlist_trabalho.txt").write_text(link, encoding="utf-8")
+            return link
+        except Exception:
+            return ""
 
     _PS_SPOTIFY_PLAY = r"""
 $ErrorActionPreference='Stop'
@@ -8250,6 +8266,11 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
                 self._say_reply("Anotado! Essa é a sua playlist do modo trabalho.")
             else:
                 self._say_reply("Esse link não parece de playlist do Spotify. Copia em Compartilhar > Copiar link da playlist.")
+            return True
+        if getattr(self, "work_mode", False) and re.fullmatch(
+                r"(?i)\s*(iniciar|inicia|come[çc]a|play|d[aá] (o )?play|toca(r)?|solta o som|m[uú]sica)[.!]?\s*", t):
+            threading.Thread(target=self._media_play, daemon=True).start()   # no modo trabalho: 'iniciar' = play
+            self._say_reply("Dando o play, " + (self._tratamento() or "senhor") + ".")
             return True
         if self._ROTINA_FIM.search(t):
             self.work_mode = False
