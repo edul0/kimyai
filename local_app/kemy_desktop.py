@@ -420,8 +420,8 @@ class ClapDetector:
         self.t += self.dt
         disparou = False
         if self.cand is None:
-            limiar = max(self.floor * 7.0, 1400.0) / self.sens
-            if rms > limiar and peak > 7000 / self.sens and rms > self.prev * 3.0 and zcr > 0.12:
+            limiar = max(self.floor * 6.0, 1000.0) / self.sens
+            if rms > limiar and peak > 5000 / self.sens and rms > self.prev * 3.0 and zcr > 0.12:
                 self.cand = [self.t, rms, 0]
             else:
                 self.floor = 0.97 * self.floor + 0.03 * rms   # só aprende fundo fora de transiente
@@ -6198,7 +6198,7 @@ class WebApi:
         while not self._quitting:
             time.sleep(90)
             try:
-                if not self.connected or self.busy or self._speaking:
+                if not self.connected or self.busy or self._speaking or getattr(self, "work_mode", False):
                     continue
                 last = getattr(self, "_last_user_ts", 0)
                 if time.time() - last < 1500:          # ~25 min parado
@@ -6707,7 +6707,8 @@ class WebApi:
             threading.Thread(target=self._reminder_loop, daemon=True).start()
             threading.Thread(target=self._cloud_loop, daemon=True).start()
             try:   # 'palmas acordam a Kemy' lembra entre sessões
-                if self._clap_pref().read_text(encoding="utf-8").strip() == "1" and self.listener.available:
+                pref = self._clap_pref().read_text(encoding="utf-8").strip() if self._clap_pref().exists() else "1"
+                if pref == "1" and self.listener.available:
                     self.clap_on = True
                     threading.Thread(target=self._clap_loop, daemon=True).start()
             except Exception:
@@ -8165,6 +8166,54 @@ class WebApi:
         else:
             self._msg("sys", "Wake word desligado.", store=False)
 
+    # ===================== ROTINAS: frase -> sequência de ações =====================
+    _ROTINA_TRABALHO = re.compile(r"(?i)\b(acorda,?\s*(?:a\s+)?(?:crian[çc]a|kemy|kemi)|papai chegou|modo trabalho|bora trabalhar)\b")
+    _ROTINA_FIM = re.compile(r"(?i)\b(sai(?:r)? do modo trabalho|desliga(?:r)? o modo trabalho|acabou o trabalho|fim do expediente)\b")
+
+    def _routine_match(self, text: str) -> bool:
+        return bool(self._ROTINA_TRABALHO.search(text or "") or self._ROTINA_FIM.search(text or ""))
+
+    def _work_playlist(self) -> str:
+        """Playlist do modo trabalho: link salvo pelo usuário ou busca pela 'Wake Up to Reality'."""
+        try:
+            v = (config_dir() / "kemy_playlist_trabalho.txt").read_text(encoding="utf-8").strip()
+            if re.fullmatch(r"(https://open\.spotify\.com/(?:intl-[\w-]+/)?playlist/[A-Za-z0-9]+(?:\?[\w=&.-]*)?|spotify:playlist:[A-Za-z0-9]+)", v):
+                return v
+        except Exception:
+            pass
+        return "spotify:search:" + urllib.parse.quote("Wake Up to Reality")
+
+    def _maybe_routine(self, text: str) -> bool:
+        t = (text or "").strip()
+        m = re.search(r"(?i)minha playlist (?:de|do) trabalho (?:é|e)\s+(\S+)", t)
+        if m:   # 'minha playlist de trabalho é <link do spotify>'
+            link = m.group(1).strip()
+            if re.fullmatch(r"(https://open\.spotify\.com/(?:intl-[\w-]+/)?playlist/[A-Za-z0-9]+(?:\?[\w=&.-]*)?|spotify:playlist:[A-Za-z0-9]+)", link):
+                (config_dir() / "kemy_playlist_trabalho.txt").write_text(link, encoding="utf-8")
+                self._say_reply("Anotado! Essa é a sua playlist do modo trabalho.")
+            else:
+                self._say_reply("Esse link não parece de playlist do Spotify. Copia em Compartilhar > Copiar link da playlist.")
+            return True
+        if self._ROTINA_FIM.search(t):
+            self.work_mode = False
+            self._say_reply("Modo trabalho desligado. Bom descanso!")
+            return True
+        if not self._ROTINA_TRABALHO.search(t):
+            return False
+        self.work_mode = True
+        alvo = self._work_playlist()
+        try:
+            if os.name == "nt":
+                os.startfile(alvo)   # abre no app do Spotify (URI) ou no navegador (link)
+            else:
+                webbrowser.open(alvo)
+        except Exception:
+            webbrowser.open("https://open.spotify.com/search/" + urllib.parse.quote("Wake Up to Reality"))
+        log_telemetry({"ev": "rotina", "nome": "trabalho"})
+        self._say_reply("Acordei! Oi, papai! Modo trabalho ligado: abri o Spotify com a Wake Up to Reality "
+                        "e não vou te interromper. Quando terminar, é só dizer \"fim do expediente\".")
+        return True
+
     def _clap_pref(self) -> Path:
         return config_dir() / "kemy_palmas.txt"
 
@@ -8254,6 +8303,9 @@ class WebApi:
             if not txt or not self.wake_on:
                 continue
             low = " " + txt.lower().strip() + " "
+            if self._routine_match(txt):
+                self._handle(txt.strip())
+                continue
             hit = next((w for w in WAKE if w in low), None)
             if not hit:
                 continue
@@ -8323,6 +8375,8 @@ class WebApi:
             self._state("idle")
             return
         if self._app_command(text):   # comandos de controle do app (voz ou texto)
+            return
+        if self._maybe_routine(text):   # rotinas: 'acorda criança, papai chegou' -> modo trabalho
             return
         if self._maybe_jarvis(text):   # pedido composto/condicional -> agente ReAct com ferramentas
             return
