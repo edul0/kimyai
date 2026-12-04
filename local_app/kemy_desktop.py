@@ -8663,36 +8663,32 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
         return False
 
     def _try_play_intent(self, text: str):
-        """'toque/toca/play <musica>' -> toca de verdade (YouTube autoplay); Spotify abre a busca."""
+        """'toca/coloca/bota <música>' -> acha no YouTube e já toca no YouTube MUSIC (com rádio emendando)."""
         t = (text or "").strip()
-        m = re.search(r"(?i)\b(?:toc(?:a|ar|que)|play|bota pra tocar|p[oõ]e pra tocar|coloca pra tocar|"
-                      r"quero ouvir|quero escutar|escuta(?:r)?)\s+(.+)", t)
+        m = re.search(r"(?i)\b(?:toc(?:a|ar|que)|play|bota(?:r)?(?: (?:a|uma))?(?: m[uú]sica)?|p[oõ]e(?: (?:a|uma))? m[uú]sica|"
+                      r"coloca(?:r)?(?: (?:a|uma))? m[uú]sica|coloca pra tocar|bota pra tocar|p[oõ]e pra tocar|"
+                      r"quero ouvir|quero escutar|me mostra a m[uú]sica|escuta(?:r)?)\s+(.+)", t)
         if not m:
             return None
         q = m.group(1).strip()
         wants_spotify = bool(re.search(r"(?i)spotify", t))
-        q = re.sub(r"(?i)\s*\b(?:n[oa]|pelo|pela|via)\s+(spotify|youtube|yt|deezer).*$", "", q).strip()
-        q = q.strip(" ?.!\"'")
+        q = re.sub(r"(?i)\s*\b(?:n[oa]|pelo|pela|via)\s+(spotify|youtube(?: music)?|yt|deezer).*$", "", q)
+        q = re.sub(r"(?i)\s*\bpra tocar\b.*$", "", q)
+        q = re.sub(r"(?i)^(?:a |uma )?m[uú]sica\s+", "", q).strip(" ?.!\"'")
         if len(q) < 2:
             return None
-        if wants_spotify:
+        if wants_spotify and os.name == "nt":
             try:
-                subprocess.Popen(f'start spotify:search:{urllib.parse.quote(q)}', shell=True)
+                os.startfile("spotify:search:" + urllib.parse.quote(q))
             except Exception:
                 pass
-        vid = youtube_first_video(q + " audio")
-        if vid:
-            try:
-                subprocess.Popen(f'start "" "https://www.youtube.com/watch?v={vid}"', shell=True)
-            except Exception:
-                pass
-            extra = " (e abri no Spotify pra você dar play lá também)" if wants_spotify else ""
-            return f"🎵 Tocando '{q}' no YouTube{extra}!"
-        try:
-            subprocess.Popen(f'start "" "https://www.youtube.com/results?search_query={urllib.parse.quote(q)}"', shell=True)
-        except Exception:
-            pass
-        return f"Abri a busca de '{q}' no YouTube."
+        vid = youtube_first_video(q + " música")
+        if vid and re.fullmatch(r"[\w-]{11}", vid):
+            webbrowser.open(f"https://music.youtube.com/watch?v={vid}&list=RDAMVM{vid}")
+            trat = self._tratamento()
+            return f"Tocando '{q}' no YouTube Music{(', ' + trat) if trat else ''}."
+        webbrowser.open("https://music.youtube.com/search?q=" + urllib.parse.quote(q))
+        return f"Não achei direto, abri a busca de '{q}' no YouTube Music."
 
     def _app_command(self, text: str) -> bool:
         """Comandos de controle do app por voz/texto (print, silenciar, atualizar...)."""
