@@ -352,6 +352,86 @@ def strip_reasoning(text: str) -> str:
     return t if t else (text or "").strip()
 
 
+# ===================== MODO JARVIS: agente que encadeia as ferramentas da Kemy =====================
+class LoopGuard:
+    """Impede o agente de rodar em círculo: chamada IDÊNTICA (mesma ferramenta + mesmos args)
+    repetida, ou vai-e-volta A-B-A-B. Avisa na 1ª vez (dá chance de corrigir), bloqueia na 2ª."""
+
+    def __init__(self, max_identical: int = 2, window: int = 6):
+        self.max_identical = max_identical
+        self.window = window
+        self.counts: dict = {}
+        self.seq: list = []
+        self.warned: set = set()
+
+    def check(self, tool: str, args) -> tuple:
+        """Retorna (bloquear: bool, aviso: str)."""
+        import hashlib
+        h = hashlib.sha256(f"{tool}:{json.dumps(args, sort_keys=True, ensure_ascii=False)}".encode()).hexdigest()[:16]
+        self.counts[h] = self.counts.get(h, 0) + 1
+        self.seq.append(tool)
+        motivo, chave = "", ""
+        if self.counts[h] > self.max_identical:
+            motivo, chave = f"você já chamou '{tool}' com os MESMOS argumentos {self.counts[h]}x", "id:" + h
+        else:
+            s = self.seq[-self.window:]
+            if len(s) >= 4 and s[-1] == s[-3] and s[-2] == s[-4] and s[-1] != s[-2]:
+                motivo, chave = f"vai-e-volta entre '{s[-2]}' e '{s[-1]}'", "pp:" + "|".join(sorted(s[-2:]))
+        if not motivo:
+            return False, ""
+        if chave not in self.warned:
+            self.warned.add(chave)
+            return False, motivo
+        return True, motivo
+
+
+def permissions_file() -> Path:
+    return config_dir() / "kemy_permissoes.json"
+
+
+def load_permissions() -> dict:
+    try:
+        d = json.loads(permissions_file().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_permissions(p: dict) -> None:
+    try:
+        permissions_file().write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def weather_brief(city: str = "") -> str:
+    """Clima atual + próximos 3 dias via wttr.in (grátis, sem chave). '' se falhar."""
+    try:
+        alvo = urllib.parse.quote((city or "").strip()[:60])
+        req = urllib.request.Request(f"https://wttr.in/{alvo}?format=j1&lang=pt",
+                                     headers={"User-Agent": "curl/8 KemyDesktop"})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            d = json.loads(resp.read().decode("utf-8", "ignore"))
+        return format_weather(d)
+    except Exception:
+        return ""
+
+
+def format_weather(d: dict) -> str:
+    """Resumo legível do JSON do wttr.in (separado pra dar pra testar sem rede)."""
+    cur = (d.get("current_condition") or [{}])[0]
+    area = ((d.get("nearest_area") or [{}])[0].get("areaName") or [{}])[0].get("value", "")
+    desc = ((cur.get("lang_pt") or cur.get("weatherDesc") or [{}])[0]).get("value", "")
+    linhas = [f"AGORA{(' em ' + area) if area else ''}: {cur.get('temp_C', '?')}°C "
+              f"(sensação {cur.get('FeelsLikeC', '?')}°C), {desc}, umidade {cur.get('humidity', '?')}%"]
+    nomes = ["hoje", "amanhã", "depois de amanhã"]
+    for i, dia in enumerate((d.get("weather") or [])[:3]):
+        chuva = max((int(h.get("chanceofrain", 0) or 0) for h in (dia.get("hourly") or [])), default=0)
+        linhas.append(f"{nomes[i]} ({dia.get('date', '')}): min {dia.get('mintempC', '?')}°C / "
+                      f"máx {dia.get('maxtempC', '?')}°C, chance de chuva até {chuva}%")
+    return "\n".join(linhas)
+
+
 def is_destructive_cmd(cmd: str) -> bool:
     """True se o comando pode APAGAR/ALTERAR o sistema OU baixar-e-executar codigo / usar
     ofuscacao (vetor de prompt injection). Rede de seguranca: nada disso roda sem confirmar."""
@@ -5775,6 +5855,189 @@ class WebApi:
         except Exception:
             pass
 
+    # ===================== MODO JARVIS (ReAct): pensa -> usa ferramenta -> observa -> repete =====================
+    # tier: trivial/low = roda direto | medium = pede permissão (e lembra "sempre permitir").
+    # Nada destrutivo é exposto ao agente — comando perigoso segue no fluxo com confirmação visual.
+    JARVIS_TOOLS = {
+        "buscar_web": ("trivial", "pesquisa na web e lê a 1ª página. args: {\"q\": \"consulta\"}"),
+        "ler_pagina": ("trivial", "lê o texto de uma URL. args: {\"url\": \"https://...\"}"),
+        "calcular": ("trivial", "conta EXATA rodando script (juros, %, datas, conversões). args: {\"pedido\": \"...\"}"),
+        "clima": ("trivial", "tempo agora e próximos 3 dias. args: {\"cidade\": \"nome\" ou \"\" pra local}"),
+        "agora": ("trivial", "data, hora e dia da semana. args: {}"),
+        "agenda": ("trivial", "lista lembretes/compromissos ativos. args: {}"),
+        "memoria": ("trivial", "o que você sabe da pessoa sobre um assunto. args: {\"consulta\": \"...\"}"),
+        "lembrar": ("low", "cria lembrete. args: {\"pedido\": \"me lembra amanhã às 7 de levar guarda-chuva\"}"),
+        "abrir": ("medium", "abre site/app no PC. args: {\"alvo\": \"youtube\" | \"spotify\" | \"lofi no youtube\"}"),
+    }
+
+    def _wants_jarvis(self, text: str) -> bool:
+        """Pedido COMPOSTO (várias ações, ou condição 'se...') ou chamado explícito 'jarvis,'."""
+        t = (text or "").strip().lower()
+        if len(t) < 12 or is_build_request(t) and not t.startswith(("jarvis", "modo jarvis")):
+            return False
+        if re.match(r"(?i)^(jarvis|modo jarvis|modo agente)\b[,:\s]", t):
+            return True
+        if re.search(r"(?i)\b(clima|previs[aã]o do tempo|vai chover|temperatura)\b", t):
+            return True
+        familias = {
+            "busca": r"\b(pesquis|busc|procur|v[eê]\s|verific|confer|descobr)",
+            "conta": r"\b(calcul|quanto (d[aá]|fica)|soma|parcel|juros|converte)",
+            "lembra": r"\b(lembr|avis|alarme|me acorda)",
+            "abre": r"\b(abr[ae]|abrir|toca|coloca)\b",
+            "clima": r"\b(chov|chuva|clima|tempo|frio|calor)",
+        }
+        achou = {k for k, rx in familias.items() if re.search(rx, t)}
+        condicional = bool(re.search(r"\bse\b.{3,80}\b(me |pra mim |para mim )?(lembr|avis|abr|toca)", t))
+        encadeado = bool(re.search(r"\b(e depois|depois|e ent[aã]o|ent[aã]o|e me|e se|e a[ií])\b|,\s*e\b", t))
+        return condicional or (len(achou) >= 2 and encadeado)
+
+    def _maybe_jarvis(self, text: str) -> bool:
+        if not self._wants_jarvis(text) or not self.connected:
+            return False
+        self.busy = True
+        self._state("thinking")
+        threading.Thread(target=self._jarvis_run, args=(text,), daemon=True).start()
+        return True
+
+    def _jarvis_run(self, text: str) -> None:
+        try:
+            resp = self._jarvis_agent(text)
+        except Exception as exc:
+            resp = f"Me enrolei no meio do caminho ({exc}). Me pede de novo?"
+        self.busy = False
+        self._say_reply(resp or "Feito.")
+
+    def _perm_ok(self, key: str, desc: str, tier: str) -> bool:
+        """Níveis de permissão: trivial/low passam; medium consulta a memória de permissões e, se for
+        novidade, pergunta UMA vez (OK = permitir e lembrar). Negou 2x a mesma -> nunca mais pergunta."""
+        if tier in ("trivial", "low"):
+            return True
+        perms = load_permissions()
+        regra = perms.get(key)
+        if regra == "always":
+            return True
+        if regra == "never":
+            return False
+        try:
+            ok = bool(self.window.create_confirmation_dialog(
+                "Kemy pede permissão",
+                f"{desc}\n\nOK = permitir e não perguntar de novo pra esta ação.\nCancelar = não fazer agora."))
+        except Exception:
+            ok = False
+        if ok:
+            perms[key] = "always"
+        else:
+            n = int(perms.get(key + "#negou", 0) or 0) + 1
+            perms[key + "#negou"] = n
+            if n >= 2:
+                perms[key] = "never"
+        save_permissions(perms)
+        return ok
+
+    def _jarvis_tool(self, nome: str, args: dict) -> str:
+        """Executa UMA ferramenta da Kemy e devolve a observação (texto) pro agente."""
+        args = args if isinstance(args, dict) else {}
+        tier = (self.JARVIS_TOOLS.get(nome) or ("medium", ""))[0]
+        if nome == "buscar_web":
+            q = str(args.get("q") or "")[:200]
+            self._msg("sys", f"🔎 Pesquisando: {q}", store=False)
+            r = web_search(q, limit=5) or ""
+            links = re.findall(r"\((https?://[^)\s]+)\)", r)[:1]
+            pag = web_page_text(links[0], 2200) if links else ""
+            return (r[:1500] + (f"\n[CONTEÚDO de {links[0]}]: {pag}" if pag else "")) or "(nada encontrado)"
+        if nome == "ler_pagina":
+            url = str(args.get("url") or "")
+            if not re.match(r"^https?://", url):
+                return "URL inválida."
+            self._msg("sys", f"📖 Lendo {url[:70]}", store=False)
+            return web_page_text(url, 3500) or "(não consegui ler essa página)"
+        if nome == "calcular":
+            self._msg("sys", "🧮 Calculando…", store=False)
+            return self._compute_answer(str(args.get("pedido") or "")) or "(não consegui calcular com script)"
+        if nome == "clima":
+            cid = str(args.get("cidade") or "")
+            self._msg("sys", f"🌦 Vendo o clima{(' em ' + cid) if cid else ''}…", store=False)
+            return weather_brief(cid) or "(serviço de clima indisponível agora)"
+        if nome == "agora":
+            return self._now_context()
+        if nome == "agenda":
+            ativos = sorted([r for r in self.reminders if not r.get("done")], key=lambda r: r.get("ts", 0))
+            return "\n".join(f"{datetime.datetime.fromtimestamp(r.get('ts', 0)).strftime('%d/%m %H:%M')} "
+                             f"{r.get('text') or r.get('kind', 'lembrete')}" for r in ativos[:15]) or "(agenda vazia)"
+        if nome == "memoria":
+            q = str(args.get("consulta") or "")
+            textos = list(self.memories or []) + [c.get("t", "") for c in (getattr(self, "cerebro", None) or [])]
+            idx = self._semantic_top(q, textos, 6) if (q and len(textos) > 6) else None
+            achados = [textos[i] for i in idx] if idx else [x for x in textos if any(
+                w in x.lower() for w in re.findall(r"\w{4,}", q.lower()))][:6]
+            return "\n".join(achados) or "(não sei nada sobre isso ainda)"
+        if nome == "lembrar":
+            pedido = str(args.get("pedido") or "")
+            parsed = self._parse_reminder(pedido)
+            if not parsed:
+                return "Não entendi o horário. Use algo como 'amanhã às 7' ou 'daqui 20 minutos'."
+            ts, corpo, kind = parsed
+            self.reminders.append({"ts": ts, "text": corpo, "kind": kind, "done": False})
+            save_reminders(self.reminders)
+            return f"Lembrete criado: '{corpo}' em {datetime.datetime.fromtimestamp(ts).strftime('%d/%m %H:%M')}."
+        if nome == "abrir":
+            alvo = str(args.get("alvo") or "").strip()[:80]
+            if not alvo:
+                return "Faltou dizer o que abrir."
+            chave = "abrir:" + re.sub(r"\W+", "_", alvo.lower())[:40]
+            if not self._perm_ok(chave, f"A Kemy quer abrir: {alvo}", tier):
+                return "O usuário NÃO permitiu abrir isso. Não tente de novo; siga sem."
+            r = self._try_open_intent("abre " + alvo)
+            return r or f"Não sei abrir '{alvo}'."
+        return f"Ferramenta '{nome}' não existe. Use só as da lista."
+
+    def _jarvis_agent(self, text: str, max_steps: int = 6) -> str:
+        """Laço ReAct: a cada passo o modelo devolve JSON com UMA ferramenta (ou a resposta final);
+        a Kemy executa, devolve a observação e repete. LoopGuard corta círculo vicioso."""
+        catalogo = "\n".join(f"- {n}: {d}" for n, (_, d) in self.JARVIS_TOOLS.items())
+        sistema = (
+            self._memoria_prefix(text) + CHAT_PROMPT + "\n" + self._now_context() +
+            "\n\n=== MODO JARVIS — você AGE usando ferramentas ===\n"
+            "Resolva o pedido em passos. Em CADA resposta devolva SÓ um JSON, sem texto fora dele:\n"
+            '  {"pensamento": "o que falta descobrir", "ferramenta": "nome", "args": {...}}\n'
+            "ou, quando já tiver tudo:\n"
+            '  {"pensamento": "...", "resposta": "resposta final pra pessoa, natural, em português"}\n'
+            "Regras: uma ferramenta por passo; use os DADOS das observações (não invente números); "
+            "pedido com condição ('se chover, me lembra') -> verifique a condição ANTES de agir e só aja se "
+            "ela for verdadeira (diga o que decidiu e por quê); não repita chamada idêntica.\n"
+            "Ferramentas:\n" + catalogo)
+        guard = LoopGuard()
+        passos: list = []
+        self._msg("sys", "🤖 Modo Jarvis: vou resolver em etapas.", store=False)
+        for passo in range(1, max_steps + 1):
+            hist = "\n".join(f"PASSO {i}: {p}" for i, p in enumerate(passos, 1))
+            usr = f"PEDIDO: {text}\n\n" + (f"O QUE JÁ FIZ:\n{hist[-5000:]}\n\n" if hist else "") + \
+                  ("Último passo: responda AGORA com 'resposta'." if passo == max_steps else "Próximo passo (JSON):")
+            raw = strip_reasoning(self.llm.chat(sistema, [{"role": "user", "content": usr}],
+                                                max_tokens=700, fast=True) or "")
+            m = re.search(r"\{.*\}", raw, re.S)
+            try:
+                d = json.loads(m.group(0)) if m else {}
+            except Exception:
+                d = {}
+            if not d:   # modelo respondeu texto solto: aceita como resposta final
+                return raw.strip()
+            if d.get("resposta"):
+                log_telemetry({"ev": "jarvis", "passos": passo, "ok": True})
+                return str(d["resposta"]).strip()
+            nome = str(d.get("ferramenta") or "").strip()
+            args = d.get("args") or {}
+            bloquear, motivo = guard.check(nome, args)
+            if bloquear:
+                passos.append(f"[BLOQUEADO pelo LoopGuard: {motivo}] -> responda já com o que tem.")
+                continue
+            obs = self._jarvis_tool(nome, args)
+            if motivo:
+                obs += f"\n[AVISO LoopGuard: {motivo}. Mude a abordagem ou responda.]"
+            passos.append(f"{nome}({json.dumps(args, ensure_ascii=False)[:160]}) -> {obs[:1800]}")
+        log_telemetry({"ev": "jarvis", "passos": max_steps, "ok": False})
+        return "Fiz o que deu em várias etapas, mas não fechei uma conclusão. Quer que eu tente de outro jeito?"
+
     def _proactive_loop(self) -> None:
         """Companhia proativa: se voce some por um tempo, ela puxa papo (gentil, 1x por ociosidade)."""
         if os.environ.get("KEMY_PROACTIVE", "1") == "0":
@@ -7667,6 +7930,8 @@ class WebApi:
             return
         if self._app_command(text):   # comandos de controle do app (voz ou texto)
             return
+        if self._maybe_jarvis(text):   # pedido composto/condicional -> agente ReAct com ferramentas
+            return
         if self._maybe_reminder(text):   # relógio/lembrete/timer/agenda (Jarvis)
             return
         if self._maybe_briefing(text):   # "bom dia / meu dia / resumo" → briefing proativo
@@ -7868,6 +8133,11 @@ class WebApi:
         if re.fullmatch(r"(?:fa[çc]a? (?:sua|a sua|uma) prova|se test[ae]|se avali[ae]|auto[- ]?avalia\w*|"
                         r"benchmark|roda (?:seu|o) benchmark|mostra (?:sua|a) evolu[çc][ãa]o)", t):
             self.self_benchmark(); return True
+        # Permissões aprendidas do modo Jarvis: zerar
+        if re.fullmatch(r"(?:esquece|apaga|zera|limpa)(?: as| minhas)? permiss[oõ]es", t):
+            save_permissions({})
+            self._say_reply("Zerei as permissões. Vou voltar a perguntar antes de abrir coisas.")
+            return True
         # Linha do tempo: "linha do tempo", "versões do projeto", "restaura <hash>"
         if re.fullmatch(r"(?:linha do tempo|vers[oõ]es(?: do projeto)?|hist[oó]rico do projeto|mostra as vers[oõ]es)", t):
             self.list_versions(); return True
