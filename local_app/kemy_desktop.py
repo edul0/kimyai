@@ -376,6 +376,17 @@ _NOT_CHAT = re.compile(r"(?i)(embed|whisper|tts|audio|guard|moderat|rerank|visio
                        r"transcri|speech|aqa|learnlm|gemma-3n|-tts|live)")
 
 
+def _gemini_flash_ver(m: str) -> tuple:
+    """'gemini-3.8-flash' -> (3.8, 1); '-preview' vale um pouco menos que a estável; outros -> (0, 0)."""
+    mm = re.fullmatch(r"gemini-(\d+(?:\.\d+)?)-flash(-preview(?:-[\w-]+)?)?", m or "")
+    return (float(mm.group(1)), 0 if mm.group(2) else 1) if mm else (0.0, 0)
+
+
+def _newest_gemini_flash(ids: list) -> str:
+    cands = [m for m in ids if _gemini_flash_ver(m)[0] > 0]
+    return max(cands, key=_gemini_flash_ver) if cands else ""
+
+
 def _rank_models(ids: list, prov: str = "") -> list:
     """Ordena modelos descobertos pela preferência da Kemy (o melhor de texto primeiro)."""
     def nota(m: str) -> int:
@@ -3158,6 +3169,11 @@ class LLMClient:
                         mudancas.append(f"{prov}: adotei {', '.join(vivos)}")
                 if mortos and vivos:
                     mudancas.append(f"{prov}: removi {', '.join(mortos)} (não existe mais)")
+                if vivos and prov == "gemini":   # mesma família Flash: versão MAIS NOVA sobe pro topo sozinha
+                    novo = _newest_gemini_flash(disp)
+                    if novo and _gemini_flash_ver(novo) > _gemini_flash_ver(vivos[0]):
+                        vivos = [novo] + [m for m in vivos if m != novo]
+                        mudancas.append(f"gemini: subi pro {novo} (versão mais nova do Flash)")
                 if vivos:
                     lst[:] = vivos
         return mudancas
