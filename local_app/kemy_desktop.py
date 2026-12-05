@@ -3133,6 +3133,7 @@ class LLMClient:
                 activity.record("model", f"{prov} · {model}", ms=elapsed_ms, fallback=_idx > 0, fast=fast)
                 log_telemetry({"ev": "llm", "prov": prov, "model": model, "ok": True,
                                "ms": elapsed_ms, "fallback": _idx > 0, "fast": fast})
+                self.last_llm = (prov, model, elapsed_ms)   # o HUD mostra qual IA respondeu e em quanto tempo
                 return res
             except Exception as exc:
                 activity.record("model", f"{prov} · {model}", status="fail",
@@ -6508,6 +6509,71 @@ class WebApi:
         return (f"[AGORA: {self.DOW_PT[n.weekday()]}, {n.day} de {self.MES_PT[n.month-1]} de {n.year}, "
                 f"{n.strftime('%H:%M')}]")
 
+    # ===================== HUD estilo Jarvis: dados ao vivo e rápidos =====================
+    def _sys_usage(self) -> dict:
+        """CPU % e RAM % sem dependência (Windows: ctypes; Linux: /proc). Rápido (amostra de 0,2s)."""
+        out = {}
+        try:
+            if os.name == "nt":
+                import ctypes
+                from ctypes import wintypes
+
+                class MEM(ctypes.Structure):
+                    _fields_ = [("dwLength", wintypes.DWORD), ("dwMemoryLoad", wintypes.DWORD)] + \
+                               [(n, ctypes.c_ulonglong) for n in ("a", "b", "c", "d", "e", "f", "g")]
+                m = MEM(); m.dwLength = ctypes.sizeof(MEM)
+                if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+                    out["ram"] = int(m.dwMemoryLoad)
+                FT = wintypes.FILETIME
+
+                def tempos():
+                    i, k, u = FT(), FT(), FT()
+                    ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(i), ctypes.byref(k), ctypes.byref(u))
+                    v = lambda f: (f.dwHighDateTime << 32) | f.dwLowDateTime
+                    return v(i), v(k) + v(u)
+                i1, t1 = tempos(); time.sleep(0.2); i2, t2 = tempos()
+                if t2 > t1:
+                    out["cpu"] = max(0, min(100, int(100 * (1 - (i2 - i1) / (t2 - t1)))))
+            else:
+                def st():
+                    c = [int(x) for x in open("/proc/stat").readline().split()[1:]]
+                    return c[3] + c[4], sum(c)
+                i1, t1 = st(); time.sleep(0.2); i2, t2 = st()
+                if t2 > t1:
+                    out["cpu"] = max(0, min(100, int(100 * (1 - (i2 - i1) / (t2 - t1)))))
+                mi = dict(l.split(":", 1) for l in open("/proc/meminfo"))
+                tot = int(mi["MemTotal"].split()[0]); av = int(mi["MemAvailable"].split()[0])
+                out["ram"] = int(100 * (1 - av / tot))
+        except Exception:
+            pass
+        return out
+
+    def hud_data(self) -> dict:
+        """Tudo que o painel mostra, num pedido só (o JS chama a cada 5s). Clima fica em cache 20 min."""
+        d = self._sys_usage()
+        b = self._battery_status()
+        if b:
+            d["bat"], d["tomada"] = b
+        agora = time.time()
+        if agora - getattr(self, "_hud_wx_ts", 0) > 1200:
+            self._hud_wx_ts = agora
+            wx = weather_brief("")
+            m = re.search(r"AGORA(?: em ([^:]+))?: (-?\d+)°C[^,]*, ([^,]+),", wx or "")
+            self._hud_wx = {"temp": m.group(2), "desc": m.group(3).strip()[:22], "local": (m.group(1) or "")[:18]} if m else {}
+        if getattr(self, "_hud_wx", None):
+            d["clima"] = self._hud_wx
+        prox = sorted([r for r in getattr(self, "reminders", []) if not r.get("done") and r.get("ts", 0) > agora],
+                      key=lambda r: r["ts"])
+        if prox:
+            dt = datetime.datetime.fromtimestamp(prox[0]["ts"])
+            d["prox"] = {"hora": dt.strftime("%H:%M") if dt.date() == datetime.date.today() else dt.strftime("%d/%m %H:%M"),
+                         "txt": (prox[0].get("text") or "lembrete")[:28]}
+        last = getattr(self.llm, "last_llm", None)
+        if last:
+            d["ia"] = {"prov": last[0], "ms": int(last[2])}
+        d["modo"] = "TRABALHO" if getattr(self, "work_mode", False) else ("SILÊNCIO" if agora < getattr(self, "quiet_until", 0) else "")
+        return d
+
     def _battery_status(self):
         """(percent, plugado) no Windows via ctypes (sem dependencia). None se nao der pra ler."""
         try:
@@ -9075,6 +9141,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         if re.fullmatch(r"(?:fa[çc]a? (?:sua|a sua|uma) prova|se test[ae]|se avali[ae]|auto[- ]?avalia\w*|"
                         r"benchmark|roda (?:seu|o) benchmark|mostra (?:sua|a) evolu[çc][ãa]o)", t):
             self.self_benchmark(); return True
+        if re.fullmatch(r"(?:volta(?:r)?|usa(?:r)?) (?:o |pro )?avatar padr[ãa]o", t):
+            self._js("avatarPadrao()"); self._msg("sys", "Voltei pro avatar padrão.", store=False); return True
         # Palmas acordam a Kemy: "liga as palmas" / "desliga as palmas"
         mclap = re.fullmatch(r"(liga|ativa|desliga|desativa)(?:r)?(?: as| o modo)? palmas?", t)
         if mclap:
