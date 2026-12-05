@@ -9397,9 +9397,43 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         """Stream da resposta de conversa para a UI (texto em tempo real).
         tier: 'hard'=GPT-5 (raciocinio pesado), 'smart'=Cerebras gpt-oss-120b, 'casual'=Gemini Flash."""
         self._js("startStream()")
-        buf = {"t": "", "last": 0.0}
+        buf = {"t": "", "last": 0.0, "all": "", "falado": 0}
+        self._spoke_stream = False
+
+        def fala_parcial(final: bool = False) -> None:
+            """Fala FRASE A FRASE enquanto o texto chega (sem esperar a resposta inteira). Segura enquanto o
+            texto parecer raciocínio interno vazado — nunca fala o 'pensamento' da IA em voz alta."""
+            if not self.speaker.available:
+                return
+            acc = buf["all"]
+            if not final:
+                if re.search(r"(?is)<think|^\s*analysis\b", acc[:300]) and not re.search(r"(?is)(</think>|assistant\s*final)\s*\S", acc):
+                    return   # raciocínio ainda rolando (ou a resposta depois dele nem começou)
+                if _META_EN_RE.match(acc) and not re.search(r"\n\s*\n\s*\S", acc):   # só libera com texto DEPOIS da quebra
+                    return
+            limpo = strip_reasoning(acc)
+            if not final and (re.match(r"(?is)\s*(analysis\b|<think)", limpo) or (_META_EN_RE.match(limpo) and limpo == acc.strip())):
+                return   # o filtro ainda não conseguiu separar a resposta: espera mais texto
+            if final:
+                fim = len(limpo)
+            else:
+                ms = list(re.finditer(r"[.!?…](?=\s)|\n", limpo))
+                fim = ms[-1].end() if ms else 0
+            fim = min(fim, 600)
+            trecho = limpo[buf["falado"]:fim]
+            if fim > buf["falado"] and trecho.strip():
+                self.speaker.say(trecho)
+                buf["falado"] = fim
+                if not self._spoke_stream:
+                    self._spoke_stream = True
+                    self._state("speaking")
 
         def on_chunk(d: str) -> None:
+            buf["all"] += d
+            try:
+                fala_parcial()
+            except Exception:
+                pass
             buf["t"] += d
             now = time.time()
             if now - buf["last"] >= 0.05:
@@ -9421,6 +9455,13 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 except Exception:
                     pass
             final = strip_emojis(strip_reasoning(full or "")).strip()
+            if final and buf["all"] != (full or ""):
+                buf["all"] = full or ""
+            try:
+                if final:
+                    fala_parcial(final=True)   # fala o resto que faltou
+            except Exception:
+                pass
             try:   # troca o texto cru pelo limpo (sem raciocínio vazado, com markdown); vazio = some o balão
                 self._js(f"endStream({json.dumps(final)})")
             except Exception:
@@ -10557,7 +10598,9 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         else:
             self._msg("kemy", chat or "Feito.", save)
         threading.Thread(target=self._maybe_summarize_convo, daemon=True).start()  # resume conversa longa
-        if self.speaker.available and chat:
+        if getattr(self, "_spoke_stream", False):   # já foi falando enquanto escrevia (streaming)
+            self._spoke_stream = False
+        elif self.speaker.available and chat:
             self.speaker.say(chat[:600])
             self._state("speaking")
         else:
