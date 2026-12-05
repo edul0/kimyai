@@ -1434,10 +1434,24 @@ def fetch_url_text(url: str, limit: int = 4000) -> str:
 def web_search(query: str, limit: int = 6) -> str:
     """Busca best-effort no DuckDuckGo (HTML), devolve titulos + links."""
     try:
-        url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 KemyDesktop"})
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            html = resp.read().decode("utf-8", "ignore")
+        # POST de formulário (como o navegador): o GET por URL às vezes volta a home do DDG sem resultados.
+        html = ""
+        for metodo in ("POST", "GET"):
+            if metodo == "POST":
+                req = urllib.request.Request("https://html.duckduckgo.com/html/",
+                                             data=urllib.parse.urlencode({"q": query}).encode(),
+                                             headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+                                                      "Content-Type": "application/x-www-form-urlencoded"})
+            else:
+                req = urllib.request.Request("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query),
+                                             headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
+            try:
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    html = resp.read().decode("utf-8", "ignore")
+            except Exception:
+                html = ""
+            if 'class="result__a"' in html:
+                break
         out: list[str] = []
         for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', html, re.DOTALL):
             title = re.sub(r"<[^>]+>", "", m.group(2)).strip()
@@ -1550,6 +1564,38 @@ def web_page_text(url: str, max_chars: int = 3500) -> str:
         return text[:max_chars] if len(text) > 200 else ""
     except Exception:
         return ""
+
+
+def find_music_video(query: str) -> str:
+    """ID de vídeo pra TOCAR (nunca página de busca). Tenta 3 fontes: busca do YouTube, busca do YouTube
+    Music e, se o YouTube bloquear a leitura, o DuckDuckGo (site:youtube.com). '' se nada der certo."""
+    q = (query or "").strip()
+    if not q:
+        return ""
+    try:
+        vid = youtube_first_video(q)
+        if vid and re.fullmatch(r"[\w-]{11}", vid):
+            return vid
+    except Exception:
+        pass
+    try:
+        req = urllib.request.Request("https://music.youtube.com/search?q=" + urllib.parse.quote(q),
+                                     headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0",
+                                              "Accept-Language": "pt-BR,pt;q=0.9"})
+        html = urllib.request.urlopen(req, timeout=12).read().decode("utf-8", "ignore")
+        m = re.search(r'videoId\\x22:\\x22([\w-]{11})', html) or re.search(r'"videoId":"([\w-]{11})"', html)
+        if m:
+            return m.group(1)
+    except Exception:
+        pass
+    try:
+        r = web_search(f"{q} site:youtube.com", limit=8) or ""
+        m = re.search(r"youtube\.com/watch\?v=([\w-]{11})|youtu\.be/([\w-]{11})", r)
+        if m:
+            return m.group(1) or m.group(2)
+    except Exception:
+        pass
+    return ""
 
 
 def youtube_playlist_first(list_id: str) -> str:
@@ -9240,7 +9286,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
     def _try_play_intent(self, text: str):
         """'toca/coloca/bota <música>' -> acha no YouTube e já toca no YouTube MUSIC (com rádio emendando)."""
         t = (text or "").strip()
-        m = re.search(r"(?i)\b(?:toc(?:a|ar|que)|play|bota(?:r)?(?: (?:a|uma))?(?: m[uú]sica)?|p[oõ]e(?: (?:a|uma))? m[uú]sica|"
+        m = re.search(r"(?i)\b(?:to(?:ca|car|que|quem)|play|bota(?:r)?(?: (?:a|uma))?(?: m[uú]sica)?|p[oõ]e(?: (?:a|uma))? m[uú]sica|"
                       r"coloca(?:r)?(?: (?:a|uma))? m[uú]sica|coloca pra tocar|bota pra tocar|p[oõ]e pra tocar|"
                       r"quero ouvir|quero escutar|me mostra a m[uú]sica|escuta(?:r)?)\s+(.+)", t)
         if not m:
@@ -9250,6 +9296,9 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         q = re.sub(r"(?i)\s*\b(?:n[oa]|pelo|pela|via)\s+(spotify|youtube(?: music)?|yt|deezer).*$", "", q)
         q = re.sub(r"(?i)\s*\bpra tocar\b.*$", "", q)
         q = re.sub(r"(?i)^(?:a |uma )?m[uú]sica\s+", "", q).strip(" ?.!\"'")
+        # tira muleta de fala que atrapalha a busca ('sla', 'sei lá', 'aquela', 'pra mim')
+        q = re.sub(r"(?i)\b(sla|sei l[aá]|tipo|a[ií]|aquela( m[uú]sica)?|essa( m[uú]sica)?|pra mim|por favor|pf|a[ií] kemy)\b", " ", q)
+        q = re.sub(r"\s{2,}", " ", q).strip(" ,.-")
         if len(q) < 2:
             return None
         if wants_spotify and os.name == "nt":
@@ -9257,13 +9306,13 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 os.startfile("spotify:search:" + urllib.parse.quote(q))
             except Exception:
                 pass
-        vid = youtube_first_video(q + " música")
-        if vid and re.fullmatch(r"[\w-]{11}", vid):
+        vid = find_music_video(q)
+        trat = self._tratamento()
+        if vid:
             webbrowser.open(f"https://music.youtube.com/watch?v={vid}&list=RDAMVM{vid}")
-            trat = self._tratamento()
             return f"Tocando '{q}' no YouTube Music{(', ' + trat) if trat else ''}."
-        webbrowser.open("https://music.youtube.com/search?q=" + urllib.parse.quote(q))
-        return f"Não achei direto, abri a busca de '{q}' no YouTube Music."
+        return (f"Não consegui achar '{q}' agora{(', ' + trat) if trat else ''}. "
+                "Pode me dizer o nome do artista e da música de outro jeito?")
 
     def _app_command(self, text: str) -> bool:
         """Comandos de controle do app por voz/texto (print, silenciar, atualizar...)."""
