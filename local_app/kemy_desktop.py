@@ -2470,6 +2470,78 @@ def refs_lost(base: Path, pre_txt: dict) -> list[str]:
     return issues[:6]
 
 
+# ===================== BIBLIOTECAS do código gerado: versão que existe, pacote que existe =====================
+_CDN_RE = re.compile(r"https://(?:cdn\.jsdelivr\.net/npm|unpkg\.com)/((?:@[\w.-]+/)?[\w.-]+)@([\w.^~-]+)(/[^\s\"'<>)]*)?")
+
+
+def _http_ok(url: str, timeout: float = 10) -> bool | None:
+    """True=existe, False=404/410, None=não deu pra saber (rede)."""
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "KemyDesktop"})
+        urllib.request.urlopen(req, timeout=timeout).close()
+        return True
+    except urllib.error.HTTPError as e:
+        return False if e.code in (404, 410) else None
+    except Exception:
+        return None
+
+
+def _npm_latest(pkg: str) -> str:
+    try:
+        url = "https://registry.npmjs.org/" + urllib.parse.quote(pkg, safe="@") + "/latest"
+        return json.loads(urllib.request.urlopen(url, timeout=10).read().decode("utf-8")).get("version", "")
+    except Exception:
+        return ""
+
+
+def audit_dependencies(base: Path) -> list[str]:
+    """1) Link de CDN (jsDelivr/unpkg) com versão que não existe -> troca pela última versão que FUNCIONA
+    (conserta sozinho, sem IA). 2) package.json com pacote que NÃO EXISTE no npm (nome inventado pela IA:
+    quebra o 'npm install' e é brecha de segurança, alguém pode registrar esse nome) -> vira ordem de conserto."""
+    issues: list[str] = []
+    arqs = [f for f in list(base.rglob("*.html"))[:20] + list(base.rglob("*.js"))[:30]
+            if "node_modules" not in str(f)]
+    vistos: dict = {}
+    for f in arqs:
+        try:
+            t = f.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        novo = t
+        for m in _CDN_RE.finditer(t):
+            url, pkg, ver, resto = m.group(0), m.group(1), m.group(2), m.group(3) or ""
+            if url not in vistos:
+                vistos[url] = _http_ok(url)
+            if vistos[url] is False:
+                last = _npm_latest(pkg)
+                cand = url.replace(f"{pkg}@{ver}", f"{pkg}@{last}", 1) if last else ""
+                if cand and _http_ok(cand):
+                    novo = novo.replace(url, cand)
+                else:
+                    issues.append(f"{f.name}: a biblioteca {pkg}@{ver} não existe na CDN ({url}) — "
+                                  f"use uma versão real" + (f" (a atual é {last})" if last else "") + ".")
+        if novo != t:
+            try:
+                f.write_text(novo, encoding="utf-8")
+            except Exception:
+                pass
+    pj = base / "package.json"
+    if pj.exists():
+        try:
+            d = json.loads(pj.read_text(encoding="utf-8"))
+            deps = {**(d.get("dependencies") or {}), **(d.get("devDependencies") or {})}
+        except Exception:
+            deps = {}
+        for pkg in list(deps)[:40]:
+            if not re.fullmatch(r"(@[\w.-]+/)?[\w.-]+", pkg):
+                continue
+            ok = _http_ok("https://registry.npmjs.org/" + urllib.parse.quote(pkg, safe="@"))
+            if ok is False:
+                issues.append(f"package.json: o pacote '{pkg}' NÃO EXISTE no npm (nome inventado) — troque pelo "
+                              "pacote real equivalente ou remova; nunca deixe nome inexistente (risco de segurança).")
+    return issues[:8]
+
+
 def audit_unfinished(base: Path) -> list[str]:
     """Acha sinais de entrega CRUA/INACABADA num app web client-side (deterministico, alta precisao):
     placeholder ('lorem ipsum', 'Item 1/2/3', 'texto aqui'), TODO/FIXME, funcao-stub (corpo vazio)
@@ -10350,7 +10422,8 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
             kind0, _ = self._detect_backend(base)
             if (not kind0) and (base / "index.html").exists():
                 issues = (self._check_js_syntax(base) + audit_web_buttons(base)
-                          + self._audit_missing_assets(base) + audit_login_security(base))
+                          + self._audit_missing_assets(base) + audit_login_security(base)
+                          + audit_dependencies(base))
                 if issues and self.boost:
                     if self._autofix_buttons(base, "web", issues):
                         self._ensure_scripts_linked(base)
@@ -11396,7 +11469,8 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
             kind0, _ = self._detect_backend(base)
             if (not kind0) and (base / "index.html").exists():
                 issues = (self._check_js_syntax(base) + audit_web_buttons(base)
-                          + self._audit_missing_assets(base) + audit_login_security(base))
+                          + self._audit_missing_assets(base) + audit_login_security(base)
+                          + audit_dependencies(base))
                 if issues and self._autofix_buttons(base, "web", issues):
                     self._ensure_scripts_linked(base)
                 crus = audit_unfinished(base)   # acabamento: tira o 'cru' (placeholder/TODO/stub/sem CSS)
