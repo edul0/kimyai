@@ -6472,7 +6472,8 @@ class WebApi:
         while not self._quitting:
             time.sleep(90)
             try:
-                if not self.connected or self.busy or self._speaking or getattr(self, "work_mode", False):
+                if (not self.connected or self.busy or self._speaking or getattr(self, "work_mode", False)
+                        or time.time() < getattr(self, "quiet_until", 0)):
                     continue
                 last = getattr(self, "_last_user_ts", 0)
                 if time.time() - last < 1500:          # ~25 min parado
@@ -8544,8 +8545,116 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
         except Exception:
             return ""
 
+    # ----- rotinas criadas por voz: "quando eu disser X, faça Y e depois Z" -----
+    def _rotinas_file(self) -> Path:
+        return config_dir() / "kemy_rotinas.json"
+
+    def _rotinas(self) -> dict:
+        try:
+            d = json.loads(self._rotinas_file().read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) else {}
+        except Exception:
+            return {}
+
+    @staticmethod
+    def _norm(t: str) -> str:
+        import unicodedata
+        t = unicodedata.normalize("NFD", (t or "").lower())
+        t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+        return re.sub(r"[^\w ]+", " ", re.sub(r"\s+", " ", t)).strip()
+
+    def _maybe_custom_routine(self, text: str) -> bool:
+        t = (text or "").strip()
+        mc = re.match(r"(?i)^quando eu (?:disser|falar|digitar)\s+[\"“']?(.{2,60}?)[\"”']?\s*[,:]\s*(?:voc[eê]\s+|vc\s+)?(.{3,400})$", t)
+        if mc:
+            gatilho = self._norm(mc.group(1))
+            acoes = [a.strip(" .") for a in re.split(r"(?i)\s*(?:;|\be depois\b|\bdepois\b|\be também\b|\be tambem\b)\s*",
+                                                       mc.group(2)) if len(a.strip(" .")) > 2][:6]
+            if not gatilho or not acoes:
+                return False
+            rot = self._rotinas(); rot[gatilho] = acoes
+            self._rotinas_file().write_text(json.dumps(rot, ensure_ascii=False, indent=1), encoding="utf-8")
+            passos = " ".join(f"{i}) {a}." for i, a in enumerate(acoes, 1))
+            self._say_reply(f"Rotina criada! Quando você disser \"{mc.group(1).strip()}\", eu faço: {passos}")
+            return True
+        if re.fullmatch(r"(?i)\s*(minhas rotinas|quais (s[ãa]o )?(as |minhas )?rotinas|lista(r)? (as )?rotinas)\s*\??", t):
+            rot = self._rotinas()
+            self._say_reply("Suas rotinas:\n" + "\n".join(f"- \"{g}\": {'; '.join(a)}" for g, a in rot.items())
+                            if rot else "Você ainda não criou rotinas. Ex.: quando eu disser cheguei, toca minha playlist.")
+            return True
+        md = re.match(r"(?i)^(?:esquece|apaga|remove|deleta)(?:r)? a rotina\s+[\"“']?(.+?)[\"”']?\s*$", t)
+        if md:
+            rot = self._rotinas(); g = self._norm(md.group(1))
+            if rot.pop(g, None) is not None:
+                self._rotinas_file().write_text(json.dumps(rot, ensure_ascii=False, indent=1), encoding="utf-8")
+                self._say_reply(f"Apaguei a rotina \"{md.group(1)}\".")
+            else:
+                self._say_reply("Não achei essa rotina. Diga 'minhas rotinas' pra ver as que existem.")
+            return True
+        if getattr(self, "_rot_depth", 0) > 0:   # ação de rotina não dispara outra rotina (sem loop)
+            return False
+        nt = self._norm(t)
+        for gatilho, acoes in self._rotinas().items():
+            if nt == gatilho or (len(gatilho) >= 6 and re.search(r"\b" + re.escape(gatilho) + r"\b", nt) and len(nt) <= len(gatilho) + 20):
+                def run(acoes=acoes):
+                    self._rot_depth = 1
+                    try:
+                        for a in acoes:
+                            self._handle(a)
+                            for _ in range(60):               # espera a ação anterior terminar (máx ~30s)
+                                if not self.busy:
+                                    break
+                                time.sleep(0.5)
+                    finally:
+                        self._rot_depth = 0
+                threading.Thread(target=run, daemon=True).start()
+                return True
+        return False
+
+    _PS_MEDIA_PAUSE = r"""
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]
+function Await($op,$t){$x=$asTask.MakeGenericMethod($t).Invoke($null,@($op));$x.Wait(-1)|Out-Null;$x.Result}
+$M=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
+$mgr=Await ($M::RequestAsync()) ($M); $n=0
+foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing'){ Await ($s.TryPauseAsync()) ([bool])|Out-Null; $n++ } }
+"PAUSED:$n"
+"""
+
+    def _media_pause(self) -> None:
+        """Pausa o que estiver TOCANDO (YouTube, Spotify...) pelo controle de mídia do Windows; não dá play por engano."""
+        if os.name != "nt":
+            return
+        try:
+            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", self._PS_MEDIA_PAUSE],
+                           capture_output=True, text=True, timeout=15, **proc_quiet())
+        except Exception:
+            pass
+
+    def _maybe_goodnight(self, text: str) -> bool:
+        if not re.fullmatch(r"(?i)\s*(boa noite|boa noite,? (kemy|kemi|crian[çc]a)|vou dormir|indo dormir|hora de dormir)[.!]?\s*", text or ""):
+            return False
+        self.work_mode = False
+        threading.Thread(target=self._media_pause, daemon=True).start()
+        amanha = (datetime.datetime.now() + datetime.timedelta(days=1)).replace(hour=7, minute=0, second=0, microsecond=0)
+        self.quiet_until = amanha.timestamp()          # sem puxar papo até 7h
+        ini = amanha.replace(hour=0).timestamp(); fim = ini + 86400
+        ag = sorted([r for r in self.reminders if not r.get("done") and ini <= r.get("ts", 0) < fim], key=lambda r: r["ts"])
+        trat = self._tratamento() or "senhor"
+        if ag:
+            itens = "; ".join(f"{datetime.datetime.fromtimestamp(r['ts']).strftime('%H:%M')} {r.get('text') or 'lembrete'}" for r in ag[:4])
+            extra = f" Amanhã você tem: {itens}."
+        else:
+            extra = " Amanhã sua agenda está livre."
+        self._say_reply(f"Boa noite, {trat}. Pausei a música e desliguei o modo trabalho.{extra} "
+                        "Vou ficar quietinha até de manhã.")
+        return True
+
     def _maybe_routine(self, text: str) -> bool:
         t = (text or "").strip()
+        if self._maybe_custom_routine(t) or self._maybe_goodnight(t):
+            return True
         mt = re.search(r"(?i)\bme (?:chame|chama|trate|trata) (?:de|como|por) ([\wÀ-ÿ ]{2,25}?)(?:[,.!?]|$| pique| igual| tipo| que nem| estilo)", t)
         if mt:   # 'me chama de senhor' -> vale pra sempre (vai pro prompt via memória)
             trat = mt.group(1).strip()
