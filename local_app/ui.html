@@ -1031,6 +1031,13 @@
   .jv-clock{font:200 60px/1 Inter,system-ui,sans-serif!important;letter-spacing:4px!important}
   .jv-rv b{font:300 22px/1 Inter,system-ui,sans-serif!important;letter-spacing:-.3px!important}
   .jv-big b{font:200 44px/1 Inter,system-ui,sans-serif!important;letter-spacing:-1px!important}
+
+  /* ações dinâmicas */
+  .actrow{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 14px 4px;animation:jvIn .35s ease both}
+  .actbtn{padding:8px 15px;border-radius:999px;border:1px solid rgba(157,123,255,.32);background:rgba(157,123,255,.08);
+    color:#e6e0ff;font:500 12.5px/1 Inter,system-ui,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,transform .15s}
+  .actbtn:hover{background:rgba(157,123,255,.18);border-color:rgba(185,166,255,.6);transform:translateY(-1px)}
+  #chat .actrow:not(:last-child){display:none}
 </style>
 </head>
 <body class="idle">
@@ -2340,6 +2347,13 @@
   })();
 
   document.addEventListener('keydown',function(e){ if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&String(e.key).toLowerCase()==='n'){ e.preventDefault(); api('new_convo'); } });
+  // ===== AÇÕES DINÂMICAS: botões de próximo passo (vêm do Python via kemyActions) =====
+  function kemyActions(itens){ try{ var c=document.getElementById('chat'); if(!c||!itens||!itens.length) return;
+    c.querySelectorAll('.actrow').forEach(function(x){x.remove();});
+    var row=document.createElement('div'); row.className='actrow';
+    itens.forEach(function(it){ var b=document.createElement('button'); b.className='actbtn'; b.textContent=it[0];
+      b.title=it[1]; b.onclick=function(){ row.remove(); sugest(it[1]); }; row.appendChild(b); });
+    c.appendChild(row); c.scrollTop=c.scrollHeight; }catch(e){} }
   // ===== JARVIS HUD: relógio (1s) + painéis (5s) =====
   (function(){
     var $=function(id){return document.getElementById(id)};

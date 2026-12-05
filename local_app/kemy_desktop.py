@@ -3554,23 +3554,46 @@ class LLMClient:
                 "cerebras": self.cerebras, "groq": self.groq, "nvidia": self.nvidia,
                 "sambanova": self.sambanova, "github": self.github,
                 "mistral": self.mistral, "openrouter": self.openrouter, "openai": self.openai}
+        # VELOCIDADE: aprende qual provedor responde mais rápido (1º token) e põe ele na frente no papo
+        # rápido; provedor que acabou de falhar fica 5 min no fim da fila (não trava esperando timeout).
+        lat = self.__dict__.setdefault("_ttft", {})
+        bad = self.__dict__.setdefault("_bad_until", {})
+        agora = time.time()
+        if fast and not prefer:
+            # ainda não medido = 0 (experimenta 1x); depois disso vence quem dá o 1º token mais rápido
+            order.sort(key=lambda a: (bad.get(a[0], 0) > agora, lat.get(a[0], 0)))
+        else:
+            order.sort(key=lambda a: bad.get(a[0], 0) > agora)
         if prefer:  # papo "inteligente": tenta o modelo preferido (ex.: GPT-5) primeiro
             order.sort(key=lambda a: 0 if a[0] == prefer else 1)
         errs = []
         for prov, model in order:
             _t0 = time.time()
+            primeiro = [0.0]
+
+            def _cb(t, _f=on_chunk, _p=primeiro):
+                if not _p[0]:
+                    _p[0] = time.time()
+                _f(t)
             try:
                 if prov == "gemini":
-                    result = self._gemini_stream(system, messages, model, on_chunk, max_tokens)
+                    result = self._gemini_stream(system, messages, model, _cb, max_tokens)
                 else:
-                    result = self._openai_stream(urls[prov], keys[prov], model, system, messages, on_chunk, max_tokens)
+                    result = self._openai_stream(urls[prov], keys[prov], model, system, messages, _cb, max_tokens)
+                if primeiro[0]:
+                    ms = (primeiro[0] - _t0) * 1000
+                    lat[prov] = ms if prov not in lat else 0.7 * lat[prov] + 0.3 * ms
+                bad.pop(prov, None)
                 activity.record("model", f"{prov} · {model}", ms=int((time.time()-_t0)*1000),
                                 fallback=bool(errs), streaming=True)
                 return result
             except Exception as exc:
+                bad[prov] = time.time() + 300
                 activity.record("model", f"{prov} · {model}", status="fail",
                                 ms=int((time.time()-_t0)*1000), error=str(exc)[:120], streaming=True)
                 errs.append(f"{prov}: {exc}")
+                if primeiro[0]:   # já tinha escrito parte na tela: não emenda outra resposta por cima
+                    raise
         raise RuntimeError("stream falhou (" + "; ".join(errs) + ")")
 
     def _openai_stream(self, url, key, model, system, messages, on_chunk, max_tokens) -> str:
@@ -6665,6 +6688,212 @@ class WebApi:
             return self._vk(0x5B, 0x44) and ok("Área de trabalho")   # Win + D
         return False
 
+    # ===================== AÇÕES DINÂMICAS: botões de próximo passo =====================
+    def _actions(self, itens: list, delay: float = 0.0) -> None:
+        """Mostra botões de próximo passo embaixo da última resposta. itens = [(rótulo, comando)];
+        o clique manda o comando como se você tivesse digitado (fica visível no chat)."""
+        itens = [(str(a)[:40], str(b)[:200]) for a, b in (itens or []) if a and b][:4]
+        if not itens:
+            return
+        js = "kemyActions(" + json.dumps(itens, ensure_ascii=False) + ")"
+        if delay:   # resposta ainda vai aparecer: botões entram logo DEPOIS dela
+            threading.Timer(delay, lambda: self._js(js)).start()
+        else:
+            self._js(js)
+
+    # ===================== OTIMIZAR O PC (diagnóstico + faxina com confirmação) =====================
+    _PROTEGIDOS = {"system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe",
+                   "lsass.exe", "svchost.exe", "dwm.exe", "explorer.exe", "fontdrvhost.exe", "memory compression",
+                   "msmpeng.exe", "securityhealthservice.exe", "audiodg.exe", "ctfmon.exe", "sihost.exe",
+                   "taskhostw.exe", "runtimebroker.exe", "searchhost.exe", "startmenuexperiencehost.exe",
+                   "textinputhost.exe", "spoolsv.exe", "conhost.exe", "python.exe", "pythonw.exe", "kemy.exe",
+                   "msedgewebview2.exe", "nvcontainer.exe", "idle", "system idle process"}
+
+    def _top_processos(self, n: int = 5) -> list:
+        """[(nome, MB)] dos apps que mais comem RAM, somando as instâncias (Windows: tasklist)."""
+        if os.name != "nt":
+            return []
+        try:
+            out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True,
+                                 timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        except Exception:
+            return []
+        import csv
+        import io
+        soma = {}
+        for linha in csv.reader(io.StringIO(out or "")):
+            if len(linha) < 5:
+                continue
+            nome = linha[0].strip()
+            kb = re.sub(r"[^\d]", "", linha[4])
+            if not kb or nome.lower() in self._PROTEGIDOS:
+                continue
+            soma[nome] = soma.get(nome, 0) + int(kb) // 1024
+        return sorted(soma.items(), key=lambda x: -x[1])[:n]
+
+    @staticmethod
+    def _temp_velho(apagar: bool = False):
+        """(MB, arquivos) na pasta TEMP do usuário com mais de 24h; apagar=True remove (ignora travados)."""
+        base = Path(tempfile.gettempdir())
+        limite, total, qtd, vistos = time.time() - 86400, 0, 0, 0
+        for raiz, _dirs, arqs in os.walk(base):
+            for a in arqs:
+                vistos += 1
+                if vistos > 40000:
+                    break
+                f = os.path.join(raiz, a)
+                try:
+                    st = os.lstat(f)
+                    if st.st_mtime > limite:
+                        continue
+                    if apagar:
+                        os.remove(f)
+                    total += st.st_size
+                    qtd += 1
+                except Exception:
+                    pass
+        return total // (1024 * 1024), qtd
+
+    @staticmethod
+    def _lixeira_mb() -> int:
+        if os.name != "nt":
+            return 0
+        try:
+            import ctypes
+
+            class Q(ctypes.Structure):
+                _fields_ = [("cbSize", ctypes.c_ulong), ("i64Size", ctypes.c_longlong),
+                            ("i64NumItems", ctypes.c_longlong)]
+            q = Q()
+            q.cbSize = ctypes.sizeof(Q)
+            if ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(q)) == 0:
+                return int(q.i64Size // (1024 * 1024))
+        except Exception:
+            pass
+        return 0
+
+    @staticmethod
+    def _fmt_mb(mb: int) -> str:
+        return f"{mb / 1024:.1f} GB".replace(".", ",") if mb >= 1024 else f"{mb} MB"
+
+    def _confirma(self, titulo: str, texto: str) -> bool:
+        """Ação que apaga/fecha algo SEMPRE pede confirmação visual (não fica lembrada)."""
+        try:
+            return bool(self.window.create_confirmation_dialog(titulo, texto))
+        except Exception:
+            return False
+
+    def _run_quiet(self, args: list):
+        return subprocess.run(args, capture_output=True, text=True, timeout=10,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def _maybe_pc_optimize(self, text: str) -> bool:
+        t = self._norm(text)
+        if not t or len(t) > 90 or is_build_request(text):
+            return False
+        trat = self._tratamento()
+        fim = f", {trat}." if trat else "."
+        if re.fullmatch(r"(?:kemy,? )?(?:pode )?(?:limpa\w*|apaga\w*) (?:os )?arquivos temporarios", t):
+            mb, n = self._temp_velho(False)
+            if not n:
+                self._say_reply("Não há temporários antigos pra limpar" + fim)
+                return True
+            if not self._confirma("Limpar temporários", f"Apagar {n} arquivos temporários com mais de 24h "
+                                  f"({self._fmt_mb(mb)}) da sua pasta TEMP?\nArquivos em uso são ignorados."):
+                self._say_reply("Tudo bem, não apaguei nada" + fim)
+                return True
+            mb2, n2 = self._temp_velho(True)
+            self._say_reply(f"Pronto: liberei {self._fmt_mb(mb2)} ({n2} arquivos temporários){fim}")
+            return True
+        if re.fullmatch(r"(?:kemy,? )?(?:pode )?(?:esvazia\w*|limpa\w*) (?:a )?lixeira", t) and os.name == "nt":
+            mb = self._lixeira_mb()
+            if not self._confirma("Esvaziar lixeira", f"Esvaziar a lixeira ({self._fmt_mb(mb)})?\n"
+                                  "Isso não pode ser desfeito."):
+                self._say_reply("Ok, deixei a lixeira como está" + fim)
+                return True
+            try:
+                import ctypes
+                ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 0x7)   # sem diálogo/som do Windows
+                self._say_reply(f"Lixeira esvaziada: {self._fmt_mb(mb)} livres{fim}")
+            except Exception:
+                self._say_reply("Não consegui esvaziar a lixeira agora" + fim)
+            return True
+        m = re.fullmatch(r"(?:kemy,? )?(?:fecha\w*|encerra\w*) (?:o |a )?([\w.\-]+\.exe)",
+                         re.sub(r"\s+", " ", (text or "").lower()).strip().rstrip(".!"))
+        if m and os.name == "nt":
+            nome = m.group(1).strip()
+            if nome.lower() in self._PROTEGIDOS:
+                self._say_reply(f"{nome} é do sistema, melhor não fechar{fim}")
+                return True
+            if not self._confirma("Fechar programa", f"Fechar {nome}?\nTrabalho não salvo nele pode ser perdido."):
+                self._say_reply("Certo, mantive aberto" + fim)
+                return True
+            r = self._run_quiet(["taskkill", "/IM", nome, "/T"])
+            self._say_reply((f"Fechei o {nome}" if r.returncode == 0 else
+                             f"O {nome} não quis fechar sozinho; feche pela janela dele") + fim)
+            return True
+        if os.name == "nt" and re.fullmatch(r"(?:ativa\w* |liga\w* |coloca\w* (?:em |no )?)?(?:o )?modo "
+                                            r"(?:de )?desempenho(?: maximo)?", t):
+            r = self._run_quiet(["powercfg", "/setactive", "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"])
+            self._say_reply(("Plano de energia em Alto desempenho" if r.returncode == 0 else
+                             "Seu Windows não tem o plano Alto desempenho disponível") + fim)
+            self._actions([("Voltar ao equilibrado", "modo equilibrado")])
+            return True
+        if os.name == "nt" and re.fullmatch(r"(?:ativa\w* |volta\w* (?:pro |ao |para o )?)?(?:o )?modo equilibrado", t):
+            self._run_quiet(["powercfg", "/setactive", "381b4222-f694-41f0-9685-ff5bb260df2e"])
+            self._say_reply("Plano de energia equilibrado" + fim)
+            return True
+        if os.name == "nt" and re.fullmatch(r"(?:limpa\w* (?:o )?)?cache (?:de |do )?dns", t):
+            self._run_quiet(["ipconfig", "/flushdns"])
+            self._say_reply("Cache de DNS limpo" + fim)
+            return True
+        if not re.search(r"\b(otimiz\w*|acelera\w*|faxina|da uma geral)\b.*\b(pc|computador|maquina|notebook|windows)\b|"
+                         r"\b(pc|computador|maquina|notebook|windows)\b.{0,25}\b(lento|travando|pesado|devagar|lerdo)\b|"
+                         r"\b(limpa\w*|otimiz\w*)\b (?:o |meu )?(pc|computador|notebook)\b|^otimiza\w*$", t):
+            return False
+
+        def _diag():
+            self._state("thinking")
+            u = self._sys_usage()
+            top = self._top_processos(5)
+            tmp_mb, tmp_n = self._temp_velho(False)
+            lix = self._lixeira_mb()
+            try:
+                livre = int(shutil.disk_usage(os.path.expanduser("~")).free // (1024 ** 3))
+            except Exception:
+                livre = None
+            linhas = ["**Diagnóstico do PC**",
+                      f"- CPU {u.get('cpu', '?')}% · Memória {u.get('ram', '?')}%"
+                      + (f" · {livre} GB livres no disco" if livre is not None else "")]
+            if top:
+                linhas.append("- Mais pesados agora: " + ", ".join(f"{n} ({self._fmt_mb(mb)})" for n, mb in top[:4]))
+            if tmp_n:
+                linhas.append(f"- Temporários antigos: {self._fmt_mb(tmp_mb)} ({tmp_n} arquivos)")
+            if lix:
+                linhas.append(f"- Lixeira: {self._fmt_mb(lix)}")
+            dica = []
+            if (u.get("ram") or 0) >= 85 and top:
+                dica.append(f"a memória está no limite; fechar o {top[0][0]} já alivia bastante")
+            if livre is not None and livre < 15:
+                dica.append("o disco está quase cheio, e isso deixa tudo mais lento")
+            if (u.get("cpu") or 0) >= 85:
+                dica.append("o processador está sobrecarregado agora")
+            linhas.append("\n" + ("Minha leitura: " + "; ".join(dica) + "." if dica else
+                                  "Nada crítico. Posso fazer uma faxina rápida se quiser.") +
+                          " Escolha abaixo — peço confirmação antes de apagar ou fechar qualquer coisa.")
+            self._say_reply("\n".join(linhas))
+            acts = []
+            if tmp_n:
+                acts.append((f"Limpar temporários ({self._fmt_mb(tmp_mb)})", "limpar arquivos temporários"))
+            if lix:
+                acts.append((f"Esvaziar lixeira ({self._fmt_mb(lix)})", "esvaziar a lixeira"))
+            if top and top[0][1] >= 500:
+                acts.append((f"Fechar {top[0][0]}", f"fechar {top[0][0]}"))
+            acts.append(("Modo desempenho", "modo desempenho"))
+            self._actions(acts)
+        threading.Thread(target=_diag, daemon=True).start()
+        return True
+
     # ----- respostas instantâneas (sem IA): rápidas, sem gastar cota -----
     def _maybe_fastdata(self, text: str) -> bool:
         t = self._norm(text)
@@ -6688,6 +6917,7 @@ class WebApi:
                 if up is not None: partes.append(f"ligado há {up}")
                 alerta = " Atenção: memória alta." if u.get("ram", 0) > 90 else (" Atenção: CPU alta." if u.get("cpu", 0) > 85 else " Tudo em ordem.")
                 self._say_reply(f"Status do sistema{vc}: " + ", ".join(partes) + "." + alerta)
+                self._actions([("Otimizar o PC", "otimizar o pc"), ("Modo desempenho", "modo desempenho")])
                 return True
             mc = re.search(r"\b(cotacao|quanto (ta|esta|custa)|valor|preco)\b.*\b(dolar|euro|bitcoin|btc|libra|ethereum|eth)\b|"
                            r"\b(dolar|euro|bitcoin|btc|ethereum) (hoje|agora)\b", t)
@@ -6715,11 +6945,14 @@ class WebApi:
                 tit = [_h.unescape(re.sub(r"\s+-\s+[^-]{2,40}$", "", m)) for m in re.findall(r"<item>.*?<title>(.*?)</title>", x, re.S)][:5]
                 if tit:
                     self._say_reply(f"Manchetes de agora{vc}:\n" + "\n".join(f"{i}. {m}" for i, m in enumerate(tit, 1)))
+                    self._actions([("Explicar a 1ª", "me explica melhor esta notícia: " + tit[0][:150]),
+                                   ("Notícias de tecnologia", "pesquise as notícias de tecnologia de hoje")])
                     return True
             if re.fullmatch(r"(como (ta|esta) o )?(clima|tempo)( hoje| agora| la fora)?|vai chover( hoje| amanha)?|(qual a )?temperatura( agora)?|previsao do tempo", t):
                 w = weather_brief("")
                 if w:
                     self._say_reply(f"Clima{vc}:\n" + w)
+                    self._actions([("Levo guarda-chuva?", "preciso levar guarda-chuva hoje?")])
                     return True
         except Exception:
             return False   # sem internet/fonte fora: segue pro fluxo normal (IA)
@@ -9194,6 +9427,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             return
         if self._maybe_pc_control(text):   # Jarvis: volume, mídia, bloquear, área de trabalho — na hora
             return
+        if self._maybe_pc_optimize(text):   # Jarvis: diagnóstico + faxina do PC (com confirmação)
+            return
         if self._maybe_jarvis(text):   # pedido composto/condicional -> agente ReAct com ferramentas
             return
         if self._maybe_reminder(text):   # relógio/lembrete/timer/agenda (Jarvis)
@@ -9381,6 +9616,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         trat = self._tratamento()
         if vid:
             self._open_music(f"https://music.youtube.com/watch?v={vid}&list=RDAMVM{vid}")
+            self._actions([("Pausar", "pausa"), ("Próxima", "próxima música"), ("Mais alto", "aumenta o volume")], delay=0.8)
             return f"Tocando '{q}' no YouTube Music{(', ' + trat) if trat else ''}."
         return (f"Não consegui achar '{q}' agora{(', ' + trat) if trat else ''}. "
                 "Pode me dizer o nome do artista e da música de outro jeito?")
@@ -9413,6 +9649,10 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             self._say_reply("Zerei as permissões. Vou voltar a perguntar antes de abrir coisas.")
             return True
         # Linha do tempo: "linha do tempo", "versões do projeto", "restaura <hash>"
+        if re.fullmatch(r"(?:mostra|abre|ver)(?: o)? (?:preview|site|app)(?: funcionando)?|ver funcionando", t):
+            self.preview(); return True
+        if re.fullmatch(r"(?:publica|publicar|sobe|coloca no ar)(?: o)?(?: site| app)?(?: no ar)?", t):
+            self.deploy_site(); return True
         if re.fullmatch(r"(?:linha do tempo|vers[oõ]es(?: do projeto)?|hist[oó]rico do projeto|mostra as vers[oõ]es)", t):
             self.list_versions(); return True
         mrest = re.match(r"(?i)^restaura(?:r)?\s+(?:a\s+)?(?:vers[aã]o\s+)?([0-9a-f]{5,12})\b", t)
@@ -9481,6 +9721,22 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             self.busy = False
             self._msg("kemy", f"Não consegui tirar o print: {exc}")
             self._after_speak()
+
+    _PAPO_RE = re.compile(r"(?i)\b(voc[eê]|vc|tu|te|contigo|kemy|sinto|sentindo|triste|feliz|cansad\w*|"
+                          r"ansios\w*|saudade|t[eé]dio|entediad\w*|amo|gosto d[ea]|acha (de|que)|lembra|conversar|"
+                          r"papo|me conta|me fala|t[oô]|estou|tava|meu dia|minha vida|sonho|medo|bom dia|boa noite|"
+                          r"boa tarde|oi+|ol[aá]|e a[ií]|kkk+|haha+|rs+)\b")
+    _FATO_RE = re.compile(r"(?i)\b(pre[çc]o|cota[çc]|not[ií]cia|quem (é|foi|e)|vers[aã]o|lan[çc]a|document|"
+                          r"tutorial|como (fa[çc]o|funciona|instal)|c[oó]digo|erro|calcul|quanto (custa|é|e)|"
+                          r"pesquis|busc|procur|https?://|hoje no|placar|resultado d[oe] jogo)\b")
+
+    def _is_smalltalk(self, text: str) -> bool:
+        """Só quer CONVERSAR (sem pedido de fato/tarefa)? Aí vai pelo caminho leve: sem web, sem
+        pesquisa profunda, sem 'pensar' em dobro — resposta em ~1s, como papo de verdade."""
+        t = (text or "").strip()
+        if not t or len(t) > 240 or is_build_request(t) or self._FATO_RE.search(t):
+            return False
+        return bool(self._PAPO_RE.search(t)) or len(t) < 25
 
     def _chat_tier(self, text: str) -> str:
         """Classifica a conversa em 3 niveis pra ECONOMIZAR a cota do GPT-5:
@@ -9652,6 +9908,43 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         s = (it or {}).get("summary", "") if it else ""
         return ("RESUMO DA CONVERSA ATE AQUI (o que ja foi conversado/decidido — use como contexto):\n"
                 + s + "\n\n") if s else ""
+
+    def _maybe_episode(self) -> None:
+        """MEMÓRIA ENTRE CONVERSAS: cada conversa (mesmo curta) vira um 'episódio' de 2-3 linhas —
+        do que falaram, o que decidiram, o que ficou pendente. Atualiza a cada ~6 mensagens novas."""
+        it = self._cur()
+        if not it:
+            return
+        log = it.get("log") or []
+        if len(log) < 4 or (len(log) - int(it.get("epi_at", 0))) < 6:
+            return
+        corpo = "\n".join(("Kemy" if e.get("r") == "kemy" else "Usuario") + ": " + (e.get("t", "")[:240])
+                          for e in log[-30:])
+        try:
+            r = self.llm.chat(
+                "Resuma esta conversa em 2 a 3 linhas curtas, em português, como memória para retomar "
+                "depois: assunto, o que foi feito/decidido e o que ficou pendente. Sem saudação, sem "
+                "inventar. Só o resumo.",
+                [{"role": "user", "content": corpo[:5000]}], max_tokens=160, fast=True)
+            if r and len(r.strip()) > 15:
+                it["epi"], it["epi_at"], it["upd"] = r.strip()[:500], len(log), time.time()
+                self._save_convos()
+        except Exception:
+            pass
+
+    def _episodes_prefix(self) -> str:
+        """As 3 conversas anteriores mais recentes (resumidas): ela lembra do que vocês falaram
+        ontem mesmo numa conversa nova — e retoma se você puxar o assunto."""
+        outras = [c for c in self.convos if c.get("id") != self.active_id and (c.get("epi") or c.get("summary"))]
+        outras.sort(key=lambda c: c.get("upd", 0), reverse=True)
+        if not outras:
+            return ""
+        linhas = []
+        for c in outras[:3]:
+            quando = (datetime.datetime.fromtimestamp(c["upd"]).strftime("%d/%m") if c.get("upd") else "")
+            linhas.append(f"- [{quando}] {c.get('title', 'conversa')[:40]}: " + (c.get("epi") or c.get("summary"))[:420])
+        return ("CONVERSAS ANTERIORES (memória — use se a pessoa retomar o assunto ou se ajudar; não "
+                "recite isso do nada):\n" + "\n".join(linhas) + "\n\n")
 
     def _maybe_summarize_convo(self) -> None:
         """Conversa longa: resume (incremental) as mensagens antigas num resumo compacto, pra
@@ -9872,9 +10165,6 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         # so quando a fala soa PESSOAL (economiza cota e evita ruido)
         if not re.search(r"(?i)\b(eu |meu |minha |me chamo|sou |moro|trabalho|gosto|amo|odeio|prefiro|"
                          r"meu nome|tenho |estudo|jogo |curto|to |tô |estou|sinto|queria|sonho)\b", u):
-            return
-        self._rmem_n = getattr(self, "_rmem_n", 0) + 1
-        if self._rmem_n % 2 != 1:
             return
         try:
             out = self.llm.chat(
@@ -10717,7 +11007,11 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 self._save_convos()
         else:
             self._msg("kemy", chat or "Feito.", save)
+        if save:   # entregou arquivos: próximos passos a um clique
+            self._actions([("Ver funcionando", "mostra o preview"), ("Publicar", "publica o site"),
+                           ("Melhorar o visual", "deixa o visual mais profissional, sem quebrar nada")], delay=0.4)
         threading.Thread(target=self._maybe_summarize_convo, daemon=True).start()  # resume conversa longa
+        threading.Thread(target=self._maybe_episode, daemon=True).start()   # memória entre conversas
         if getattr(self, "_spoke_stream", False):   # já foi falando enquanto escrevia (streaming)
             self._spoke_stream = False
         elif self.speaker.available and chat:
@@ -10742,15 +11036,19 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         msgs = []
         for e in (it.get("log") if it else []) or []:
             msgs.append({"role": "assistant" if e.get("r") == "kemy" else "user", "content": e.get("t", "")})
-        web = self._web_context(text)
+        papo = (not build) and self._is_smalltalk(text)   # só conversar: caminho leve e rápido
+        web = self._web_context(text, auto=not papo)
         self._auto_learn(text)            # aprende sozinha com preferencias/correcoes
         self._learn_signal(text)          # loop de autoaprendizado: correção/elogio moldam o cérebro
         # 🤖 Modo agente autonomo (multi-passo) para tarefas que pedem "ate funcionar/completo".
         if build and self._wants_agent(text):
             return self._autonomous_agent(text, base), None
-        mem = self._memoria_prefix(text) + self._knowledge_prefix(text)   # RAG: memoria + conhecimento relevantes
+        # no bate-papo pula a busca semântica (chamada de rede): usa as memórias recentes, que bastam
+        mem = (self._memoria_prefix("") if papo else
+               self._memoria_prefix(text) + self._knowledge_prefix(text))   # RAG: memoria + conhecimento relevantes
         mem += self._cerebro_prefix(text)   # CÉREBRO: lições que ela mesma aprendeu (a torna única)
         mem += self._summary_prefix()   # resumo da conversa longa (não perde o fio)
+        mem += self._episodes_prefix()  # o que rolou nas conversas anteriores (memória de verdade)
         quem = (f"\n[Quem esta falando agora: {self._current_speaker}. Trate essa pessoa pelo nome.]"
                 if getattr(self, "_current_speaker", "") else "")
         if not build:
@@ -10758,6 +11056,11 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             # 3 niveis pra economizar a cota do GPT-5: casual->Gemini Flash, smart->Cerebras gpt-oss-120b,
             # hard->GPT-5. Pergunta dificil ganha resposta aprofundada + mais memoria.
             tier = self._chat_tier(text)
+            if papo:
+                tier = "casual" if len(text) < 90 else "smart"
+                system += ("\n\n[MODO PAPO: a pessoa só quer conversar. Responda como gente — curto, "
+                           "natural, caloroso, com personalidade; 1 a 3 frases; sem listas, sem títulos, sem "
+                           "oferecer ajuda genérica. Pode perguntar algo de volta quando fizer sentido.]")
             if tier != "casual":
                 system += ("\n\n=== MODO RESPOSTA APROFUNDADA ===\nA pessoa fez uma pergunta/pedido que merece "
                            "uma resposta INTELIGENTE e COMPLETA. Pense com calma (passo a passo internamente) e "
@@ -10766,6 +11069,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                            "Mantenha seu jeito caloroso e natural, mas aqui a PRIORIDADE e ser util e certeira — "
                            "nada de resposta rasa de uma linha. Se nao tiver certeza, diga o que sabe e o que checar.")
             hist_n = 18 if tier == "hard" else (12 if tier == "smart" else 8)
+            if papo:
+                hist_n = 16   # conversa: lembra bem do que acabou de ser dito (mensagem curta = barato)
             # CACHE de respostas repetidas: pergunta factual repetida -> devolve na hora (poupa token).
             # Pula conteudo sensivel ao tempo/pessoal (hora, hoje, noticia, cotacao…).
             temporal = re.search(r"(?i)\b(hoje|agora|ontem|amanh|que horas|hora|data|noticia|notícia|"
@@ -10783,7 +11088,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                     system += ("\n\nRESULTADO CALCULADO (você acabou de RODAR um script Python; estes "
                                "números são EXATOS — use-os na resposta, NÃO recalcule de cabeça):\n" + calc)
             # 🔬 PESQUISA PROFUNDA: pergunta cabeluda/comparativa -> multi-busca + síntese com fontes.
-            if not self.econ and self._wants_research(text, tier):
+            if not self.econ and not papo and self._wants_research(text, tier):
                 deep = self._deep_research(text, system)
                 if deep:
                     if ckey:
@@ -12266,8 +12571,9 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                     pass
         self._msg("sys", f"✅ {len(mapping)} imagem(ns) salvas em /assets e aplicadas ao site.", store=False)
 
-    def _web_context(self, text: str) -> str:
-        """Le URLs citadas e faz busca na web quando o usuario pede; alimenta a IA."""
+    def _web_context(self, text: str, auto: bool = True) -> str:
+        """Le URLs citadas e faz busca na web quando o usuario pede; alimenta a IA.
+        auto=False: só busca quando PEDIDO explicitamente (bate-papo não espera a web)."""
         extra = ""
         urls = re.findall(r"https?://[^\s)>\"']+", text)
         for u in urls[:2]:
@@ -12285,7 +12591,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                   "quanto custa", "quem é", "quem e", "documentação", "documentacao", "como faço", "como faco")
         is_question = low.endswith("?") or low.split(" ", 1)[0] in (
             "quem", "quando", "onde", "quanto", "qual", "quais", "como", "porque", "por")
-        auto = (not explicit) and (not is_build_request(text)) and \
+        auto = auto and (not explicit) and (not is_build_request(text)) and \
             (any(w in low for w in atuais) or (is_question and len(low) > 18))
         if explicit or auto:
             q = text.split(":", 1)[1].strip() if (explicit and ":" in text) else text
