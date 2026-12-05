@@ -6192,8 +6192,12 @@ class WebApi:
                 tarefas = self.taskdb.unfinished()
             except Exception:
                 tarefas = []
+            # pendências que ficaram nas conversas dos últimos 3 dias (memória de episódios)
+            lim = time.time() - 3 * 86400
+            pend = [c for c in getattr(self, "convos", []) if c.get("epi") and c.get("upd", 0) > lim
+                    and re.search(r"(?i)pendente|falta|ficou de|precisa|depois|amanh", c["epi"])][:3]
             # so faz briefing se ha ALGO util a dizer (ou se pedido)
-            if not force and not agenda and not tarefas:
+            if not force and not agenda and not tarefas and not pend:
                 bf.write_text(hoje, encoding="utf-8")
                 return
             linhas = []
@@ -6202,6 +6206,8 @@ class WebApi:
                 linhas.append(f"- {dt.strftime('%H:%M')} {r.get('text') or r.get('kind', 'lembrete')}")
             for t in tarefas[:3]:
                 linhas.append(f"- tarefa em 2º plano não terminada: {(t.get('prompt') or '')[:60]}")
+            for c in pend:
+                linhas.append(f"- ficou pendente na conversa '{c.get('title', '')[:30]}': {c['epi'][:160]}")
             skills = [s.get("name", "") for s in (self.skills or []) if s.get("name")][:4]
             dados = (f"Hoje é {self.DOW_PT[datetime.datetime.now().weekday()]}, {datetime.datetime.now().strftime('%d/%m')}.\n"
                      + ("AGENDA/PENDÊNCIAS:\n" + "\n".join(linhas) if linhas else "Sem compromissos marcados hoje.")
@@ -7005,7 +7011,41 @@ class WebApi:
         trat = self._tratamento() or "senhor"
         d["saudacao"] = ("Bom dia" if 5 <= h < 12 else "Boa tarde" if h < 18 else "Boa noite") + f", {trat}."
         self._hud_last, self._hud_last_ts = d, agora   # o raciocínio dela enxerga o mesmo que o painel
+        try:
+            self._watch_health(d, agora)
+        except Exception:
+            pass
         return d
+
+    def _watch_health(self, d: dict, agora: float) -> None:
+        """VIGIA (estilo Jarvis): se o PC ficar em apuros ela avisa SOZINHA, 1 vez por problema a cada
+        30 min — memória no limite por 2 min, disco quase cheio, bateria acabando sem carregador."""
+        if self.busy or agora < getattr(self, "quiet_until", 0):
+            return
+        alta = self.__dict__.setdefault("_ram_alta_desde", 0)
+        if (d.get("ram") or 0) >= 92:
+            if not alta:
+                self._ram_alta_desde = agora
+        else:
+            self._ram_alta_desde = 0
+        avisos = self.__dict__.setdefault("_aviso_ts", {})
+        trat = self._tratamento()
+        vc = f", {trat}" if trat else ""
+
+        def avisa(chave, msg, acts):
+            if chave in avisos and agora - avisos[chave] < 1800:
+                return
+            avisos[chave] = agora
+            self._say_reply(msg)
+            self._actions(acts)
+        if self._ram_alta_desde and agora - self._ram_alta_desde > 120:
+            avisa("ram", f"Atenção{vc}: a memória está em {d['ram']}% há alguns minutos. Quer que eu veja o que está pesando?",
+                  [("Otimizar agora", "otimizar o pc")])
+        elif d.get("disco_livre") is not None and d["disco_livre"] < 5:
+            avisa("disco", f"Atenção{vc}: restam só {d['disco_livre']} GB no disco. Posso liberar espaço.",
+                  [("Liberar espaço", "otimizar o pc")])
+        elif d.get("bat") is not None and d["bat"] <= 12 and not d.get("tomada"):
+            avisa("bat", f"Bateria em {d['bat']}%{vc}. Melhor ligar o carregador.", [])
 
     def _sensor_context(self) -> str:
         """CONSCIÊNCIA SITUACIONAL (estilo Jarvis): o que o painel está vendo AGORA (só cache, sem rede).
