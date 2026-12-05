@@ -51,6 +51,8 @@ class LLMRouter:
 
     def __init__(self, settings: Settings, storage: Storage | None = None):
         self.settings = settings
+        self.MODELS = dict(self.MODELS)   # cópia por instância: a autodescoberta ajusta sem mexer na classe
+        self.models_refresh: dict[str, Any] = {"ts": 0.0, "changes": []}
         self.trace_store = LearningTraceStore(storage) if storage else None
         self.model_catalog = ModelCatalog(settings)
         self.provider_metrics: dict[str, dict[str, ProviderMetrics]] = {}
@@ -66,6 +68,73 @@ class LLMRouter:
             "message": f"Tentando {settings.gemini_primary_model} primeiro.",
             "last_error": "",
         }
+
+    # ===================== AUTODESCOBERTA DE MODELOS (igual ao desktop) =====================
+    _RANK = [r"gemini-3.*flash(?!.*lite)", r"gemini-flash-latest", r"gpt-oss-120b", r"kimi-k2", r"glm-5",
+             r"qwen-?3.*(coder|480b|235b)", r"deepseek", r"llama-?4", r"qwen-?3", r"llama-3\.3-70b", r"gpt-oss", r"llama"]
+    _NOT_CHAT = re.compile(r"(?i)(embed|whisper|tts|audio|guard|moderat|rerank|vision|image|imagen|veo|ocr|speech|aqa|live)")
+
+    def _rank(self, ids: list[str]) -> list[str]:
+        def nota(m: str) -> int:
+            for i, rx in enumerate(self._RANK):
+                if re.search(rx, m, re.I):
+                    return i
+            return len(self._RANK) + 1
+        return sorted(dict.fromkeys(m for m in ids if m and not self._NOT_CHAT.search(m)), key=nota)
+
+    async def refresh_models(self) -> list[str]:
+        """Pergunta a cada provedor configurado quais modelos existem HOJE: troca o que foi aposentado
+        pelo melhor disponível e escolhe o Gemini Flash mais novo (o Pro não tem cota grátis)."""
+        import time as _time
+        import httpx
+
+        changes: list[str] = []
+        fontes = {
+            "groq": ("https://api.groq.com/openai/v1/models", self.settings.groq_api_key),
+            "cerebras": ("https://api.cerebras.ai/v1/models", self.settings.cerebras_api_key),
+        }
+        async with httpx.AsyncClient(timeout=15) as client:
+            for prov, (url, key) in fontes.items():
+                if not key:
+                    continue
+                try:
+                    r = await client.get(url, headers={"Authorization": f"Bearer {key}"})
+                    ids = [m.get("id", "") for m in (r.json().get("data") or [])] if r.status_code == 200 else []
+                except Exception:
+                    ids = []
+                if len(ids) < 2:
+                    continue
+                atual = self.MODELS.get(prov)
+                if prov == "groq" and self.settings.default_model.startswith("groq/"):
+                    atual = self.settings.default_model.replace("groq/", "", 1)
+                if atual not in ids:
+                    novo = (self._rank(ids) or [atual])[0]
+                    self.MODELS[prov] = novo
+                    if prov == "groq" and self.settings.default_model.startswith("groq/"):
+                        self.settings.default_model = "groq/" + novo
+                    changes.append(f"{prov}: {atual} -> {novo}")
+            if self.settings.gemini_api_key:
+                try:
+                    r = await client.get("https://generativelanguage.googleapis.com/v1beta/models",
+                                         params={"pageSize": 200}, headers={"x-goog-api-key": self.settings.gemini_api_key})
+                    ms = [m["name"].split("/", 1)[-1] for m in (r.json().get("models") or [])
+                          if "generateContent" in (m.get("supportedGenerationMethods") or [])] if r.status_code == 200 else []
+                except Exception:
+                    ms = []
+                flashes = [m for m in ms if re.fullmatch(r"gemini-\d+(\.\d+)?-flash(-preview(-[\w-]+)?)?", m)]
+                def ver(m: str) -> tuple:
+                    mm = re.match(r"gemini-(\d+(?:\.\d+)?)-flash(-preview)?", m)
+                    return (float(mm.group(1)), 0 if mm.group(2) else 1) if mm else (0.0, 0)
+                flashes.sort(key=ver, reverse=True)
+                if flashes:
+                    prim, fb = flashes[0], (flashes[1] if len(flashes) > 1 else ("gemini-flash-latest" if "gemini-flash-latest" in ms else flashes[0]))
+                    if prim != self.settings.gemini_primary_model or self.settings.gemini_fallback_model not in ms:
+                        changes.append(f"gemini: {self.settings.gemini_primary_model}/{self.settings.gemini_fallback_model} -> {prim}/{fb}")
+                        self.settings.gemini_primary_model, self.settings.gemini_fallback_model = prim, fb
+                        self.gemini_state.update({"active_model": prim, "fallback_model": fb,
+                                                  "message": f"Gemini usando {prim} (autodescoberta)."})
+        self.models_refresh = {"ts": _time.time(), "changes": changes}
+        return changes
 
     def choose(self, mode: str = "coding", has_visual: bool = False) -> ProviderChoice:
         for provider in self.route_for(mode, has_visual=has_visual):

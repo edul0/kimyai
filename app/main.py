@@ -67,6 +67,24 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
+@app.on_event("startup")
+async def _kemy_refresh_models() -> None:
+    """Na largada (e a cada 12h): modelos de IA sempre atuais — aposentado sai, Gemini Flash mais novo entra."""
+    import asyncio as _asyncio
+
+    async def _loop() -> None:
+        while True:
+            try:
+                mud = await jobs.router.refresh_models()
+                if mud:
+                    print("[kemy] modelos atualizados:", "; ".join(mud), flush=True)
+            except Exception as exc:  # nunca derruba o servidor
+                print("[kemy] refresh de modelos falhou:", str(exc)[:160], flush=True)
+            await _asyncio.sleep(12 * 3600)
+
+    _asyncio.create_task(_loop())
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_list,
