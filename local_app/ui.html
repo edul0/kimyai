@@ -802,18 +802,165 @@
   .wchips .wchip::before{display:none!important;content:none!important}
   @media (max-width:1280px){.jv-panel{width:224px}.jv-rv b{font-size:18px}}
   @media (prefers-reduced-motion:reduce){.jv-ring .tk,.jv-panel::before,.jv-log li{animation:none!important}}
+
+  /* ===================== SIDEBAR v2 (elegante) ===================== */
+  @keyframes sdSpin{to{transform:rotate(360deg)}}
+  @keyframes sdPulse{0%,100%{box-shadow:0 0 0 0 rgba(110,231,170,.5)}50%{box-shadow:0 0 0 4px rgba(110,231,170,0)}}
+  .side{padding:20px 14px 14px!important;gap:6px!important;
+    background:radial-gradient(140% 40% at 0% 0%,rgba(157,123,255,.10),transparent 60%),linear-gradient(180deg,#121217,#0d0d11)!important;
+    border-right:1px solid rgba(255,255,255,.06)!important}
+  .side .brand{display:flex;align-items:center;gap:12px;padding:0 6px 16px!important;margin-bottom:4px;border-bottom:1px solid rgba(255,255,255,.05)}
+  .side .brand::before,.side .brand::after{display:none!important}
+  .sd-logo{width:38px;height:38px;flex:0 0 38px;border-radius:12px;display:grid;place-items:center;
+    background:linear-gradient(145deg,rgba(157,123,255,.22),rgba(157,123,255,.04));border:1px solid rgba(185,166,255,.28);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 8px 22px -8px rgba(157,123,255,.6)}
+  .sd-logo svg{width:28px;height:28px}
+  .sd-logo circle{fill:none}
+  .sd-logo .o{stroke:rgba(233,228,255,.55);stroke-width:1.2;stroke-dasharray:3 4;transform-origin:20px 20px;animation:sdSpin 14s linear infinite}
+  .sd-logo .m{stroke:#b9a6ff;stroke-width:2;stroke-dasharray:52 27;stroke-linecap:round;transform-origin:20px 20px;animation:sdSpin 6s linear infinite reverse}
+  .sd-logo .c{fill:#f2eeff;filter:drop-shadow(0 0 4px #9d7bff)}
+  .sd-name{display:flex;flex-direction:column;gap:3px;min-width:0}
+  .sd-name b{font:700 18px/1 'Sora',system-ui,sans-serif!important;letter-spacing:-.4px!important}
+  .sd-name small{display:flex;align-items:center;gap:6px;font:500 10px/1 ui-monospace,Consolas,monospace;letter-spacing:1px;color:#7d7d88;text-transform:uppercase}
+  .sd-name small i{width:6px;height:6px;border-radius:50%;background:#6ee7aa;animation:sdPulse 2.4s ease-in-out infinite}
+  .side .newbtn{min-height:40px!important;border-radius:11px!important;justify-content:flex-start!important;padding:0 12px!important;gap:10px!important;
+    background:linear-gradient(180deg,rgba(157,123,255,.20),rgba(157,123,255,.10))!important;border:1px solid rgba(185,166,255,.32)!important;
+    color:#efeaff!important;font-weight:600!important;font-size:13px!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)!important}
+  .side .newbtn:hover{background:linear-gradient(180deg,rgba(157,123,255,.30),rgba(157,123,255,.16))!important;border-color:rgba(205,190,255,.55)!important;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 10px 26px -10px rgba(157,123,255,.7)!important;transform:none!important}
+  .side .newbtn kbd{margin-left:auto;font:500 9.5px/1 ui-monospace,Consolas,monospace;letter-spacing:.5px;color:#a99bd6;
+    padding:4px 6px;border-radius:6px;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.08)}
+  .side .lbl{padding:16px 8px 6px!important;font:600 9.5px/1 ui-monospace,Consolas,monospace!important;letter-spacing:2px!important;color:#5f5f69!important}
+  .side .convos{flex:1;min-height:0;overflow-y:auto}
+  .side .convos:empty::before{content:"Nenhuma conversa ainda.\A Comece pelo botão acima.";white-space:pre-line;display:block;
+    margin:6px 4px;padding:14px;border-radius:11px;border:1px dashed rgba(255,255,255,.08);color:#62626c;font-size:11.5px;line-height:1.5;text-align:center}
+  .side .conv{border-radius:10px!important;padding:9px 10px!important;color:#9a9aa4!important}
+  .side .conv:hover{background:rgba(255,255,255,.04)!important;color:#ececf1!important}
+  .side .conv.active{background:linear-gradient(90deg,rgba(157,123,255,.16),rgba(157,123,255,.03))!important;color:#f5f3ff!important;border-color:rgba(157,123,255,.22)!important}
+  .side .conv.active .bar{background:#b9a6ff!important;box-shadow:0 0 8px #9d7bff}
+  .sd-work{margin-top:8px;padding:10px 6px 6px;border-radius:14px;background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.06)}
+  .sd-wh{padding:2px 8px 8px;font:600 9.5px/1 ui-monospace,Consolas,monospace;letter-spacing:2px;color:#5f5f69}
+  .sd-tool{display:flex;align-items:center;gap:11px;width:100%;padding:8px;border:1px solid transparent;border-radius:10px;
+    background:transparent;color:#d9d9e0;cursor:pointer;text-align:left;transition:background .18s ease,border-color .18s ease}
+  .sd-tool:hover{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.07)}
+  .sd-ic{width:30px;height:30px;flex:0 0 30px;display:grid;place-items:center;border-radius:9px;color:#c4b3ff;
+    background:rgba(157,123,255,.10);border:1px solid rgba(157,123,255,.18);transition:transform .18s ease,background .18s ease}
+  .sd-ic svg{width:15px;height:15px}
+  .sd-tool:hover .sd-ic{background:rgba(157,123,255,.2);transform:scale(1.06)}
+  .sd-tx{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+  .sd-tx b{font-size:12.5px;font-weight:600;color:#ececf1}
+  .sd-tx small{font-size:10.5px;color:#6e6e78;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sd-tool .chev{width:14px;height:14px;color:#4e4e57;transition:transform .18s ease,color .18s ease}
+  .sd-tool:hover .chev{transform:translateX(2px);color:#b9a6ff}
+  html.light .side{background:linear-gradient(180deg,#f7f6fb,#efedf6)!important}
+  html.light .sd-tx b,html.light .side .newbtn{color:#2b2540!important}
+  @media(max-width:760px){.sd-name,.sd-tx,.sd-tool .chev,.sd-wh,.side .newbtn kbd,.side .convos:empty::before{display:none!important}
+    .side .newbtn{justify-content:center!important}.sd-tool{justify-content:center}.side .brand{justify-content:center;padding:0 0 12px!important}}
+  @media (prefers-reduced-motion:reduce){.sd-logo .o,.sd-logo .m,.sd-name small i{animation:none!important}}
+
+  /* ===================== MENU v2: central de controles enxuta ===================== */
+  .menu{width:336px!important;min-width:336px!important;padding:12px!important;border-radius:18px!important;
+    background:radial-gradient(120% 50% at 100% 0%,rgba(157,123,255,.12),transparent 60%),rgba(15,15,20,.97)!important;
+    border:1px solid rgba(255,255,255,.09)!important;backdrop-filter:blur(24px)}
+  .menu::before{display:none!important;content:none!important}
+  .menu.open{animation:mnIn .18s cubic-bezier(.2,.8,.2,1)!important;transform-origin:top right}
+  @keyframes mnIn{from{opacity:0;transform:translateY(-6px) scale(.97)}to{opacity:1;transform:none}}
+  .mn-head{display:flex;align-items:baseline;justify-content:space-between;padding:4px 6px 12px}
+  .mn-head b{font:700 14px/1 'Sora',system-ui,sans-serif;color:#f4f2fa;letter-spacing:-.2px}
+  .mn-head small{font:500 9.5px/1 ui-monospace,Consolas,monospace;letter-spacing:1.6px;color:#6f6f79;text-transform:uppercase}
+  .mn-quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:4px}
+  .menu .mn-tile{flex-direction:column!important;align-items:flex-start!important;gap:4px!important;min-height:0!important;padding:11px 10px!important;
+    border-radius:12px!important;background:rgba(255,255,255,.035)!important;border:1px solid rgba(255,255,255,.07)!important;transform:none!important}
+  .menu .mn-tile .ic{width:28px!important;height:28px!important;padding:6px!important;margin-bottom:4px;color:#c4b3ff!important;
+    background:rgba(157,123,255,.12)!important;border-color:rgba(157,123,255,.2)!important}
+  .menu .mn-tile b{font-size:12px;font-weight:600;color:#ececf1}
+  .menu .mn-tile small{font-size:9.5px;color:#73737d;line-height:1.25}
+  .menu .mn-tile:hover{background:rgba(157,123,255,.12)!important;border-color:rgba(185,166,255,.35)!important}
+  .menu .menulbl{margin:12px 4px 4px!important;padding:0 4px!important;font:600 9px/1 ui-monospace,Consolas,monospace!important;letter-spacing:2px!important;color:#5f5f69!important}
+  .menu>button{min-height:0!important;padding:7px 8px!important}
+  .mn-tx{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .mn-tx b{font-size:12.5px;font-weight:600;color:#e6e6ec}
+  .mn-tx small{font-size:10.5px;color:#6e6e78;font-weight:500}
+  .menu>button:hover{transform:none!important}
+  .mn-foot{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.06)}
+  .menu .mn-foot button{justify-content:center!important;gap:6px!important;min-height:34px!important;padding:6px!important;border-radius:10px!important;
+    font-size:11.5px!important;color:#cfcfd6!important;background:rgba(255,255,255,.03)!important;border:1px solid rgba(255,255,255,.07)!important;transform:none!important}
+  .menu .mn-foot .ic{width:15px!important;height:15px!important;padding:0!important;background:none!important;border:0!important}
+  .menu .mn-foot button:hover{color:#fff!important;border-color:rgba(185,166,255,.35)!important;background:rgba(157,123,255,.1)!important}
+  html.light .menu{background:rgba(249,248,252,.985)!important}
+  html.light .mn-head b,html.light .mn-tx b,html.light .menu .mn-tile b{color:#26222f}
+
+  .main>.top{position:relative;z-index:30}
+  .menu{max-height:calc(100vh - 70px)!important;background:radial-gradient(120% 50% at 100% 0%,rgba(157,123,255,.12),transparent 60%),#0f0f14!important}
+  .mn-quick{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .menu .mn-tile{padding:9px 9px!important}.menu .mn-tile .ic{width:24px!important;height:24px!important;padding:5px!important;margin-bottom:2px}
+  .menu .mn-tile small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .menu>button{padding:5px 8px!important}.menu>button .ic{width:28px!important;height:28px!important;padding:6px!important}
+  .menu .menulbl{margin:10px 4px 3px!important}
+
+  /* ===================== AJUSTES v2 ===================== */
+  .stm{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(5,5,8,.72);backdrop-filter:blur(8px)}
+  .stm-box{display:grid;grid-template-columns:200px 1fr;width:820px;max-width:94vw;height:min(620px,88vh);border-radius:20px;overflow:hidden;
+    background:#111116;border:1px solid rgba(255,255,255,.09);box-shadow:0 40px 120px rgba(0,0,0,.7);animation:mnIn .22s cubic-bezier(.2,.8,.2,1)}
+  .stm-nav{padding:18px 10px;background:linear-gradient(180deg,rgba(157,123,255,.08),transparent 40%),#0d0d11;border-right:1px solid rgba(255,255,255,.06);overflow:auto}
+  .stm-brand{padding:4px 10px 16px;font:700 15px/1 'Sora',system-ui,sans-serif;color:#f4f2fa}
+  .stm-nav button{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;margin-bottom:2px;border:1px solid transparent;border-radius:10px;
+    background:none;color:#9a9aa4;font-size:12.5px;font-weight:600;cursor:pointer;text-align:left;transition:background .15s,color .15s}
+  .stm-nav button svg{width:16px;height:16px;flex:0 0 16px}
+  .stm-nav button span{flex:1}
+  .stm-nav button b{font:600 9.5px/1 ui-monospace,Consolas,monospace;color:#b9a6ff;background:rgba(157,123,255,.14);padding:3px 6px;border-radius:10px}
+  .stm-nav button:hover{background:rgba(255,255,255,.04);color:#ececf1}
+  .stm-nav button.on{background:rgba(157,123,255,.14);border-color:rgba(157,123,255,.25);color:#f5f3ff}
+  .stm-nav button.on svg{color:#c4b3ff}
+  .stm-main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+  .stm-box{grid-template-rows:minmax(0,1fr)}
+  .stm-head{display:flex;align-items:flex-start;justify-content:space-between;padding:20px 24px 14px;border-bottom:1px solid rgba(255,255,255,.06)}
+  .stm-head b{display:block;font:700 17px/1.2 'Sora',system-ui,sans-serif;color:#f4f2fa}
+  .stm-head small{display:block;margin-top:4px;font-size:12px;color:#7a7a84}
+  .stm-x{width:30px;height:30px;border-radius:9px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:#9a9aa4;font-size:18px;line-height:1;cursor:pointer}
+  .stm-x:hover{color:#fff;border-color:rgba(185,166,255,.4)}
+  .stm-body{flex:1;overflow:auto;padding:16px 24px}
+  .stm-f{display:block;margin-bottom:14px}
+  .stm-l{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-bottom:6px;font-size:12.5px;font-weight:600;color:#e6e6ec}
+  .stm-l em{flex-basis:100%;font-style:normal;font-weight:500;font-size:11px;color:#6e6e78}
+  .stm-st{font-style:normal;font:600 9px/1 ui-monospace,Consolas,monospace;letter-spacing:.8px;text-transform:uppercase;padding:3px 6px;border-radius:10px;
+    color:#6e6e78;border:1px solid rgba(255,255,255,.08)}
+  .stm-st.on{color:#7ee2b0;border-color:rgba(110,231,170,.3);background:rgba(110,231,170,.08)}
+  .stm-in{position:relative;display:block}
+  .stm-f input,.stm-f textarea{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.09);
+    background:#0b0b0f;color:#ececf1;font:500 12.5px/1.4 ui-monospace,Consolas,monospace;outline:none;transition:border-color .15s,box-shadow .15s}
+  .stm-f textarea{min-height:130px;resize:vertical;font-family:inherit;font-size:13px}
+  .stm-f input:focus,.stm-f textarea:focus{border-color:rgba(185,166,255,.6);box-shadow:0 0 0 3px rgba(157,123,255,.15)}
+  .stm-f input::placeholder,.stm-f textarea::placeholder{color:#4a4a53}
+  .stm-in input{padding-right:40px}
+  .stm-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:#6e6e78;cursor:pointer}
+  .stm-eye svg{width:15px;height:15px}.stm-eye:hover{color:#c4b3ff;background:rgba(157,123,255,.1)}
+  .stm-note{font-size:11.5px;color:#6e6e78;line-height:1.5}
+  .stm-note code{color:#b9a6ff}
+  .stm-foot{display:flex;align-items:center;gap:8px;padding:14px 24px;border-top:1px solid rgba(255,255,255,.06);background:#0f0f14}
+  .stm-foot span{margin-right:auto;font:500 10.5px/1 ui-monospace,Consolas,monospace;letter-spacing:.8px;color:#6e6e78}
+  .stm-btn{padding:9px 18px;border-radius:10px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:#d9d9e0;font-weight:600;font-size:12.5px;cursor:pointer}
+  .stm-btn:hover{border-color:rgba(185,166,255,.4)}
+  .stm-btn.pri{background:linear-gradient(180deg,#a487ff,#8461f5);border-color:rgba(255,255,255,.15);color:#fff;box-shadow:0 8px 22px -8px rgba(157,123,255,.8)}
+  @media(max-width:700px){.stm-box{grid-template-columns:1fr}.stm-nav{display:flex;overflow-x:auto;padding:8px}.stm-brand{display:none}.stm-nav button{width:auto;white-space:nowrap}}
 </style>
 </head>
 <body class="idle">
   <div class="app">
     <aside class="side">
-      <div class="brand"><b>Kemy</b></div>
-      <button class="newbtn" onclick="api('new_convo')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Nova conversa</button>
+      <div class="brand">
+        <span class="sd-logo" aria-hidden="true"><svg viewBox="0 0 40 40"><circle class="o" cx="20" cy="20" r="17"/><circle class="m" cx="20" cy="20" r="12.5"/><circle class="c" cx="20" cy="20" r="4.2"/></svg></span>
+        <span class="sd-name"><b>Kemy</b><small><i></i>assistente online</small></span>
+      </div>
+      <button class="newbtn" onclick="api('new_convo')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Nova conversa<kbd>Ctrl N</kbd></button>
       <div class="lbl">CONVERSAS</div>
       <div class="convos" id="convos"></div>
-      <button class="iconbtn" style="width:100%;justify-content:center" onclick="api('browse_project')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>Ver código</button>
-      <button class="iconbtn" style="width:100%;justify-content:center" onclick="api('choose_workspace')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Escolher pasta</button>
-      <button class="iconbtn" style="width:100%;justify-content:center" onclick="api('open_folder')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2"/><path d="M3 9h18l-2 9a2 2 0 0 1-2 1.6H7A2 2 0 0 1 5 18z"/></svg>Abrir pasta</button>
+      <div class="sd-work">
+        <div class="sd-wh">ESPAÇO DE TRABALHO</div>
+        <button class="sd-tool" onclick="api('browse_project')" title="Ver código"><span class="sd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span><span class="sd-tx"><b>Ver código</b><small>navegar pelo projeto</small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 6 15 12 9 18"/></svg></button>
+        <button class="sd-tool" onclick="api('choose_workspace')" title="Escolher pasta"><span class="sd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5" stroke-linecap="round"/></svg></span><span class="sd-tx"><b>Escolher pasta</b><small>definir o workspace</small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 6 15 12 9 18"/></svg></button>
+        <button class="sd-tool" onclick="api('open_folder')" title="Abrir pasta"><span class="sd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2"/><path d="M3 9h18l-2 9a2 2 0 0 1-2 1.6H7A2 2 0 0 1 5 18z"/></svg></span><span class="sd-tx"><b>Abrir pasta</b><small>abrir no Explorer</small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 6 15 12 9 18"/></svg></button>
+      </div>
     </aside>
     <section class="main">
       <div class="top">
@@ -840,29 +987,28 @@
         <div class="menuwrap">
           <button class="iconbtn" onclick="toggleMenu()" title="Mais opções"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span class="badge" id="updBadge"></span></button>
           <div class="menu" id="menu">
-            <div class="menulbl">Site</div>
-            <button onclick="api('preview');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>Ver o site (preview)</button>
-            <button onclick="api('deploy_site');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v13"/><path d="M6 8l6-6 6 6"/><path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>Publicar site (no ar)</button>
-            <button onclick="api('list_versions');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>Linha do tempo (versões)</button>
-            <div class="menulbl">Avatar & Voz</div>
-            <button onclick="setL2DModel();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/><path d="M18 3l3 3-3 3"/></svg>Avatar (trocar personagem animada)</button>
-            <button onclick="openVoice();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/></svg>Voz da Kemy</button>
-            <button onclick="api('toggle_wake');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12a10 10 0 0 1 20 0"/><path d="M6 12a6 6 0 0 1 12 0"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>Ei Kemy (wake word)</button>
-            <button onclick="api('toggle_clap');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13l-1.5-6a1.4 1.4 0 0 1 2.7-.7L11 12"/><path d="M11 12l-1.2-7.2a1.4 1.4 0 0 1 2.8-.4L14 11"/><path d="M14 11l.4-4.5a1.4 1.4 0 0 1 2.8.3L17 14c0 4-2.5 7-6.5 7-2.4 0-4-1.3-5-3.5L4 13.5a1.4 1.4 0 0 1 2.5-1.2L8 15"/><path d="M19 3l1.5-1.5M21 7h1.5M17.5 2V.5"/></svg>Palmas acordam a Kemy (clap-clap)</button>
+            <div class="mn-head"><b>Central de controles</b><small>Kemy</small></div>
+            <div class="mn-quick">
+              <button class="mn-tile" onclick="api('toggle_wake');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12a10 10 0 0 1 20 0"/><path d="M6 12a6 6 0 0 1 12 0"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg><b>Ei Kemy</b><small>chamar por voz</small></button>
+              <button class="mn-tile" onclick="api('toggle_clap');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13l-1.5-6a1.4 1.4 0 0 1 2.7-.7L11 12"/><path d="M11 12l-1.2-7.2a1.4 1.4 0 0 1 2.8-.4L14 11"/><path d="M14 11l.4-4.5a1.4 1.4 0 0 1 2.8.3L17 14c0 4-2.5 7-6.5 7-2.4 0-4-1.3-5-3.5L4 13.5a1.4 1.4 0 0 1 2.5-1.2L8 15"/><path d="M19 3l1.5-1.5M21 7h1.5M17.5 2V.5"/></svg><b>Palmas</b><small>clap-clap acorda</small></button>
+              <button class="mn-tile" onclick="api('toggle_econ');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5a2.5 2.5 0 0 0-2.5-1.5c-1.4 0-2.5.7-2.5 2s1.1 1.8 2.5 2 2.5.6 2.5 2-1.1 2-2.5 2a2.5 2.5 0 0 1-2.5-1.5M12 6.5v11"/></svg><b>Econômico</b><small>poupa tokens</small></button>
+            </div>
+            <div class="menulbl">Projeto</div>
+            <button onclick="api('preview');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg><span class="mn-tx"><b class="lab">Ver o site</b><small>prévia ao vivo</small></span></button>
+            <button onclick="api('deploy_site');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v13"/><path d="M6 8l6-6 6 6"/><path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg><span class="mn-tx"><b class="lab">Publicar</b><small>coloca o site no ar</small></span></button>
+            <button onclick="api('list_versions');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span class="mn-tx"><b class="lab">Versões</b><small>linha do tempo e desfazer</small></span></button>
+            <div class="menulbl">Kemy</div>
+            <button onclick="setL2DModel();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/><path d="M18 3l3 3-3 3"/></svg><span class="mn-tx"><b class="lab">Avatar</b><small>trocar a personagem</small></span></button>
+            <button onclick="openVoice();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/></svg><span class="mn-tx"><b class="lab">Voz</b><small>timbre e velocidade</small></span></button>
+            <button onclick="api('me_panel');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span class="mn-tx"><b class="lab">Memória</b><small>o que ela sabe de você</small></span></button>
             <div class="menulbl">Conexões</div>
-            <button onclick="api('connect_mobile');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>Conectar celular</button>
-            <button onclick="api('cloud_sync');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a4 4 0 0 0-7.7-1.3A3.5 3.5 0 1 0 8 16h9a3 3 0 0 0 1-5.8z"/><path d="M12 12v6m0 0l-2-2m2 2l2-2"/></svg>Sincronizar na nuvem</button>
-            <button onclick="api('show_obs_url');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>Overlay pro OBS</button>
-            <button onclick="api('vts_connect');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/></svg>Conectar VTube Studio</button>
-            <div class="menulbl">Sistema</div>
-            <button onclick="api('full_diagnostic');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/><circle cx="12" cy="12" r="10" opacity=".25"/></svg>Diagnóstico completo (testar tudo)</button>
-            <button onclick="api('help_kemy');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 2.5"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>O que a Kemy faz</button>
-            <button onclick="api('me_panel');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Painel de mim (o que ela sabe)</button>
-            <button onclick="api('export_chat');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/></svg>Exportar conversa</button>
-            <button onclick="api('toggle_econ');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5a2.5 2.5 0 0 0-2.5-1.5c-1.4 0-2.5.7-2.5 2s1.1 1.8 2.5 2 2.5.6 2.5 2-1.1 2-2.5 2a2.5 2.5 0 0 1-2.5-1.5M12 6.5v11"/></svg>Modo econômico (poupa tokens)</button>
-            <button onclick="api('import_ai_data');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Importar dados de outra IA</button>
-            <button onclick="openSettings();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Configurações (chaves, Minecraft…)</button>
-            <button id="updItem" onclick="doUpdate();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg><span class="lab">Atualizar a Kemy</span></button>
+            <button onclick="api('connect_mobile');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg><span class="mn-tx"><b class="lab">Celular</b><small>controlar pelo telefone</small></span></button>
+            <button onclick="api('cloud_sync');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a4 4 0 0 0-7.7-1.3A3.5 3.5 0 1 0 8 16h9a3 3 0 0 0 1-5.8z"/><path d="M12 12v6m0 0l-2-2m2 2l2-2"/></svg><span class="mn-tx"><b class="lab">Nuvem</b><small>sincronizar conversas</small></span></button>
+            <div class="mn-foot">
+              <button onclick="api('full_diagnostic');closeMenu()" title="Diagnóstico completo"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/><circle cx="12" cy="12" r="10" opacity=".25"/></svg>Diagnóstico</button>
+              <button onclick="openSettings();closeMenu()" title="Chaves de API e preferências"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Ajustes</button>
+              <button id="updItem" onclick="doUpdate();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg><span class="lab">Atualizar</span></button>
+            </div>
           </div>
         </div>
       </div>
@@ -1075,17 +1221,23 @@
       <div id="codeBody" class="codebody"></div>
     </div>
   </div>
-  <div id="settingsModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:70;align-items:center;justify-content:center">
-    <div style="background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:22px;width:560px;max-width:94%;max-height:88vh;overflow:auto">
-      <h3 style="margin:0 0 4px">⚙️ Configurações</h3>
-      <p style="margin:0 0 14px;color:var(--muted);font-size:13px">Preencha e salve — fica gravado no seu PC (não precisa mexer no GitHub). Campos de chave que já existem aparecem como <code>set:••••</code>; deixe assim pra não alterar.</p>
-      <div style="font-weight:700;margin:4px 0 6px">Instruções / Sobre você</div>
-      <p style="margin:0 0 6px;color:var(--muted);font-size:12px">A Kemy lembra disso em TODA conversa (seu nome, estilo, preferências).</p>
-      <textarea id="setInstr" placeholder="Ex.: Me chamo Edu, de SP. Gosto de respostas diretas, código em Python e visual moderno. Me trate como dev e seja direta." style="width:100%;min-height:96px;box-sizing:border-box;resize:vertical;margin-bottom:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:10px;font-family:inherit;font-size:13px"></textarea>
-      <div id="setFields"></div>
-      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px">
-        <button class="tg" onclick="closeSettings()">Cancelar</button>
-        <button class="send" onclick="saveSettings()">Salvar</button>
+  <div id="settingsModal" class="stm" style="display:none" onclick="if(event.target===this)closeSettings()">
+    <div class="stm-box" role="dialog" aria-label="Ajustes">
+      <nav class="stm-nav" id="setNav"></nav>
+      <div class="stm-main">
+        <header class="stm-head"><div><b id="setTitle">Você</b><small id="setSub">O que a Kemy sabe sobre você em toda conversa</small></div>
+          <button class="stm-x" onclick="closeSettings()" title="Fechar">×</button></header>
+        <div class="stm-body">
+          <section class="stm-sec" data-sec="voce">
+            <label class="stm-f"><span class="stm-l">Instruções pessoais<em>nome, estilo, preferências — ela lembra disso sempre</em></span>
+            <textarea id="setInstr" placeholder="Ex.: Me chamo Edu, de SP. Gosto de respostas diretas, código em Python e visual moderno."></textarea></label>
+            <p class="stm-note">Tudo fica gravado só no seu PC. Chaves já salvas aparecem como <code>set:••••</code> — deixe assim pra não alterar.</p>
+          </section>
+          <div id="setFields"></div>
+        </div>
+        <footer class="stm-foot"><span id="setCount"></span>
+          <button class="stm-btn" onclick="closeSettings()">Cancelar</button>
+          <button class="stm-btn pri" onclick="saveSettings()">Salvar</button></footer>
       </div>
     </div>
   </div>
@@ -1109,7 +1261,7 @@
 
   // ---- Hub de Configurações ----
   var SET_GROUPS=[
-    {t:"🤖 IA (chaves grátis)", f:[
+    {id:"ia",t:"Inteligência",d:"Chaves grátis dos provedores de IA — quanto mais, mais resiliente", f:[
       ["NVIDIA_API_KEY","NVIDIA NIM (nvapi-…) — DeepSeek/GLM/Mistral de ponta"],
       ["GEMINI_API_KEY","Gemini (Google AI Studio) — chat + visão + Nano Banana (imagem)"],
       ["GROQ_API_KEY","Groq — Kimi K2 (código), rápido"],
@@ -1121,34 +1273,52 @@
       ["COHERE_API_KEY","Cohere (dashboard.cohere.com, chave de teste grátis) — reserva"],
       ["CLOUDFLARE_API_TOKEN","Cloudflare Workers AI — token (Workers AI: Read) — reserva"],
       ["CLOUDFLARE_ACCOUNT_ID","Cloudflare — Account ID (painel, barra lateral)"]]},
-    {t:"🗄️ Banco / Deploy", f:[
+    {id:"deploy",t:"Publicação",d:"Banco de dados e hospedagem dos sites que ela cria", f:[
       ["SUPABASE_URL","Supabase URL (https://xxxx.supabase.co)"],
       ["SUPABASE_ANON_KEY","Supabase anon key"],
       ["KEMY_NETLIFY_TOKEN","Netlify token (publicar site grátis)"]]},
-    {t:"🎙️ Voz", f:[
+    {id:"voz",t:"Voz",d:"Como a Kemy fala com você", f:[
       ["KEMY_VOICE","Voz grátis (pt-BR-FranciscaNeural / ThalitaNeural / AntonioNeural...)"],
       ["KEMY_ELEVENLABS_KEY","ElevenLabs API key (voz clonada, opcional)"],
       ["KEMY_ELEVENLABS_VOICE","ElevenLabs Voice ID (opcional)"]]},
-    {t:"📺 Dispositivos (Jarvis)", f:[
+    {id:"disp",t:"Dispositivos",d:"Aparelhos da casa que ela pode controlar", f:[
       ["KEMY_TV_IP","IP da TV na rede (Android TV/Philco) — ex.: 192.168.0.50 (liga ADB pela rede na TV)"]]},
-    {t:"🧾 Fiscal (NF-e — opcional)", f:[
+    {id:"fiscal",t:"Fiscal",d:"Emissão de NF-e (opcional)", f:[
       ["SIEG_API_KEY","SIEG (api.sieg.com) — emitir/consultar/baixar NF-e/NFC-e"],
       ["NFE_API_KEY","Outro gateway de NF-e (Focus NFe / NFe.io / Tecnospeed)"]]},
-    {t:"🎮 Minecraft", f:[
+    {id:"mc",t:"Minecraft",d:"Conexão da Kemy com seu servidor", f:[
       ["MC_HOST","Servidor (localhost ou IP)"],
       ["MC_PORT","Porta (25565, ou a do 'Abrir para LAN')"],
       ["MC_USER","Nome da Kemy no jogo"],
       ["MC_AUTH","offline (LAN/cracked) ou microsoft"],
       ["MC_VERSION","Versão (ex.: 1.20.4)"]]}
   ];
+  var SET_IC={voce:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',ia:'<path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/>',
+    deploy:'<path d="M12 2v13"/><path d="M6 8l6-6 6 6"/><path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/>',voz:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/>',
+    disp:'<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/>',fiscal:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/>',
+    mc:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 8h3v3H8zM13 13h3v3h-3z"/>'};
+  function _setTab(id){ document.querySelectorAll('#settingsModal .stm-sec').forEach(function(x){ x.hidden=x.getAttribute('data-sec')!==id; });
+    document.querySelectorAll('#setNav button').forEach(function(x){ x.classList.toggle('on',x.getAttribute('data-sec')===id); });
+    var g=SET_GROUPS.filter(function(x){return x.id===id;})[0];
+    document.getElementById('setTitle').textContent=g?g.t:'Você';
+    document.getElementById('setSub').textContent=g?g.d:'O que a Kemy sabe sobre você em toda conversa'; }
   function openSettings(){
-    var box=document.getElementById('setFields'); box.innerHTML='Carregando…';
-    function render(cur){ cur=cur||{}; var h='';
-      SET_GROUPS.forEach(function(g){ h+='<div style="font-weight:700;margin:14px 0 6px">'+g.t+'</div>';
-        g.f.forEach(function(fp){ var k=fp[0], ph=fp[1], val=cur[k]||'';
-          h+='<input class="input" id="set_'+k+'" data-k="'+k+'" placeholder="'+ph+'" value="'+(val.replace(/"/g,'&quot;'))+'" style="width:100%;margin-bottom:8px;box-sizing:border-box"/>'; });
-      });
-      box.innerHTML=h;
+    var box=document.getElementById('setFields'); box.innerHTML='<p class="stm-note">Carregando…</p>';
+    function ic(id){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(SET_IC[id]||'')+'</svg>'; }
+    function render(cur){ cur=cur||{}; var h='', nav='<button data-sec="voce" onclick="_setTab(\'voce\')">'+ic('voce')+'<span>Você</span></button>', tot=0, ok=0;
+      SET_GROUPS.forEach(function(g){ var n=0;
+        h+='<section class="stm-sec" data-sec="'+g.id+'" hidden>';
+        g.f.forEach(function(fp){ var k=fp[0], parts=String(fp[1]).split(' — '), val=String(cur[k]||''), seg=/KEY|TOKEN/.test(k);
+          var on=!!val; if(on) n++; tot++; if(on) ok++;
+          h+='<label class="stm-f"><span class="stm-l">'+_esc(parts[0])+'<i class="stm-st'+(on?' on':'')+'">'+(on?'configurada':'vazia')+'</i>'+
+             (parts[1]?'<em>'+_esc(parts.slice(1).join(' — '))+'</em>':'')+'</span>'+
+             '<span class="stm-in"><input id="set_'+k+'" data-k="'+k+'" type="'+(seg?'password':'text')+'" autocomplete="off" spellcheck="false" placeholder="'+_esc(k)+'" value="'+_esc(val)+'"/>'+
+             (seg?'<button type="button" class="stm-eye" title="Mostrar/ocultar" onclick="var i=this.previousElementSibling;i.type=i.type===\'password\'?\'text\':\'password\';event.preventDefault()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>':'')+'</span></label>'; });
+        h+='</section>';
+        nav+='<button data-sec="'+g.id+'" onclick="_setTab(\''+g.id+'\')">'+ic(g.id)+'<span>'+_esc(g.t)+'</span>'+(n?'<b>'+n+'</b>':'')+'</button>'; });
+      box.innerHTML=h; document.getElementById('setNav').innerHTML='<div class="stm-brand">Ajustes</div>'+nav;
+      document.getElementById('setCount').textContent=ok+' de '+tot+' configuradas';
+      _setTab('voce');
     }
     try{ pywebview.api.get_settings().then(render).catch(function(){render({});}); }catch(e){ render({}); }
     try{ pywebview.api.get_instructions().then(function(t){ var el=document.getElementById('setInstr'); if(el) el.value=t||''; }); }catch(e){}
@@ -1765,7 +1935,7 @@
     m.addEventListener('mousedown',function(e){ if(e.target===m) m.style.display='none'; }); });
   function doUpdate(){ addMsg("sys","Procurando atualização…"); api('check_update'); }
   function setUpdate(av){ const b=document.getElementById("updBadge"); if(b)b.style.display=av?"block":"none";
-    const it=document.querySelector("#updItem .lab"); if(it)it.textContent=av?"Atualizar (nova versão!)":"Atualizar a Kemy"; }
+    const it=document.querySelector("#updItem .lab"); if(it)it.textContent=av?"Nova versão!":"Atualizar"; }
   function toggleMenu(){ document.getElementById("menu").classList.toggle("open"); }
   function closeMenu(){ document.getElementById("menu").classList.remove("open"); }
   document.addEventListener("click",function(e){ var w=document.querySelector(".menuwrap");
@@ -2085,6 +2255,7 @@
     pinta(); setInterval(pinta,1000); setTimeout(busca,1500); setInterval(busca,5000);
   })();
 
+  document.addEventListener('keydown',function(e){ if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&String(e.key).toLowerCase()==='n'){ e.preventDefault(); api('new_convo'); } });
   // ===== JARVIS HUD: relógio (1s) + painéis (5s) =====
   (function(){
     var $=function(id){return document.getElementById(id)};
