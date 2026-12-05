@@ -19,7 +19,7 @@
   html.light{
     /* Entardecer claro: papel quente + coral mais fundo (contraste AA) */
     --bg:#f5f5f7; --bg2:#ececee; --panel:rgba(0,0,0,.045); --panel2:rgba(0,0,0,.07);
-    --line:rgba(0,0,0,.10); --text:#1d1d1f; --muted:#6e6e73; --accent:#7a5cf0; --accent2:#a08cf5;
+    --line:rgba(0,0,0,.10); --text:#1d1d1f; --muted:#6e6e73; --accent:#7c5cf0; --accent2:#a08cf5;
   }
   html.light body{
     background:linear-gradient(180deg,#f7f7f9,#f5f5f7 30%);
@@ -57,7 +57,7 @@
   .brand b{font-size:19px;font-weight:800;letter-spacing:-.2px;
     background:linear-gradient(120deg,#fff 8%,#c4b0ff 48%,var(--accent) 100%);
     -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
-  html.light .brand b{background:linear-gradient(120deg,#3a2f6b 5%,#7a5cf0 55%,#9d7bff 100%);
+  html.light .brand b{background:linear-gradient(120deg,#3a2f6b 5%,#7c5cf0 55%,#9d7bff 100%);
     -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
   .brand small{color:var(--muted);font-weight:600;letter-spacing:.5px}
   .newbtn{border:0;border-radius:8px;padding:10px;font-weight:600;font-size:13px;color:#fff;cursor:pointer;
@@ -551,7 +551,7 @@
   /* ===================== CYBERPUNK: a Kemy como holograma =====================
      Só a zona dela ganha neon (ciano + magenta sobre o violeta da marca); o resto do app
      continua sóbrio. Anéis HUD girando, cantoneiras, scanlines e glitch quando ela pensa. */
-  :root{--cy1:#22e5ff;--cy2:#ff3df0}
+  :root{--cy1:#e6e6ec;--cy2:#9d7bff}
   .cyber-frame{position:relative;display:grid;place-items:center;width:178px;height:178px;margin:2px auto 0}
   .cyber-frame>.l2dwrap,.cyber-frame>.avatar{grid-area:1/1;position:relative;z-index:1}
   .cy-ring{position:absolute;inset:0;border-radius:50%;pointer-events:none;z-index:2;
@@ -569,17 +569,17 @@
       linear-gradient(var(--cy2),var(--cy2)) 0 100%/16px 1.5px no-repeat,linear-gradient(var(--cy2),var(--cy2)) 0 100%/1.5px 16px no-repeat,
       linear-gradient(var(--cy2),var(--cy2)) 100% 100%/16px 1.5px no-repeat,linear-gradient(var(--cy2),var(--cy2)) 100% 100%/1.5px 16px no-repeat}
   .cy-scan{position:absolute;inset:24px;border-radius:50%;pointer-events:none;z-index:3;overflow:hidden;mix-blend-mode:screen;
-    background:repeating-linear-gradient(0deg,rgba(34,229,255,.09) 0 1px,transparent 1px 3px)}
+    background:repeating-linear-gradient(0deg,rgba(230,230,236,.09) 0 1px,transparent 1px 3px)}
   .cy-scan::after{content:"";position:absolute;left:0;right:0;height:38%;top:-40%;
-    background:linear-gradient(transparent,rgba(34,229,255,.16),transparent);animation:cySweep 3.6s linear infinite}
-  .stage .avatar.has-chibi{border:1px solid rgba(34,229,255,.42);
-    box-shadow:0 0 0 1px rgba(255,61,240,.12),0 0 22px rgba(34,229,255,.22),inset 0 0 26px rgba(157,123,255,.28);
+    background:linear-gradient(transparent,rgba(230,230,236,.16),transparent);animation:cySweep 3.6s linear infinite}
+  .stage .avatar.has-chibi{border:1px solid rgba(230,230,236,.42);
+    box-shadow:0 0 0 1px rgba(157,123,255,.12),0 0 22px rgba(230,230,236,.22),inset 0 0 26px rgba(157,123,255,.28);
     background:radial-gradient(circle at 50% 38%,rgba(60,40,120,.55),rgba(6,8,18,.92) 74%)}
-  .cyber-frame .kemy-chibi{filter:drop-shadow(0 0 5px rgba(34,229,255,.38)) drop-shadow(0 0 14px rgba(157,123,255,.38)) saturate(1.12)}
-  .cyber-frame #l2d{filter:drop-shadow(0 0 6px rgba(34,229,255,.42)) drop-shadow(0 0 16px rgba(157,123,255,.4)) saturate(1.1)}
-  .avatar.has-chibi::before{background:var(--cy1);box-shadow:0 0 8px var(--cy1),0 0 18px rgba(34,229,255,.8)}
+  .cyber-frame .kemy-chibi{filter:drop-shadow(0 0 5px rgba(230,230,236,.38)) drop-shadow(0 0 14px rgba(157,123,255,.38)) saturate(1.12)}
+  .cyber-frame #l2d{filter:drop-shadow(0 0 6px rgba(230,230,236,.42)) drop-shadow(0 0 16px rgba(157,123,255,.4)) saturate(1.1)}
+  .avatar.has-chibi::before{background:var(--cy1);box-shadow:0 0 8px var(--cy1),0 0 18px rgba(230,230,236,.8)}
   .cy-tag{margin-top:7px;font:600 10.5px/1 ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace;letter-spacing:2.4px;
-    color:var(--cy1);text-shadow:0 0 8px rgba(34,229,255,.55);display:flex;gap:6px;align-items:center;user-select:none}
+    color:var(--cy1);text-shadow:0 0 8px rgba(230,230,236,.55);display:flex;gap:6px;align-items:center;user-select:none}
   .cy-tag b{color:#eef4ff;font-weight:700}.cy-tag i{color:var(--cy2);font-style:normal}
   .cy-tag em{font-style:normal}.cy-tag em::after{content:"\258C";margin-left:2px;animation:cyBlink 1s steps(1) infinite}
   /* estados */
@@ -587,7 +587,7 @@
   body.listening .cy-tag{color:#7ff3ff}
   body.speaking .cy-ring{animation-duration:4.5s;filter:drop-shadow(0 0 9px var(--cy2))}
   body.speaking .cy-scan::after{animation-duration:1.4s}
-  body.speaking .cy-tag em{color:var(--cy2);text-shadow:0 0 8px rgba(255,61,240,.6)}
+  body.speaking .cy-tag em{color:var(--cy2);text-shadow:0 0 8px rgba(157,123,255,.6)}
   body.thinking .cyber-frame{animation:cyGlitch 2.6s steps(1) infinite}
   body.thinking .cy-ring{animation-duration:3.2s}
   body.offline .cy-ring,body.offline .cy-ticks{animation:none;opacity:.25;filter:grayscale(1)}
@@ -651,11 +651,157 @@
   .hud{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:8px;max-width:760px;
     font:600 11px/1 ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace;letter-spacing:.6px}
   .hud span{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:7px;
-    background:rgba(34,229,255,.06);border:1px solid rgba(34,229,255,.18);color:#bfeff6;white-space:nowrap}
+    background:rgba(230,230,236,.06);border:1px solid rgba(230,230,236,.18);color:#bfeff6;white-space:nowrap}
   .hud span b{color:#fff;font-weight:700}
   .hud span.warn{border-color:rgba(255,107,107,.5);color:#ffb3b3}
   .hud span.modo{border-color:rgba(157,123,255,.55);color:#d9ccff}
   .main:has(#chat .msg) .hud{display:none}   /* durante a conversa o painel sai do caminho */
+
+  /* ===================== JARVIS HUD (refeito do zero) ===================== */
+  .main{position:relative}
+  .hud{display:none!important}                       /* chips antigos: dados foram pros painéis */
+  .cy-tag{margin-top:4px;font-size:10px;letter-spacing:3px;opacity:.75}
+  .jv-clock{margin-top:10px;font:300 46px/1 ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace;
+    letter-spacing:6px;color:#f5f5f7}
+  .jv-date{margin-top:6px;font:600 10.5px/1 ui-monospace,Consolas,monospace;letter-spacing:3px;color:#8a8a94;text-transform:uppercase}
+  .jv-panel{position:absolute;top:92px;width:236px;padding:16px 16px 12px;z-index:3;
+    background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.01));
+    border:1px solid rgba(255,255,255,.09);border-radius:4px;
+    font:600 11px/1.2 ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace;letter-spacing:1.2px;color:#8e8e98;
+    clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
+  .jv-left{left:28px}.jv-right{right:28px}
+  .jv-h{display:flex;align-items:center;gap:8px;color:#f5f5f7;font-size:10.5px;letter-spacing:3px;margin-bottom:12px}
+  .jv-h i{width:5px;height:5px;border-radius:50%;background:var(--accent)}
+  .jv-h2{margin-top:16px;margin-bottom:8px}
+  .jv-row{display:flex;justify-content:space-between;align-items:baseline;margin:8px 0 5px}
+  .jv-row b{color:#f5f5f7;font-weight:600;letter-spacing:.5px}
+  .jv-bar{height:5px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.10) 0 5px,transparent 5px 7px)}
+  .jv-bar i{display:block;height:100%;width:0;transition:width .6s ease;
+    background:repeating-linear-gradient(90deg,#ededf2 0 5px,transparent 5px 7px);filter:drop-shadow(0 0 4px rgba(255,255,255,0))}
+  .jv-bar i.alto{background:repeating-linear-gradient(90deg,#ff6b6b 0 5px,transparent 5px 7px)}
+  .jv-big{display:flex;align-items:baseline;gap:10px;margin:2px 0 6px}
+  .jv-big b{font:300 34px/1 ui-monospace,Consolas,monospace;color:#f5f5f7;letter-spacing:1px}
+  .jv-big span{color:#8e8e98;font-size:10.5px;line-height:1.35;letter-spacing:.6px;text-transform:uppercase}
+  .jv-txt{color:#f5f5f7;font-size:11.5px;letter-spacing:.4px;line-height:1.4}
+  .jv-muted{color:#6a6a73}
+  /* saudação e comandos rápidos */
+  .welcome h2{font-size:24px!important;font-weight:600!important;letter-spacing:.2px!important;color:#f5f5f7!important}
+  .welcome p{font:500 12px/1.6 ui-monospace,Consolas,monospace!important;letter-spacing:1.5px;color:#8a8a94!important;text-transform:uppercase}
+  .wchips{display:flex!important;flex-wrap:wrap;justify-content:center;gap:8px!important;max-width:720px}
+  .wchips .wchip{min-height:0!important;padding:9px 16px!important;border-radius:3px!important;
+    background:rgba(255,255,255,.04)!important;border:1px solid rgba(255,255,255,.12)!important;
+    font:600 11px/1 ui-monospace,Consolas,monospace!important;letter-spacing:1.5px;text-transform:uppercase;color:#d6d6dc!important}
+  .wchips .wchip:hover{background:rgba(255,255,255,.10)!important;border-color:#ededf2!important;color:#fff!important}
+  .wchips .wchip b{display:inline!important;margin:0!important;color:inherit!important;font-weight:600}
+  .wchips .wchip>span,.wchips .wchip .wchip-ic,.wchips .wchip small,.wchips .wchip br{display:none!important}
+  .wchips .wchip{padding-left:16px!important}
+  /* com conversa: painéis e relógio saem, HUD vira faixa discreta */
+  .main:has(#chat .msg) .jv-panel,.main:has(#chat .msg) .jv-clock,.main:has(#chat .msg) .jv-date{display:none}
+  @media (max-width:1180px){.jv-panel{display:none}}
+
+  /* ===== comandos rápidos: só o rótulo; mesma altura pra todos ===== */
+  .wchips .wchip{font-size:0!important;padding:10px 18px!important;grid-column:auto!important;flex:0 0 auto}
+  .wchips .wchip>*:not(b){display:none!important}
+  .wchips .wchip b{font:600 11px/1 ui-monospace,Consolas,monospace!important;letter-spacing:1.6px}
+  .wchips .wchip:last-child{padding:10px 18px!important}
+  /* ===== ANIMAÇÕES (elegantes, discretas) ===== */
+  @keyframes jvIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  @keyframes jvInL{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
+  @keyframes jvInR{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+  @keyframes jvSweep{0%{transform:translateY(-100%);opacity:0}12%{opacity:.9}55%{opacity:.9}100%{transform:translateY(520%);opacity:0}}
+  @keyframes jvBlink{0%,49%{opacity:1}50%,100%{opacity:.25}}
+  @keyframes jvFlash{0%{color:#fff;text-shadow:0 0 10px rgba(255,255,255,.55)}100%{text-shadow:none}}
+  @keyframes jvBreath{0%,100%{opacity:.55}50%{opacity:1}}
+  .jv-left{animation:jvInL .7s cubic-bezier(.2,.8,.2,1) .15s both}
+  .jv-right{animation:jvInR .7s cubic-bezier(.2,.8,.2,1) .3s both}
+  .jv-clock{animation:jvIn .8s cubic-bezier(.2,.8,.2,1) .1s both}
+  .jv-date{animation:jvIn .8s cubic-bezier(.2,.8,.2,1) .2s both}
+  .welcome h2{animation:jvIn .9s cubic-bezier(.2,.8,.2,1) .35s both}
+  .welcome p{animation:jvIn .9s cubic-bezier(.2,.8,.2,1) .5s both}
+  .wchips .wchip{animation:jvIn .7s cubic-bezier(.2,.8,.2,1) both;transition:transform .2s ease,background .2s ease,border-color .2s ease}
+  .wchips .wchip:nth-child(1){animation-delay:.6s}.wchips .wchip:nth-child(2){animation-delay:.68s}
+  .wchips .wchip:nth-child(3){animation-delay:.76s}.wchips .wchip:nth-child(4){animation-delay:.84s}
+  .wchips .wchip:hover{transform:translateY(-2px)}
+  .jv-panel{overflow:hidden}
+  .jv-panel::after{content:"";position:absolute;left:0;right:0;top:0;height:22%;pointer-events:none;
+    background:linear-gradient(180deg,transparent,rgba(255,255,255,.05),transparent);animation:jvSweep 6s ease-in-out 1.2s infinite}
+  .jv-h i{animation:jvBreath 2.6s ease-in-out infinite}
+  .jv-clock .sep{animation:jvBlink 1s steps(1) infinite}
+  .jv-flash{animation:jvFlash .9s ease-out}
+  .jv-bar i{transition:width .9s cubic-bezier(.2,.8,.2,1)}
+  @media (prefers-reduced-motion:reduce){.jv-panel,.jv-panel::after,.jv-clock,.jv-date,.welcome h2,.welcome p,
+    .wchips .wchip,.jv-h i,.jv-clock .sep,.jv-flash{animation:none!important}}
+  /* ===================== HUD v3: painéis de vidro, anéis, gráfico, registro ===================== */
+  @keyframes jvSpin{to{transform:rotate(360deg)}}
+  @keyframes jvGlow{0%,100%{opacity:.45}50%{opacity:.9}}
+  @keyframes jvDraw{from{stroke-dashoffset:400}to{stroke-dashoffset:0}}
+  @keyframes jvLogIn{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
+  .jv-panel{top:86px;width:258px;padding:18px 18px 16px;clip-path:none;border-radius:18px;
+    background:radial-gradient(120% 70% at 0% 0%,rgba(157,123,255,.13),transparent 60%),
+      linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.018));
+    border:1px solid rgba(255,255,255,.08);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 24px 60px -20px rgba(0,0,0,.65),0 0 0 1px rgba(0,0,0,.25);
+    backdrop-filter:blur(14px) saturate(130%);-webkit-backdrop-filter:blur(14px) saturate(130%)}
+  .jv-panel::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
+    background:linear-gradient(140deg,rgba(196,176,255,.55),rgba(255,255,255,.05) 35%,rgba(255,255,255,0) 65%,rgba(157,123,255,.35));
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
+    animation:jvGlow 5s ease-in-out infinite}
+  .jv-h{margin-bottom:14px;color:#ececf1}
+  .jv-h i{box-shadow:0 0 8px var(--accent)}
+  .jv-tag{margin-left:auto;font-style:normal;font-size:9px;letter-spacing:1.6px;color:#c9b8ff;padding:3px 7px;border-radius:20px;
+    background:rgba(157,123,255,.12);border:1px solid rgba(157,123,255,.28);max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .jv-tag.alerta{color:#ffb4b4;background:rgba(255,107,107,.12);border-color:rgba(255,107,107,.3)}
+  /* anéis */
+  .jv-rings{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+  .jv-ring{position:relative;aspect-ratio:1;display:grid;place-items:center}
+  .jv-ring svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);overflow:visible}
+  .jv-ring circle{fill:none}
+  .jv-ring .tk{stroke:rgba(255,255,255,.16);stroke-width:1;stroke-dasharray:1 5.8;transform-origin:42px 42px;animation:jvSpin 40s linear infinite}
+  .jv-ring .tr{stroke:rgba(255,255,255,.07);stroke-width:5}
+  .jv-ring .vl{stroke:url(#jvGrad);stroke-width:5;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;
+    transition:stroke-dashoffset 1.1s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 0 5px rgba(157,123,255,.55))}
+  .jv-ring.alto .vl{stroke:#ff8080;filter:drop-shadow(0 0 6px rgba(255,107,107,.6))}
+  .jv-rv{position:relative;text-align:center;line-height:1}
+  .jv-rv b{display:block;font:300 21px/1 ui-monospace,"SF Mono",Consolas,monospace;color:#f7f7fa;letter-spacing:0}
+  .jv-rv span{display:block;margin-top:5px;font-size:8.5px;letter-spacing:1.8px;color:#8e8e98}
+  /* gráfico de carga */
+  .jv-sub{white-space:nowrap;display:flex;justify-content:space-between;align-items:center;font-size:8.5px;letter-spacing:1.4px;color:#74747e;margin-bottom:6px}
+  .jv-leg i{display:inline-block;width:8px;height:2px;margin:0 3px 2px 6px;vertical-align:middle;border-radius:2px}
+  .jv-leg i.c{background:#9d7bff}.jv-leg i.r{background:#e9e9ef}
+  .jv-spark{display:block;width:100%;height:46px;margin-bottom:12px;border-radius:8px;background:rgba(0,0,0,.18);overflow:visible}
+  .jv-spark .g{stroke:rgba(255,255,255,.05);stroke-width:1;fill:none;vector-effect:non-scaling-stroke}
+  .jv-spark .af{fill:url(#jvFill);stroke:none;transition:d .9s ease}
+  .jv-spark .lc{fill:none;stroke:#a98bff;stroke-width:1.6;vector-effect:non-scaling-stroke;stroke-linejoin:round;
+    filter:drop-shadow(0 0 3px rgba(157,123,255,.7));transition:d .9s ease}
+  .jv-spark .lr{fill:none;stroke:rgba(236,236,241,.7);stroke-width:1.1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke;transition:d .9s ease}
+  /* barra de disco: fina e contínua */
+  .jv-bar{height:4px;border-radius:4px;background:rgba(255,255,255,.07);overflow:hidden}
+  .jv-bar i{border-radius:4px;background:linear-gradient(90deg,#e9e4ff,#9d7bff)!important;box-shadow:0 0 10px rgba(157,123,255,.6)}
+  .jv-bar i.alto{background:linear-gradient(90deg,#ffc2c2,#ff6b6b)!important}
+  .jv-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+  .jv-grid div{padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06)}
+  .jv-grid span{display:block;font-size:8.5px;letter-spacing:1.4px;color:#7a7a84;margin-bottom:6px}
+  .jv-grid b{color:#f5f5f7;font-size:12px;letter-spacing:.4px}
+  /* ambiente */
+  .jv-big b{font-size:40px;font-weight:200;background:linear-gradient(180deg,#fff,#b9a6ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .jv-big span{max-width:130px}
+  .jv-sep{height:1px;margin:12px 0 2px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.12),transparent)}
+  .jv-h2{margin-top:10px!important}
+  .jv-sig{display:inline-flex;align-items:flex-end;gap:2px;height:11px}
+  .jv-sig i{width:3px;border-radius:1px;background:rgba(255,255,255,.14);transition:background .4s ease}
+  .jv-sig i:nth-child(1){height:3px}.jv-sig i:nth-child(2){height:5px}.jv-sig i:nth-child(3){height:7px}.jv-sig i:nth-child(4){height:9px}.jv-sig i:nth-child(5){height:11px}
+  .jv-sig i.on{background:#b9a6ff;box-shadow:0 0 5px rgba(157,123,255,.7)}
+  .jv-log{list-style:none;margin:0;padding:0;font-size:10px;letter-spacing:.3px;color:#b4b4bd;max-height:66px;overflow:hidden}
+  .jv-log li{display:flex;gap:8px;padding:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:jvLogIn .5s ease both}
+  .jv-log li:nth-child(2){opacity:.65}.jv-log li:nth-child(3){opacity:.4}
+  .jv-log time{color:#9d7bff;flex:0 0 auto}
+  /* comandos rápidos: pílulas de vidro */
+  .wchips .wchip{border-radius:999px!important;padding:10px 20px!important;background:rgba(255,255,255,.045)!important;
+    border:1px solid rgba(255,255,255,.1)!important;backdrop-filter:blur(8px)}
+  .wchips .wchip:hover{background:rgba(157,123,255,.14)!important;border-color:rgba(185,166,255,.6)!important;box-shadow:0 8px 24px -8px rgba(157,123,255,.55)}
+  .wchips .wchip::before{display:none!important;content:none!important}
+  @media (max-width:1280px){.jv-panel{width:224px}.jv-rv b{font-size:18px}}
+  @media (prefers-reduced-motion:reduce){.jv-ring .tk,.jv-panel::before,.jv-log li{animation:none!important}}
 </style>
 </head>
 <body class="idle">
@@ -720,6 +866,38 @@
           </div>
         </div>
       </div>
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+        <linearGradient id="jvGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f1ff"/><stop offset="1" stop-color="#9d7bff"/></linearGradient>
+        <linearGradient id="jvFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9d7bff" stop-opacity=".35"/><stop offset="1" stop-color="#9d7bff" stop-opacity="0"/></linearGradient>
+      </defs></svg>
+      <aside class="jv-panel jv-left" aria-label="Sistema">
+        <div class="jv-h"><i></i>SISTEMA<em class="jv-tag" id="jvSt">NOMINAL</em></div>
+        <div class="jv-rings"><div class="jv-ring" id="jvCpuRing"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="tk" cx="42" cy="42" r="39"/><circle class="tr" cx="42" cy="42" r="32"/><circle class="vl" cx="42" cy="42" r="32" pathLength="100"/></svg><div class="jv-rv"><b id="jvCpu">--</b><span>CPU</span></div></div><div class="jv-ring" id="jvRamRing"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="tk" cx="42" cy="42" r="39"/><circle class="tr" cx="42" cy="42" r="32"/><circle class="vl" cx="42" cy="42" r="32" pathLength="100"/></svg><div class="jv-rv"><b id="jvRam">--</b><span>MEMÓRIA</span></div></div></div>
+        <div class="jv-sub"><span>CARGA · 3 MIN</span><span class="jv-leg"><i class="c"></i>CPU <i class="r"></i>RAM</span></div>
+        <svg class="jv-spark" id="jvSpark" viewBox="0 0 200 46" preserveAspectRatio="none" aria-hidden="true">
+          <path class="g" d="M0 11.5H200M0 23H200M0 34.5H200"/><path class="af" id="jvSpA"/><path class="lc" id="jvSpC"/><path class="lr" id="jvSpR"/></svg>
+        <div class="jv-row"><span>DISCO</span><b id="jvDisk">--</b></div><div class="jv-bar"><i id="jvDiskBar"></i></div>
+        <div class="jv-grid">
+          <div><span>BATERIA</span><b id="jvBat">--</b></div>
+          <div><span>ATIVO HÁ</span><b id="jvUp">--</b></div>
+        </div>
+      </aside>
+      <aside class="jv-panel jv-right" aria-label="Ambiente">
+        <div class="jv-h"><i></i>AMBIENTE<em class="jv-tag" id="jvLoc">--</em></div>
+        <div class="jv-big"><b id="jvTemp">--</b><span id="jvClima">sem dados de clima</span></div>
+        <div class="jv-row jv-fx"><span>USD / BRL</span><b id="jvFx">--</b></div>
+        <div class="jv-sep"></div>
+        <div class="jv-h jv-h2"><i></i>PRÓXIMO</div>
+        <div class="jv-txt" id="jvProx">Agenda livre</div>
+        <div class="jv-sep"></div>
+        <div class="jv-h jv-h2"><i></i>NÚCLEO</div>
+        <div class="jv-row"><span>IA</span><b id="jvIa">aguardando</b></div>
+        <div class="jv-row"><span>LATÊNCIA</span><span class="jv-sig" id="jvSig"><i></i><i></i><i></i><i></i><i></i></span></div>
+        <div class="jv-row"><span>MODO</span><b id="jvModo">PADRÃO</b></div>
+        <div class="jv-sep"></div>
+        <div class="jv-h jv-h2"><i></i>REGISTRO</div>
+        <ol class="jv-log" id="jvLog"></ol>
+      </aside>
       <div class="stage">
         <div class="cyber-frame" id="cyberFrame">
         <span class="cy-ring" aria-hidden="true"></span><span class="cy-ring cy-ticks" aria-hidden="true"></span>
@@ -786,6 +964,7 @@
         <span class="cy-scan" aria-hidden="true"></span>
         </div>
         <div class="hud" id="hud" aria-live="off"></div>
+        <div class="jv-clock" id="jvClock">--:--</div><div class="jv-date" id="jvDate"></div>
         <div class="cy-tag" aria-hidden="true"><b>KEMY</b><i>//</i><em id="cyState">ONLINE</em></div>
         <div class="statelbl" id="statelbl">Pronta</div>
       </div>
@@ -1066,15 +1245,13 @@
   }
   function _esc(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML;}
   var WELCOME_SUG=[
-    ["Crie um site","faça uma landing page moderna pra uma cafeteria premium"],
-    ["Monte um sistema","crie um ERP completo de oficina com vendas, estoque e ordens de serviço"],
-    ["Gere uma arte","crie um post de Black Friday pra minha loja, estilo moderno"],
-    ["Jogue comigo","entra no minecraft"]
+    ["Status","status do pc"],["Notícias","notícias"],["Modo trabalho","modo trabalho"],
+    ["Criar sistema","crie um ERP completo de oficina com vendas, estoque e ordens de serviço"]
   ];
   function showWelcome(){
     var c=document.getElementById('chat'); if(!c||c.children.length) return;
     var d=document.createElement('div'); d.className='welcome'; d.id='welcome';
-    var chips=WELCOME_SUG.map(function(s){return '<button class="wchip" onclick="sugest(this.getAttribute(\'data-t\'))" data-t="'+s[1].replace(/"/g,'&quot;')+'"><b>'+_esc(s[0])+'</b>'+_esc(s[1])+'</button>';}).join('');
+    var chips=WELCOME_SUG.map(function(s){return '<button class="wchip" onclick="sugest(this.getAttribute(\'data-t\'))" data-t="'+s[1].replace(/"/g,'&quot;')+'" title="'+_esc(s[1])+'"><b>'+_esc(s[0])+'</b></button>';}).join('');
     d.innerHTML='<h2>Oi, eu sou a Kemy</h2><p>Sua parceira de IA — crio sites, sistemas, artes, jogo com você e ainda controlo o PC. Por onde começamos?</p><div class="wchips">'+chips+'</div>';
     c.appendChild(d);
   }
@@ -1906,6 +2083,59 @@
     function busca(){ if(window.pywebview&&pywebview.api&&pywebview.api.hud_data)
       pywebview.api.hud_data().then(function(d){ dados=d||{}; pinta(); }).catch(function(){}); }
     pinta(); setInterval(pinta,1000); setTimeout(busca,1500); setInterval(busca,5000);
+  })();
+
+  // ===== JARVIS HUD: relógio (1s) + painéis (5s) =====
+  (function(){
+    var $=function(id){return document.getElementById(id)};
+    var hist={c:[],r:[]}, N=36, ultimo={}, prev={};
+    function hhmm(){var n=new Date();return String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');}
+    function relogio(){ var n=new Date();
+      if($('jvClock')){ $('jvClock').innerHTML=String(n.getHours()).padStart(2,'0')+'<span class="sep">:</span>'+String(n.getMinutes()).padStart(2,'0'); }
+      if($('jvDate')) $('jvDate').textContent=n.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'}); }
+    function anel(k,v,lim){ var r=$('jv'+k+'Ring'); if(!r||v==null) return;
+      r.querySelector('.vl').style.strokeDashoffset=String(100-Math.max(0,Math.min(100,v))); r.classList.toggle('alto',v>=lim); }
+    function barra(id,v,lim){ var e=$(id); if(!e||v==null) return; e.style.width=Math.max(0,Math.min(100,v))+'%'; e.classList.toggle('alto',v>=lim); }
+    function linha(a){ if(!a.length) return ''; var dx=200/(N-1), o=N-a.length;
+      return a.map(function(v,i){return (i?'L':'M')+((o+i)*dx).toFixed(1)+' '+(44-Math.max(0,Math.min(100,v))*0.42).toFixed(1);}).join(' '); }
+    function grafico(){ var c=linha(hist.c), r=linha(hist.r); if(!c) return;
+      $('jvSpC').setAttribute('d',c); $('jvSpR').setAttribute('d',r);
+      var x0=((N-hist.c.length)*200/(N-1)).toFixed(1); $('jvSpA').setAttribute('d',c+' L200 46 L'+x0+' 46 Z'); }
+    function log(txt){ var ol=$('jvLog'); if(!ol) return; var li=document.createElement('li');
+      li.innerHTML='<time>'+hhmm()+'</time>'; li.appendChild(document.createTextNode(txt));
+      ol.insertBefore(li,ol.firstChild); while(ol.children.length>3) ol.removeChild(ol.lastChild); }
+    function realca(){ ['jvCpu','jvRam','jvDisk','jvBat','jvTemp','jvFx','jvProx','jvIa','jvModo'].forEach(function(id){
+      var e=$(id); if(!e) return; var v=e.textContent; if(ultimo[id]!==undefined && ultimo[id]!==v){ e.classList.remove('jv-flash'); void e.offsetWidth; e.classList.add('jv-flash'); }
+      ultimo[id]=v; }); }
+    function muda(k,v,msg){ if(v==null) return; var s=JSON.stringify(v); if(prev[k]!==undefined && prev[k]!==s && msg) log(msg); prev[k]=s; }
+    function pinta(d){
+      if(d.cpu!=null){ $('jvCpu').textContent=d.cpu+'%'; anel('Cpu',d.cpu,85); hist.c.push(d.cpu); if(hist.c.length>N) hist.c.shift(); }
+      if(d.ram!=null){ $('jvRam').textContent=d.ram+'%'; anel('Ram',d.ram,90); hist.r.push(d.ram); if(hist.r.length>N) hist.r.shift(); }
+      grafico();
+      var crit=(d.cpu>=85)||(d.ram>=90)||(d.disco>=92)||(d.bat!=null&&d.bat<=15&&!d.tomada);
+      var st=$('jvSt'); if(st){ st.textContent=crit?'ATENÇÃO':'NOMINAL'; st.classList.toggle('alerta',!!crit); }
+      muda('crit',!!crit,crit?'recursos sob pressão':'sistemas normalizados');
+      if(d.disco!=null){ $('jvDisk').textContent=(d.disco_livre!=null? d.disco_livre+' GB livres':d.disco+'%'); barra('jvDiskBar',d.disco,92); }
+      $('jvBat').textContent=d.bat!=null? d.bat+'%'+(d.tomada?' ⚡':'') : 'tomada';
+      if(d.uptime) $('jvUp').textContent=d.uptime;
+      if(d.clima){ $('jvTemp').textContent=d.clima.temp+'°'; $('jvClima').textContent=d.clima.desc;
+        if($('jvLoc')) $('jvLoc').textContent=(d.clima.local||'LOCAL').toUpperCase(); }
+      if(d.fx) $('jvFx').textContent='R$ '+String(d.fx.usd.toFixed(2)).replace('.',',')+' '+(d.fx.var>=0?'▲':'▼')+Math.abs(d.fx.var).toFixed(2)+'%';
+      $('jvProx').textContent=d.prox? (d.prox.hora+' · '+d.prox.txt) : 'Agenda livre';
+      if(d.ia){ $('jvIa').textContent=d.ia.prov+' · '+(d.ia.ms/1000).toFixed(1)+'s';
+        var lv=d.ia.ms<600?5:d.ia.ms<1200?4:d.ia.ms<2500?3:d.ia.ms<5000?2:1;
+        Array.prototype.forEach.call(document.querySelectorAll('#jvSig i'),function(b,i){ b.classList.toggle('on',i<lv); });
+        muda('ia',d.ia.prov,'núcleo de IA → '+d.ia.prov); }
+      $('jvModo').textContent=d.modo||'PADRÃO'; muda('modo',d.modo||'PADRÃO','modo '+(d.modo||'padrão').toLowerCase());
+      muda('prox',d.prox?d.prox.txt:null,d.prox?'agenda: '+d.prox.txt:'');
+      var w=document.querySelector('.welcome h2'); if(w&&d.saudacao) w.textContent=d.saudacao;
+      realca();
+      var p=document.querySelector('.welcome p'); if(p) p.textContent='Todos os sistemas operacionais. Como posso ajudar?';
+    }
+    var primeiro=true; window.__hudBusca=function(){busca();};
+    function busca(){ if(window.pywebview&&pywebview.api&&pywebview.api.hud_data)
+      pywebview.api.hud_data().then(function(d){ pinta(d||{}); if(primeiro){ primeiro=false; log('telemetria sincronizada'); } }).catch(function(){ log('telemetria indisponível'); }); }
+    relogio(); log('núcleo inicializado'); setInterval(relogio,1000); setTimeout(busca,1200); setInterval(busca,5000);
   })();
 </script>
 <div class="activitymodal" id="activityModal" onclick="if(event.target===this)closeActivity()">

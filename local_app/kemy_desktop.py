@@ -6749,6 +6749,28 @@ class WebApi:
         if last:
             d["ia"] = {"prov": last[0], "ms": int(last[2])}
         d["modo"] = "TRABALHO" if getattr(self, "work_mode", False) else ("SILÊNCIO" if agora < getattr(self, "quiet_until", 0) else "")
+        try:
+            du = shutil.disk_usage(os.path.expanduser("~"))
+            d["disco"] = int(100 * du.used / du.total); d["disco_livre"] = int(du.free // (1024 ** 3))
+        except Exception:
+            pass
+        up = _uptime_h()
+        if up:
+            d["uptime"] = up
+        if agora - getattr(self, "_hud_fx_ts", 0) > 600:   # dólar a cada 10 min (AwesomeAPI, grátis)
+            self._hud_fx_ts = agora
+            try:
+                fx = json.loads(urllib.request.urlopen(urllib.request.Request(
+                    "https://economia.awesomeapi.com.br/json/last/USD-BRL", headers={"User-Agent": "KemyDesktop"}),
+                    timeout=6).read())["USDBRL"]
+                self._hud_fx = {"usd": round(float(fx["bid"]), 2), "var": round(float(fx["pctChange"]), 2)}
+            except Exception:
+                pass
+        if getattr(self, "_hud_fx", None):
+            d["fx"] = self._hud_fx
+        h = datetime.datetime.now().hour
+        trat = self._tratamento() or "senhor"
+        d["saudacao"] = ("Bom dia" if 5 <= h < 12 else "Boa tarde" if h < 18 else "Boa noite") + f", {trat}."
         return d
 
     def _battery_status(self):
