@@ -361,12 +361,14 @@ _MODEL_LIST_URLS = {
     "cerebras": "https://api.cerebras.ai/v1/models", "groq": "https://api.groq.com/openai/v1/models",
     "mistral": "https://api.mistral.ai/v1/models", "sambanova": "https://api.sambanova.ai/v1/models",
     "openrouter": "https://openrouter.ai/api/v1/models", "nvidia": "https://integrate.api.nvidia.com/v1/models",
-    "github": "https://models.github.ai/catalog/models"}
+    "github": "https://models.github.ai/catalog/models", "cohere": "https://api.cohere.ai/v1/models?endpoint=chat"}
 _MODEL_ATTRS = {
     "cerebras": ["cerebras_models", "cerebras_fast"], "groq": ["groq_models", "groq_fast"],
     "mistral": ["mistral_models", "mistral_fast"], "sambanova": ["sambanova_models", "sambanova_fast"],
     "openrouter": ["openrouter_models"], "nvidia": ["nvidia_models", "nvidia_fast"],
-    "github": ["github_models", "github_fast"], "gemini": ["gemini_models"]}
+    "github": ["github_models", "github_fast"], "gemini": ["gemini_models"],
+    "cohere": ["cohere_models", "cohere_fast"], "cloudflare": ["cloudflare_models", "cloudflare_fast"]}
+COHERE_URL = "https://api.cohere.ai/compatibility/v1/chat/completions"
 # preferência quando é preciso ADOTAR um modelo novo (mais forte primeiro); só texto/chat
 _MODEL_RANK = [r"gemini-3.*flash(?!.*lite)", r"gemini-flash-latest", r"gemini-2\.5-flash(?!.*(lite|image))",
                r"gpt-5(?!.*(mini|nano))", r"kimi-k2", r"glm-5", r"deepseek-v4", r"gpt-oss-120b",
@@ -2832,6 +2834,9 @@ class LLMClient:
         self.mistral_keys = _keys("MISTRAL_API_KEY")
         self.github_keys = _keys("GITHUB_MODELS_TOKEN", "GITHUB_TOKEN", "GH_TOKEN")
         self.sambanova_keys = _keys("SAMBANOVA_API_KEY", "SAMBA_API_KEY")
+        self.cohere_keys = _keys("COHERE_API_KEY", "CO_API_KEY")
+        self.cloudflare_keys = _keys("CLOUDFLARE_API_TOKEN", "CF_API_TOKEN")
+        self.cloudflare_account = re.sub(r"[^0-9a-fA-F]", "", str(env.get("CLOUDFLARE_ACCOUNT_ID") or ""))[:64]
         self.groq = self.groq_keys[0] if self.groq_keys else None
         self.cerebras = self.cerebras_keys[0] if self.cerebras_keys else None
         self.openai = _nonnv(env.get("OPENAI_API_KEY"), env.get("CHATGPT_API_KEY"))
@@ -2839,6 +2844,9 @@ class LLMClient:
         self.mistral = self.mistral_keys[0] if self.mistral_keys else None
         self.github = self.github_keys[0] if self.github_keys else None
         self.sambanova = self.sambanova_keys[0] if self.sambanova_keys else None
+        self.cohere = self.cohere_keys[0] if self.cohere_keys else None
+        # Cloudflare Workers AI precisa do token E do Account ID (vai na URL)
+        self.cloudflare = (self.cloudflare_keys[0] if (self.cloudflare_keys and self.cloudflare_account) else None)
         self.anthropic = _nonnv(env.get("ANTHROPIC_API_KEY"), env.get("CLAUDE_API_KEY"))
         # NVIDIA: recolhe TODA chave 'nvapi-' de QUALQUER variavel do ambiente (mesmo se posta
         # no campo errado) + NVIDIA_API_KEY/NIM_API_KEY/NVIDIA_API_KEY2..9. Roda entre elas.
@@ -2851,7 +2859,8 @@ class LLMClient:
         self.nvidia = self.nvidia_keys[0] if self.nvidia_keys else None
         self.available = bool(self.gemini or self.groq or self.cerebras or self.openai
                               or self.openrouter or self.nvidia or self.mistral
-                              or self.github or self.sambanova or self.anthropic)
+                              or self.github or self.sambanova or self.anthropic
+                              or self.cohere or self.cloudflare)
         # Nano Banana (Gemini Image) usa a chave do Gemini — vira o gerador de imagem padrao.
         if self.gemini:
             global GEMINI_IMAGE_KEY
@@ -2900,6 +2909,13 @@ class LLMClient:
         # SambaNova (api.sambanova.ai) — DeepSeek/Qwen rapidos, tier gratis.
         self.sambanova_models = _list("SAMBANOVA_MODEL", ["DeepSeek-V3-0324", "Qwen2.5-Coder-32B-Instruct", "DeepSeek-R1"])
         self.sambanova_fast = _list("SAMBANOVA_FAST", ["Qwen2.5-Coder-32B-Instruct", "DeepSeek-V3-0324"])
+        # Cohere (grátis com chave de teste) e Cloudflare Workers AI (cota diária grátis): reservas extras
+        self.cohere_models = _list("COHERE_MODEL", ["command-a-03-2025", "command-r-plus-08-2024"])
+        self.cohere_fast = _list("COHERE_FAST", ["command-r7b-12-2024", "command-a-03-2025"])
+        self.cloudflare_models = _list("CLOUDFLARE_MODEL", ["@cf/openai/gpt-oss-120b",
+                                                            "@cf/meta/llama-3.3-70b-instruct-fp8-fast"])
+        self.cloudflare_fast = _list("CLOUDFLARE_FAST", ["@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+                                                         "@cf/openai/gpt-oss-120b"])
         # Lidera com gemini-3-flash-preview (gratis, sucessor do 2.5 Flash); cai pro -latest/2.5 se preciso.
         # Pro models (Gemini 3 Pro) sao PAGOS -> opt-in: GEMINI_PRIMARY_MODEL=gemini-3-pro
         self.gemini_models = _list("GEMINI_PRIMARY_MODEL",
@@ -2944,6 +2960,7 @@ class LLMClient:
         for name, key in (("cerebras", self.cerebras), ("groq", self.groq), ("gemini", self.gemini),
                           ("nvidia", self.nvidia), ("github", self.github), ("sambanova", self.sambanova),
                           ("mistral", self.mistral), ("openrouter", self.openrouter),
+                          ("cohere", self.cohere), ("cloudflare", self.cloudflare),
                           ("openai", self.openai), ("anthropic", self.anthropic)):
             if key:
                 out.append(name)
@@ -3017,6 +3034,12 @@ class LLMClient:
         if self.sambanova:
             m = self.sambanova_fast[0]
             run("SambaNova", m, lambda: self._openai_compat("https://api.sambanova.ai/v1/chat/completions", self.sambanova, m, sysp, msgs, 24))
+        if self.cohere:
+            mc = self.cohere_fast[0]
+            run("Cohere", mc, lambda: self._openai_compat(COHERE_URL, self.cohere, mc, sysp, msgs, 24))
+        if self.cloudflare:
+            mf = self.cloudflare_fast[0]
+            run("Cloudflare", mf, lambda: self._openai_compat(self._cf_url(), self.cloudflare, mf, sysp, msgs, 24))
         if self.openrouter:
             m = self.openrouter_models[0]
             run("OpenRouter", m, lambda: self._openai_compat("https://openrouter.ai/api/v1/chat/completions", self.openrouter, m, sysp, msgs, 24))
@@ -3087,6 +3110,12 @@ class LLMClient:
         if self.openrouter:
             add("openrouter", self.openrouter_models, lambda m: (lambda: self._oai_keyed(
                 "https://openrouter.ai/api/v1/chat/completions", self.openrouter_keys, "openrouter", m, system, messages, max_tokens)))
+        if self.cohere:
+            add("cohere", self.cohere_fast if fast else self.cohere_models, lambda m: (lambda: self._oai_keyed(
+                COHERE_URL, self.cohere_keys, "cohere", m, system, messages, max_tokens)))
+        if self.cloudflare:
+            add("cloudflare", self.cloudflare_fast if fast else self.cloudflare_models, lambda m: (lambda: self._oai_keyed(
+                self._cf_url(), self.cloudflare_keys, "cloudflare", m, system, messages, max_tokens)))
         if prefer:  # revisao cruzada: tenta um provedor diferente primeiro
             attempts.sort(key=lambda a: 0 if a[0] == prefer else 1)
         for _idx, (prov, model, fn) in enumerate(attempts):
@@ -3125,7 +3154,8 @@ class LLMClient:
         have = [n for n, k in (("nvidia", self.nvidia), ("cerebras", self.cerebras), ("groq", self.groq),
                                ("gemini", self.gemini), ("mistral", self.mistral), ("github", self.github),
                                ("sambanova", self.sambanova), ("openai", self.openai),
-                               ("openrouter", self.openrouter)) if k]
+                               ("openrouter", self.openrouter), ("cohere", self.cohere),
+                               ("cloudflare", self.cloudflare)) if k]
         diag = (f"\n\nProvedores COM chave: {', '.join(have) or 'nenhum'}."
                 + ("" if self.nvidia else " ⚠️ NVIDIA SEM chave: nenhuma chave 'nvapi-' foi "
                    "encontrada no .env/secrets — confira o NVIDIA_API_KEY."))
@@ -3136,6 +3166,9 @@ class LLMClient:
         raise RuntimeError("Sem provedor de IA configurado." + diag)
 
     # ===================== AUTODESCOBERTA DE MODELOS: a lista se atualiza sozinha =====================
+    def _cf_url(self) -> str:
+        return f"https://api.cloudflare.com/client/v4/accounts/{self.cloudflare_account}/ai/v1/chat/completions"
+
     def _model_lists(self) -> list:
         return [(k, v) for k, v in vars(self).items()
                 if (k.endswith("_models") or k.endswith("_fast")) and isinstance(v, list)]
@@ -3153,20 +3186,22 @@ class LLMClient:
         """Pergunta ao provedor quais modelos ele oferece HOJE (com a chave do usuário)."""
         key = {"cerebras": self.cerebras, "groq": self.groq, "mistral": self.mistral, "sambanova": self.sambanova,
                "openrouter": self.openrouter, "nvidia": self.nvidia, "github": self.github,
+               "cohere": self.cohere, "cloudflare": self.cloudflare,
                "gemini": (self.gemini_keys[0] if getattr(self, "gemini_keys", None) else self.gemini)}.get(prov)
         if not key:
             return []
         if prov == "gemini":
             url, hdr = ("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=" + key), {}
         else:
-            url = _MODEL_LIST_URLS[prov]
+            url = (f"https://api.cloudflare.com/client/v4/accounts/{self.cloudflare_account}/ai/models/search"
+                   "?task=Text%20Generation&per_page=100") if prov == "cloudflare" else _MODEL_LIST_URLS[prov]
             hdr = {"Authorization": f"Bearer {key}"}
         try:
             req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Accept": "application/json", **hdr})
             d = json.loads(urllib.request.urlopen(req, timeout=15).read().decode("utf-8"))
         except Exception:
             return []
-        itens = d.get("data") if isinstance(d, dict) else d
+        itens = (d.get("data") or d.get("models") or d.get("result")) if isinstance(d, dict) else d
         if prov == "gemini":
             return [m["name"].split("/", 1)[-1] for m in (d.get("models") or [])
                     if "generateContent" in (m.get("supportedGenerationMethods") or [])]
@@ -3439,9 +3474,14 @@ class LLMClient:
             order.append(("gemini", self.gemini_models[0]))
         if self.openrouter:
             order.append(("openrouter", self.openrouter_models[0]))
+        if self.cohere:
+            order.append(("cohere", (self.cohere_fast if fast else self.cohere_models)[0]))
+        if self.cloudflare:
+            order.append(("cloudflare", (self.cloudflare_fast if fast else self.cloudflare_models)[0]))
         if self.openai:
             order.append(("openai", self.openai_models[0]))
-        urls = {"cerebras": "https://api.cerebras.ai/v1/chat/completions",
+        urls = {"cohere": COHERE_URL, "cloudflare": self._cf_url(),
+                "cerebras": "https://api.cerebras.ai/v1/chat/completions",
                 "groq": "https://api.groq.com/openai/v1/chat/completions",
                 "nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
                 "sambanova": "https://api.sambanova.ai/v1/chat/completions",
@@ -3449,7 +3489,8 @@ class LLMClient:
                 "mistral": "https://api.mistral.ai/v1/chat/completions",
                 "openrouter": "https://openrouter.ai/api/v1/chat/completions",
                 "openai": "https://api.openai.com/v1/chat/completions"}
-        keys = {"cerebras": self.cerebras, "groq": self.groq, "nvidia": self.nvidia,
+        keys = {"cohere": self.cohere, "cloudflare": self.cloudflare,
+                "cerebras": self.cerebras, "groq": self.groq, "nvidia": self.nvidia,
                 "sambanova": self.sambanova, "github": self.github,
                 "mistral": self.mistral, "openrouter": self.openrouter, "openai": self.openai}
         if prefer:  # papo "inteligente": tenta o modelo preferido (ex.: GPT-5) primeiro
@@ -4401,7 +4442,7 @@ class KemyVoiceApp:
     def _has_ai_keys(self) -> bool:
         keys = ("GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY", "OPENROUTER_API_KEY",
                 "NVIDIA_API_KEY", "MISTRAL_API_KEY", "GITHUB_MODELS_TOKEN", "GITHUB_TOKEN",
-                "SAMBANOVA_API_KEY", "OPENAI_API_KEY")
+                "SAMBANOVA_API_KEY", "OPENAI_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN")
         return any(self.env_file_vars.get(k) for k in keys)
 
     # ----- UI ----- #
@@ -5902,6 +5943,7 @@ class WebApi:
     SETTINGS_KEYS = [
         "NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
         "GITHUB_MODELS_TOKEN", "MISTRAL_API_KEY", "SAMBANOVA_API_KEY", "OPENROUTER_API_KEY",
+        "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID",
         "SUPABASE_URL", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
         "SIEG_API_KEY", "NFE_API_KEY",
         "KEMY_VOICE", "KEMY_ELEVENLABS_KEY", "KEMY_ELEVENLABS_VOICE",
@@ -5910,7 +5952,7 @@ class WebApi:
     ]
     SECRET_KEYS = {"NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
                    "GITHUB_MODELS_TOKEN", "MISTRAL_API_KEY", "SAMBANOVA_API_KEY",
-                   "OPENROUTER_API_KEY", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
+                   "OPENROUTER_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
                    "SIEG_API_KEY", "NFE_API_KEY", "KEMY_ELEVENLABS_KEY"}
 
     def get_settings(self) -> dict:
