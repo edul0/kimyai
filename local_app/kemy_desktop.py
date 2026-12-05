@@ -2505,6 +2505,27 @@ def _npm_latest(pkg: str) -> str:
         return ""
 
 
+def _npm_safe_fix(pkg: str, ver: str) -> str:
+    """Versão substituta SEGURA ou '': mesma versão PRINCIPAL que o código pediu (não quebra a API) e só pra
+    pacote popular (>= 10 mil downloads/semana) — nome inventado/typosquat registrado por terceiro não passa."""
+    try:
+        dl = json.loads(urllib.request.urlopen("https://api.npmjs.org/downloads/point/last-week/"
+                                               + urllib.parse.quote(pkg, safe="@"), timeout=10).read())
+        if int(dl.get("downloads") or 0) < 10000:
+            return ""
+        doc = json.loads(urllib.request.urlopen("https://registry.npmjs.org/" + urllib.parse.quote(pkg, safe="@"),
+                                                timeout=15).read())
+    except Exception:
+        return ""
+    maj = re.match(r"[\^~]?(\d+)", ver or "")
+    if not maj:
+        return ""
+    def chave(v):
+        return tuple(int(x) for x in v.split("."))
+    cands = [v for v in (doc.get("versions") or {}) if re.fullmatch(r"\d+\.\d+\.\d+", v) and v.split(".")[0] == maj.group(1)]
+    return max(cands, key=chave) if cands else ""
+
+
 def audit_dependencies(base: Path) -> list[str]:
     """1) Link de CDN (jsDelivr/unpkg) com versão que não existe -> troca pela última versão que FUNCIONA
     (conserta sozinho, sem IA). 2) package.json com pacote que NÃO EXISTE no npm (nome inventado pela IA:
@@ -2524,8 +2545,11 @@ def audit_dependencies(base: Path) -> list[str]:
             if url not in vistos:
                 vistos[url] = _http_ok(url)
             if vistos[url] is False:
-                last = _npm_latest(pkg)
-                cand = url.replace(f"{pkg}@{ver}", f"{pkg}@{last}", 1) if last else ""
+                linha = t[max(0, t.rfind("<", 0, m.start())):t.find(">", m.end()) + 1]
+                tem_sri = "integrity=" in linha                       # com SRI, trocar a URL quebraria/burlaria a verificação
+                fix = "" if tem_sri else _npm_safe_fix(pkg, ver)
+                last = fix or _npm_latest(pkg)
+                cand = url.replace(f"{pkg}@{ver}", f"{pkg}@{fix}", 1) if fix else ""
                 if cand and _http_ok(cand):
                     novo = novo.replace(url, cand)
                 else:
