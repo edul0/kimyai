@@ -6567,7 +6567,7 @@ class WebApi:
         """Linha de contexto com data/hora ATUAL — pra ela sempre saber 'agora' (relógio/calendário)."""
         n = datetime.datetime.now()
         return (f"[AGORA: {self.DOW_PT[n.weekday()]}, {n.day} de {self.MES_PT[n.month-1]} de {n.year}, "
-                f"{n.strftime('%H:%M')}]")
+                f"{n.strftime('%H:%M')}]") + self._sensor_context()
 
     # ===================== HUD estilo Jarvis: dados ao vivo e rápidos =====================
     def _sys_usage(self) -> dict:
@@ -6771,7 +6771,35 @@ class WebApi:
         h = datetime.datetime.now().hour
         trat = self._tratamento() or "senhor"
         d["saudacao"] = ("Bom dia" if 5 <= h < 12 else "Boa tarde" if h < 18 else "Boa noite") + f", {trat}."
+        self._hud_last, self._hud_last_ts = d, agora   # o raciocínio dela enxerga o mesmo que o painel
         return d
+
+    def _sensor_context(self) -> str:
+        """CONSCIÊNCIA SITUACIONAL (estilo Jarvis): o que o painel está vendo AGORA (só cache, sem rede).
+        Deixa ela raciocinar com o contexto real: 'levo guarda-chuva?', 'por que o PC tá lento?',
+        'dá tempo antes da reunião?'. Vazio se o painel ainda não leu nada (ou leitura velha)."""
+        d = getattr(self, "_hud_last", None)
+        if not d or time.time() - getattr(self, "_hud_last_ts", 0) > 120:
+            return ""
+        p = []
+        if d.get("clima"):
+            c = d["clima"]
+            p.append(f"clima {c.get('temp')}°C, {c.get('desc')}" + (f" em {c['local']}" if c.get("local") else ""))
+        if d.get("cpu") is not None:
+            p.append(f"PC: CPU {d['cpu']}%, RAM {d.get('ram', '?')}%"
+                     + (f", disco {d['disco_livre']} GB livres" if d.get("disco_livre") is not None else ""))
+        if d.get("bat") is not None:
+            p.append(f"bateria {d['bat']}%" + (" (na tomada)" if d.get("tomada") else " (sem carregador)"))
+        if d.get("prox"):
+            p.append(f"próximo compromisso {d['prox']['hora']}: {d['prox']['txt']}")
+        if d.get("fx"):
+            p.append(f"dólar R$ {d['fx']['usd']:.2f}")
+        if d.get("modo"):
+            p.append(f"modo {d['modo'].lower()}")
+        if not p:
+            return ""
+        return ("\n[SENSORES AGORA — " + "; ".join(p) + ". Use só se for relevante à pergunta; "
+                "não liste isso sem motivo.]")
 
     def _battery_status(self):
         """(percent, plugado) no Windows via ctypes (sem dependencia). None se nao der pra ler."""
@@ -9473,7 +9501,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 "calcula", "calcule", "equa", "matemat", "demonstr", "prova ", "passo a passo",
                 "compara", "compare", "diferenca entre", "diferença entre", "analis", "estrateg",
                 "estratég", "planeja", "projeta", "compila", "deduz", "raciocin", "erro no",
-                "por que", "porque", "pq ")
+                "por que", "por quê")
         if any(k in t for k in hard) or len(t) >= 220:
             return "hard"
         # MEDIA (Cerebras, rapido+esperto): perguntas gerais, explicacao leve, escrever, ideias.
@@ -10783,6 +10811,12 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             except Exception:
                 mt, fa, pf = _chat_tier_params(tier)
                 reply = self.llm.chat(system, msgs[-hist_n:], max_tokens=mt, fast=fa, prefer=pf)
+            fixed = self._code_selfcheck(reply)   # código Python da resposta precisa ao menos compilar
+            if fixed:
+                if getattr(self, "_streamed_done", False):   # já apareceu na tela: manda a correção logo abaixo
+                    self._msg("kemy", "Revisei o código acima e corrigi um erro de sintaxe:\n\n" + fixed)
+                else:
+                    reply = fixed
             self._maybe_run(extract_run_commands(reply), base)  # caso ela mande abrir algo
             _, chat = parse_llm_files(reply)
             if ckey:
@@ -11124,6 +11158,44 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         except Exception:
             pass
         return max(cands, key=len)   # fallback: a mais completa
+
+    _PY_BLOCK = re.compile(r"```(?:python|py)\s*\n(.*?)```", re.S | re.I)
+
+    def _code_selfcheck(self, reply: str) -> str:
+        """AUTOCONFERÊNCIA DE CÓDIGO: antes de te entregar um trecho Python no chat, ela COMPILA (ast,
+        sem executar nada). Se não compila, pede 1 correção cirúrgica e confere de novo. Devolve a
+        resposta corrigida (com o bloco trocado) ou '' quando está tudo certo / não deu pra corrigir."""
+        import ast
+        blocos = self._PY_BLOCK.findall(reply or "")
+        if not blocos:
+            return ""
+        out, mudou = reply, False
+        for b in blocos[:3]:
+            try:
+                ast.parse(b)
+                continue
+            except SyntaxError as e:
+                erro = f"linha {e.lineno}: {e.msg}"
+            except Exception:
+                continue
+            try:
+                novo = self.llm.chat(
+                    "Corrija SÓ o erro de sintaxe do código Python abaixo, sem mudar a lógica. Devolva "
+                    "apenas o código corrigido, sem markdown e sem explicação.",
+                    [{"role": "user", "content": f"ERRO: {erro}\n\nCÓDIGO:\n{b[:6000]}"}],
+                    max_tokens=2000, fast=True)
+                novo = re.sub(r"^```[a-z]*\s*|\s*```$", "", (novo or "").strip(), flags=re.M).strip()
+                ast.parse(novo)
+            except Exception:
+                continue
+            out = out.replace(b, novo.rstrip() + "\n", 1)
+            mudou = True
+        if not mudou:
+            return ""
+        log_telemetry({"ev": "code_selfcheck", "fixed": True})
+        return out if not getattr(self, "_streamed_done", False) else "\n\n".join(
+            "```python\n" + x.rstrip() + "\n```" for x in self._PY_BLOCK.findall(out)
+            if x not in blocos)
 
     def _reflect_facts(self, question: str, reply: str) -> str:
         """REFLEXION ANTI-ALUCINAÇÃO: antes de entregar a resposta difícil, a Kemy DUVIDA de si —
