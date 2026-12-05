@@ -539,6 +539,20 @@ def format_weather(d: dict) -> str:
     return "\n".join(linhas)
 
 
+def _uptime_h() -> str | None:
+    """Há quanto tempo o PC está ligado ('3h 20min'), sem dependência."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            seg = ctypes.windll.kernel32.GetTickCount64() // 1000
+        else:
+            seg = int(float(open("/proc/uptime").read().split()[0]))
+        h, m = seg // 3600, (seg % 3600) // 60
+        return (f"{h // 24}d {h % 24}h" if h >= 24 else f"{h}h {m}min")
+    except Exception:
+        return None
+
+
 def is_destructive_cmd(cmd: str) -> bool:
     """True se o comando pode APAGAR/ALTERAR o sistema OU baixar-e-executar codigo / usar
     ofuscacao (vetor de prompt injection). Rede de seguranca: nada disso roda sem confirmar."""
@@ -6548,6 +6562,66 @@ class WebApi:
             pass
         return out
 
+    # ----- respostas instantâneas (sem IA): rápidas, sem gastar cota -----
+    def _maybe_fastdata(self, text: str) -> bool:
+        t = self._norm(text)
+        if not t or len(t) > 70:
+            return False
+        trat = self._tratamento()
+        vc = f", {trat}" if trat else ""
+        try:
+            if re.search(r"\b(status|estado|como (ta|esta)) (do|o) (pc|computador|sistema)\b|\bstatus do sistema\b|\bdiagnostico rapido\b", t):
+                u = self._sys_usage(); b = self._battery_status()
+                partes = []
+                if "cpu" in u: partes.append(f"CPU em {u['cpu']}%")
+                if "ram" in u: partes.append(f"memória em {u['ram']}%")
+                try:
+                    du = shutil.disk_usage(os.path.expanduser("~"))
+                    partes.append(f"disco com {du.free // (1024 ** 3)} GB livres de {du.total // (1024 ** 3)} GB")
+                except Exception:
+                    pass
+                if b: partes.append(f"bateria em {b[0]}%" + (" carregando" if b[1] else ""))
+                up = _uptime_h()
+                if up is not None: partes.append(f"ligado há {up}")
+                alerta = " Atenção: memória alta." if u.get("ram", 0) > 90 else (" Atenção: CPU alta." if u.get("cpu", 0) > 85 else " Tudo em ordem.")
+                self._say_reply(f"Status do sistema{vc}: " + ", ".join(partes) + "." + alerta)
+                return True
+            mc = re.search(r"\b(cotacao|quanto (ta|esta|custa)|valor|preco)\b.*\b(dolar|euro|bitcoin|btc|libra|ethereum|eth)\b|"
+                           r"\b(dolar|euro|bitcoin|btc|ethereum) (hoje|agora)\b", t)
+            if mc:
+                pares = [p for k, p in (("dolar", "USD-BRL"), ("euro", "EUR-BRL"), ("libra", "GBP-BRL"),
+                                         ("bitcoin", "BTC-BRL"), ("btc", "BTC-BRL"), ("ethereum", "ETH-BRL"), ("eth", "ETH-BRL"))
+                         if re.search(r"\b" + k + r"\b", t)] or ["USD-BRL"]
+                d = json.loads(urllib.request.urlopen(urllib.request.Request(
+                    "https://economia.awesomeapi.com.br/json/last/" + ",".join(dict.fromkeys(pares)),
+                    headers={"User-Agent": "KemyDesktop"}), timeout=8).read())
+                linhas = []
+                for v in d.values():
+                    nome = v.get("name", "").split("/")[0]
+                    val = float(v.get("bid") or 0); var = float(v.get("pctChange") or 0)
+                    fmt = f"{val:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+                    linhas.append(f"{nome}: R$ {fmt} ({'+' if var >= 0 else ''}{var:.2f}% hoje)")
+                if linhas:
+                    self._say_reply(f"Cotação agora{vc}: " + "; ".join(linhas) + ".")
+                    return True
+            if re.fullmatch(r"(quais (sao )?as )?(noticias|manchetes)( de hoje| do dia| agora)?|o que (ta|esta) acontecendo( no mundo| no brasil)?|me atualiza das noticias", t):
+                x = urllib.request.urlopen(urllib.request.Request(
+                    "https://news.google.com/rss?hl=pt-BR&gl=BR&ceid=BR:pt-419", headers={"User-Agent": "Mozilla/5.0"}),
+                    timeout=10).read().decode("utf-8", "ignore")
+                import html as _h
+                tit = [_h.unescape(re.sub(r"\s+-\s+[^-]{2,40}$", "", m)) for m in re.findall(r"<item>.*?<title>(.*?)</title>", x, re.S)][:5]
+                if tit:
+                    self._say_reply(f"Manchetes de agora{vc}:\n" + "\n".join(f"{i}. {m}" for i, m in enumerate(tit, 1)))
+                    return True
+            if re.fullmatch(r"(como (ta|esta) o )?(clima|tempo)( hoje| agora| la fora)?|vai chover( hoje| amanha)?|(qual a )?temperatura( agora)?|previsao do tempo", t):
+                w = weather_brief("")
+                if w:
+                    self._say_reply(f"Clima{vc}:\n" + w)
+                    return True
+        except Exception:
+            return False   # sem internet/fonte fora: segue pro fluxo normal (IA)
+        return False
+
     def hud_data(self) -> dict:
         """Tudo que o painel mostra, num pedido só (o JS chama a cada 5s). Clima fica em cache 20 min."""
         d = self._sys_usage()
@@ -8941,6 +9015,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         if self._app_command(text):   # comandos de controle do app (voz ou texto)
             return
         if self._maybe_routine(text):   # rotinas: 'acorda criança, papai chegou' -> modo trabalho
+            return
+        if self._maybe_fastdata(text):  # Jarvis: dados na hora, sem IA (status do PC, cotação, notícias, clima)
             return
         if self._maybe_jarvis(text):   # pedido composto/condicional -> agente ReAct com ferramentas
             return
