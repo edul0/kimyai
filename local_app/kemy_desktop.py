@@ -8781,6 +8781,27 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
         except Exception:
             pass
 
+    def _open_music(self, url: str) -> None:
+        """Música abre SEMPRE no Microsoft Edge (pedido do usuário); sem Edge, cai no navegador padrão.
+        Só http(s) e sem shell (lista de argumentos)."""
+        if not re.match(r"^https://", url or ""):
+            return
+        edge = ""
+        if os.name == "nt":
+            for c in (os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+                      os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
+                      shutil.which("msedge") or ""):
+                if c and os.path.isfile(c):
+                    edge = c
+                    break
+        try:
+            if edge:
+                subprocess.Popen([edge, url], **proc_quiet())
+                return
+        except Exception:
+            pass
+        webbrowser.open(url)
+
     def _tratamento(self) -> str:
         """Como o usuário quer ser chamado ('senhor', 'chefe'...). Salvo localmente; vazio = pelo nome."""
         try:
@@ -8919,7 +8940,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 r"(?i)\s*(iniciar|inicia|come[çc]a|play|d[aá] (o )?play|toca(r)?|solta o som|m[uú]sica)[.!]?\s*", t):
             url = self._work_music_url()   # no modo trabalho: 'iniciar' = abre tocando
             if url:
-                webbrowser.open(url)
+                self._open_music(url)
             self._say_reply("Dando o play, " + (self._tratamento() or "senhor") + ".")
             return True
         if self._ROTINA_FIM.search(t):
@@ -8932,7 +8953,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         url = self._work_music_url()
         mp = bool(url)
         try:
-            webbrowser.open(url or ("https://music.youtube.com/search?q=" + urllib.parse.quote("Wake Up to Reality")))
+            self._open_music(url or ("https://music.youtube.com/search?q=" + urllib.parse.quote("Wake Up to Reality")))
         except Exception:
             mp = False
         log_telemetry({"ev": "rotina", "nome": "trabalho"})
@@ -9309,7 +9330,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         vid = find_music_video(q)
         trat = self._tratamento()
         if vid:
-            webbrowser.open(f"https://music.youtube.com/watch?v={vid}&list=RDAMVM{vid}")
+            self._open_music(f"https://music.youtube.com/watch?v={vid}&list=RDAMVM{vid}")
             return f"Tocando '{q}' no YouTube Music{(', ' + trat) if trat else ''}."
         return (f"Não consegui achar '{q}' agora{(', ' + trat) if trat else ''}. "
                 "Pode me dizer o nome do artista e da música de outro jeito?")
