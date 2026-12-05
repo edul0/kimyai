@@ -6562,6 +6562,63 @@ class WebApi:
             pass
         return out
 
+    # ----- controle do PC na hora (sem IA): teclas de sistema do Windows, nada destrutivo -----
+    @staticmethod
+    def _vk(*codes: int, vezes: int = 1) -> bool:
+        """Aperta tecla(s) virtual(is) do Windows (volume/mídia/atalhos). Combos: todas descem, depois sobem."""
+        if os.name != "nt":
+            return False
+        try:
+            import ctypes
+            u = ctypes.windll.user32   # type: ignore[attr-defined]
+            for _ in range(max(1, vezes)):
+                for c in codes:
+                    u.keybd_event(c, 0, 0, 0)
+                for c in reversed(codes):
+                    u.keybd_event(c, 0, 2, 0)
+            return True
+        except Exception:
+            return False
+
+    def _maybe_pc_control(self, text: str) -> bool:
+        t = self._norm(text)
+        if not t or len(t) > 60:
+            return False
+        VUP, VDN, MUTE, NEXT, PREV, PLAY = 0xAF, 0xAE, 0xAD, 0xB0, 0xB1, 0xB3
+        trat = self._tratamento()
+        ok = lambda m: (self._say_reply(m + (f", {trat}." if trat else ".")), True)[1]
+        mv = re.fullmatch(r"(?:(?:coloca|deixa|poe|bota) (?:o )?)?volume (?:em|no|pra|para|a) (\d{1,3})(?: por cento|%)?", t)
+        if mv:   # sem API de volume absoluto: zera e sobe em passos de 2%
+            alvo = max(0, min(100, int(mv.group(1))))
+            if self._vk(VDN, vezes=50) and self._vk(VUP, vezes=alvo // 2):
+                return ok(f"Volume em {alvo}%")
+            return False
+        if re.fullmatch(r"(?:aumenta|sobe|aumentar|subir)(?: o)? (?:volume|som)(?: um pouco| mais)?|mais alto|volume mais alto", t):
+            return self._vk(VUP, vezes=5) and ok("Aumentei o volume")
+        if re.fullmatch(r"(?:abaixa|diminui|baixa|abaixar|diminuir)(?: o)? (?:volume|som)(?: um pouco| mais)?|mais baixo|volume mais baixo", t):
+            return self._vk(VDN, vezes=5) and ok("Abaixei o volume")
+        if re.fullmatch(r"(?:muta|mutar|silencia(?:r)? o pc|tira o som|desmuta|desmutar|volta o som)", t):
+            return self._vk(MUTE) and ok("Pronto")
+        if re.fullmatch(r"(?:proxima|pula|passa)(?: a)?(?: musica| faixa)?|proxima musica|pula essa|passa essa", t):
+            return self._vk(NEXT) and ok("Próxima")
+        if re.fullmatch(r"(?:volta|anterior)(?: a)?(?: musica| faixa)(?: anterior)?|musica anterior", t):
+            return self._vk(PREV) and ok("Voltei a música")
+        if re.fullmatch(r"(?:pausa|pausar|para) (?:a )?(?:musica|som)|pausa|despausa|continua (?:a )?musica|solta a musica", t):
+            if "pausa" in t or "para" in t:
+                threading.Thread(target=self._media_pause, daemon=True).start()
+                return ok("Pausei")
+            return self._vk(PLAY) and ok("Continuando")
+        if re.fullmatch(r"(?:bloqueia|trava|bloquear|travar)(?: o)? (?:pc|computador|tela)", t):
+            try:
+                import ctypes
+                ctypes.windll.user32.LockWorkStation()   # type: ignore[attr-defined]
+                return ok("PC bloqueado")
+            except Exception:
+                return False
+        if re.fullmatch(r"(?:mostra|abre|vai pra)(?: a)? area de trabalho|minimiza tudo|esconde (?:as )?janelas", t):
+            return self._vk(0x5B, 0x44) and ok("Área de trabalho")   # Win + D
+        return False
+
     # ----- respostas instantâneas (sem IA): rápidas, sem gastar cota -----
     def _maybe_fastdata(self, text: str) -> bool:
         t = self._norm(text)
@@ -9017,6 +9074,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         if self._maybe_routine(text):   # rotinas: 'acorda criança, papai chegou' -> modo trabalho
             return
         if self._maybe_fastdata(text):  # Jarvis: dados na hora, sem IA (status do PC, cotação, notícias, clima)
+            return
+        if self._maybe_pc_control(text):   # Jarvis: volume, mídia, bloquear, área de trabalho — na hora
             return
         if self._maybe_jarvis(text):   # pedido composto/condicional -> agente ReAct com ferramentas
             return
