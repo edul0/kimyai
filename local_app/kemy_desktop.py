@@ -4022,6 +4022,11 @@ class Speaker:
         self.log = None
         self._el_warned = False
         self._queue: "queue.Queue[str | None]" = queue.Queue()
+        self._audio_q: "queue.Queue" = queue.Queue(maxsize=2)   # frases já em áudio, prontas pra tocar
+        self._gen = 0              # muda no stop(): áudio antigo é descartado
+        self._synth_busy = False
+        self._el_fails = 0
+        self._el_pause_until = 0.0
         self._engine = None
         self._speaking = False
         self._last_word = 0.0
@@ -4058,6 +4063,8 @@ class Speaker:
         return 0.18
 
     def _loop(self) -> None:
+        """PLAYER: toca na ordem o que o gerador já deixou pronto (a próxima frase é gerada ENQUANTO
+        a atual toca — sem buraco entre frases). SAPI (offline) roda aqui por exigir a mesma thread."""
         engine = None
         try:
             import pyttsx3
@@ -4079,9 +4086,40 @@ class Speaker:
         except Exception:
             engine = None
             self._engine = None
-            if not self._edge_ok:
+            if not self._edge_ok and not self.el_key:
                 self.available = False
                 return
+        threading.Thread(target=self._synth_loop, daemon=True).start()
+        while True:
+            gen, kind, payload = self._audio_q.get()
+            if gen != self._gen:            # pediram pra parar: descarta o que já estava gerado
+                if kind == "mp3":
+                    try:
+                        os.remove(payload)
+                    except Exception:
+                        pass
+                continue
+            self._speaking = True
+            self._last_word = time.time()
+            if self.on_start:
+                self.on_start()
+            if kind == "mp3":
+                try:
+                    self._play_mp3(payload)
+                except Exception:
+                    pass
+            elif kind == "sapi" and engine is not None:
+                try:
+                    engine.say(payload)
+                    engine.runAndWait()
+                except Exception:
+                    pass
+            self._speaking = False
+            if self.on_done and self._queue.empty() and self._audio_q.empty() and not self._synth_busy:
+                self.on_done()
+
+    def _synth_loop(self) -> None:
+        """GERADOR: transforma cada frase em áudio, até 2 frases à frente do que está tocando."""
         while True:
             item = self._queue.get()
             if not item:
@@ -4089,60 +4127,60 @@ class Speaker:
             text, emo = item if isinstance(item, tuple) else (item, "neutro")
             if not text:
                 continue
-            self._speaking = True
-            self._last_word = time.time()
-            if self.on_start:
-                self.on_start()
-            spoke = False
-            if self.el_key:
-                try:
-                    self._speak_eleven(text, emo)
-                    spoke = True
-                except Exception as exc:
-                    spoke = False  # chave invalida/cota -> tenta edge
-                    # 402 (pagamento) / 401 (chave) / 429 (limite): desliga a ElevenLabs
-                    # pela sessao pra nao ficar tentando e repetindo o aviso toda fala.
-                    code = getattr(exc, "code", None)
-                    fatal = code in (401, 402, 403, 429) or any(
-                        c in str(exc) for c in ("402", "401", "403", "429"))
-                    if self.log and not self._el_warned:
-                        self._el_warned = True
-                        motivo = ("cota/plano da ElevenLabs esgotado" if code == 402 or "402" in str(exc)
-                                  else f"ElevenLabs indisponivel ({exc})")
-                        self.log(f"Voz {motivo}; usando a voz neural reserva (gratis).")
-                    if fatal:
-                        self.el_key = None  # desativa de vez nesta sessao
-            if not spoke and self._edge_ok:
-                try:
-                    self._speak_edge(text, emo)
-                    spoke = True
-                except Exception:
-                    spoke = False  # sem internet/erro -> cai pro SAPI
-            if not spoke and engine is not None:
-                try:
-                    engine.say(text)
-                    engine.runAndWait()
-                except Exception:
-                    pass
-            self._speaking = False
-            if self.on_done and self._queue.empty():
-                self.on_done()
+            gen = self._gen
+            self._synth_busy = True
+            try:
+                path = None
+                if self.el_key and time.time() >= self._el_pause_until:
+                    try:
+                        path = self._synth_eleven(text, emo)
+                        self._el_fails = 0
+                    except Exception as exc:
+                        path = None
+                        code = getattr(exc, "code", None)
+                        fatal = code in (401, 402, 403, 429) or any(
+                            c in str(exc) for c in ("402", "401", "403", "429"))
+                        self._el_fails += 1
+                        if self.log and not self._el_warned:
+                            self._el_warned = True
+                            motivo = ("cota/plano da ElevenLabs esgotado" if code == 402 or "402" in str(exc)
+                                      else f"ElevenLabs indisponivel ({exc})")
+                            self.log(f"Voz {motivo}; usando a voz neural reserva (gratis).")
+                        if fatal:
+                            self.el_key = None   # chave/cota: desliga nesta sessão
+                        elif self._el_fails >= 2:
+                            self._el_pause_until = time.time() + 600   # lenta/fora: 10 min só na reserva
+                if path is None and self._edge_ok:
+                    try:
+                        path = self._synth_edge(text, emo)
+                    except Exception:
+                        path = None
+                if gen != self._gen:
+                    if path:
+                        try:
+                            os.remove(path)
+                        except Exception:
+                            pass
+                    continue
+                self._audio_q.put((gen, "mp3", path) if path else (gen, "sapi", text))
+            finally:
+                self._synth_busy = False
 
-    def _speak_edge(self, text: str, emotion: str = "neutro") -> None:
+    def _synth_edge(self, text: str, emotion: str = "neutro") -> str:
         import asyncio
         import edge_tts
         path = os.path.join(tempfile.gettempdir(), f"kemy_tts_{uuid.uuid4().hex[:8]}.mp3")
         p = EMO_EDGE.get(emotion, EMO_EDGE["neutro"])
 
         async def _gen() -> None:
-            await edge_tts.Communicate(text, self.voice, rate=p["rate"], pitch=p["pitch"]).save(path)
+            await asyncio.wait_for(edge_tts.Communicate(text, self.voice, rate=p["rate"], pitch=p["pitch"]).save(path), 12)
 
         asyncio.run(_gen())
         if not os.path.exists(path) or os.path.getsize(path) < 256:
             raise RuntimeError("edge-tts falhou")
-        self._play_mp3(path)
+        return path
 
-    def _speak_eleven(self, text: str, emotion: str = "neutro") -> None:
+    def _synth_eleven(self, text: str, emotion: str = "neutro") -> str:
         url = f"https://api.elevenlabs.io/v1/text-to-speech/{self.el_voice}"
         es = EMO_ELEVEN.get(emotion, EMO_ELEVEN["neutro"])
         body = json.dumps({"text": text, "model_id": self.el_model,
@@ -4150,14 +4188,14 @@ class Speaker:
                                               "style": es["style"]}}).encode("utf-8")
         req = urllib.request.Request(url, data=body, method="POST", headers={
             "xi-api-key": self.el_key, "Content-Type": "application/json", "Accept": "audio/mpeg"})
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with urllib.request.urlopen(req, timeout=8) as r:
             audio = r.read()
         if len(audio) < 256:
             raise RuntimeError("elevenlabs vazio")
         path = os.path.join(tempfile.gettempdir(), f"kemy_tts_{uuid.uuid4().hex[:8]}.mp3")
         with open(path, "wb") as f:
             f.write(audio)
-        self._play_mp3(path)
+        return path
 
     def _play_mp3(self, path: str) -> None:
         import ctypes
@@ -4193,26 +4231,28 @@ class Speaker:
             return
         # Fala em frases (chunks) para o audio comecar rapido = sensacao de tempo real.
         parts = re.split(r"(?<=[.!?…\n])\s+", text.strip())
-        chunk = ""
+        chunk, first = "", True
         for p in parts:
             p = p.strip()
             if not p:
                 continue
             chunk = f"{chunk} {p}".strip() if chunk else p
-            if len(chunk) >= 55:
+            if len(chunk) >= (40 if first else 90):   # 1ª frase curta = começa a falar logo
                 self._queue.put((chunk, emo))
-                chunk = ""
+                chunk, first = "", False
         if chunk:
             self._queue.put((chunk, emo))
 
     def stop(self) -> None:
         if not self.available:
             return
-        try:
-            while not self._queue.empty():
-                self._queue.get_nowait()
-        except Exception:
-            pass
+        self._gen += 1
+        for q in (self._queue, self._audio_q):
+            try:
+                while not q.empty():
+                    q.get_nowait()
+            except Exception:
+                pass
         self._speaking = False
         if self._engine is not None:
             try:
@@ -11321,7 +11361,9 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                     return deep, None
             # 🧠 METACOGNIÇÃO VISÍVEL: no pedido difícil ela PENSA antes (plano + autocrítica) e mostra
             # o raciocínio — cara de IA que pondera, não que cospe. Cacheados/casuais seguem instantâneos.
-            pro = (tier == "hard" and not self.econ)
+            # VELOCIDADE: difícil normal = 1 modelo forte respondendo AO VIVO (1º token em ~1-2s).
+            # O modo "pro" (plano + 2 respostas + juiz + checagem de fatos) só quando pedirem capricho.
+            pro = (tier == "hard" and not self.econ and bool(self._PROFUNDO_RE.search(text)))
             if pro:
                 plano = self._think(text)
                 if plano:
@@ -11852,11 +11894,17 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             th.join(timeout=14)
         return "\n\n".join(f"[FONTE {u}]:\n{t}" for u, t in out.items())
 
+    # pedidos explícitos de "capricha": aí vale gastar 5+ chamadas (best-of-2, juiz, checagem na web)
+    _PROFUNDO_RE = re.compile(r"(?i)\b(pens[ae] bem|capricha\w*|a fundo|modo profundo|com calma|revis[ae] bem|"
+                              r"tenha certeza|confere os fatos|cheque os fatos|resposta completa|detalhad[oa]|"
+                              r"aprofund\w*|bem explicad[oa])\b")
+
     def _wants_research(self, text: str, tier: str) -> bool:
         t = (text or "").strip().lower()
         if re.match(r"(?i)^(pesquisa profunda|pesquise? a fundo|investiga|deep research|estude e me diga)\b", t):
             return True
-        return tier == "hard" and bool(re.search(
+        # automática só quando a pessoa pede profundidade (senão demora: várias buscas + síntese)
+        return tier == "hard" and bool(self._PROFUNDO_RE.search(t)) and bool(re.search(
             r"(?i)\b(compar\w+|melhor(es)? (op[çc][õo]es|ferramentas|formas|maneiras|pr[áa]ticas)|"
             r"\bvs\b|versus|pr[óo]s e contras|vantagens e desvantagens|estado da arte|tend[êe]ncias|"
             r"vale a pena|qual escolher)\b", t))
