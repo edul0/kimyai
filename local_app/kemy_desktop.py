@@ -12120,9 +12120,14 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             self._save(parse_llm_files(r)[0], base)
 
     # ---- Git (versionamento / desfazer) ----
+    # projeto pode ter .git/config ou hooks escritos por código gerado: o git da Kemy ignora tudo isso
+    _GIT_SAFE = ["-c", "core.hooksPath=" + (os.devnull), "-c", "core.fsmonitor=false", "-c", "diff.external=",
+                 "-c", "core.pager=cat", "-c", "core.sshCommand=", "--no-pager"]
+
     def _git(self, base: Path, args: list, timeout: int = 25):
         try:
-            p = subprocess.run(["git"] + args, cwd=str(base), capture_output=True, text=True, timeout=timeout)
+            p = subprocess.run(["git"] + self._GIT_SAFE + args, cwd=str(base), capture_output=True, text=True,
+                               timeout=timeout)
             return p.returncode, (p.stdout or "") + (p.stderr or "")
         except Exception:
             return 1, ""
@@ -12138,7 +12143,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             self._git(base, ["config", "user.email", "kemy@local"])
             self._git(base, ["config", "user.name", "Kemy"])
         self._git(base, ["add", "-A"])
-        self._git(base, ["commit", "-m", (msg[:80] or "kemy: alteracao")])
+        self._git(base, ["commit", "--no-verify", "-m", (msg[:80] or "kemy: alteracao")])
 
     def git_undo(self) -> None:
         """Desfaz a última alteração (volta ao commit anterior)."""
@@ -12293,9 +12298,6 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         r"\bnpx\b|\byarn\b|\bpnpm\b|\bgit\s+(push|reset|clean|checkout|rebase|remote)|>|\bmklink\b|\btakeown\b|"
         r"\bicacls\b|\bpowershell\b|\bpwsh\b|\bcmd\s*/c|\bsudo\b|\bchmod\b|\bchown\b|\|\s*(sh|bash|iex)\b|"
         r"\bstart\s+http|\bsetx\b|\bschtasks\b|\bsc\s+(create|delete|config)|\bnet\s+user)")
-    _LOOP_READONLY = re.compile(
-        r"(?i)^\s*(git\s+(status|diff|log|show)\b|dir\b|ls\b|tree\b|(python|py|python3)\s+--version|node\s+(-v|--version)|"
-        r"npm\s+(-v|--version|ls)\b|pip3?\s+(list|show|freeze)\b|where\b|which\b|type\b|cat\b)[^&|;>]*$")
     _LOOP_CODE_EXT = {".py", ".js", ".ts", ".jsx", ".tsx", ".html", ".css", ".json", ".java", ".cs", ".go",
                       ".rs", ".php", ".rb", ".c", ".cpp", ".sql", ".vue", ".svelte"}
 
@@ -12315,6 +12317,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
     @staticmethod
     def _loop_path(base: Path, rel: str) -> Path:
         rel = str(rel or ".").strip().strip("\"'").replace("\\", "/")
+        if any(x.lower() in (".git", ".hg", ".svn") for x in re.split(r"[\\/]+", rel)):
+            raise ValueError("pasta interna do controle de versão (bloqueado)")
         p = (base / rel).resolve()
         b = base.resolve()
         if p != b and b not in p.parents:
@@ -12326,26 +12330,61 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         s = s or ""
         return s if len(s) <= n else s[: n // 2] + f"\n… ({len(s) - n} caracteres omitidos) …\n" + s[-n // 2:]
 
+    _RO_GIT_OPTS = {"--stat", "--oneline", "--name-only", "--name-status", "--short", "-s", "--cached", "--staged"}
+
+    def _loop_readonly_argv(self, base: Path, cmd: str):
+        """Comando SÓ-LEITURA roda sem shell e sem pedir: lista fechada de programas e opções.
+        Qualquer outra opção (ex.: git diff --output=arquivo) ou caminho fora do projeto -> None."""
+        import shlex
+        if re.search(r"[&|;<>^%`$\n\r]", cmd):
+            return None
+        try:
+            argv = shlex.split(cmd, posix=True)
+        except ValueError:
+            return None
+        if not argv:
+            return None
+        prog = argv[0].lower()
+        if prog in ("python", "py", "python3") and argv[1:] == ["--version"]:
+            return [sys.executable if not getattr(sys, "frozen", False) else "python", "--version"]
+        if prog == "node" and argv[1:] in (["-v"], ["--version"]):
+            return argv
+        if prog == "git" and len(argv) >= 2 and argv[1] in ("status", "diff", "log", "show"):
+            for a in argv[2:]:
+                if a.startswith("-"):
+                    if a in self._RO_GIT_OPTS or re.fullmatch(r"-n\d{0,3}|-\d{1,3}", a):
+                        continue
+                    return None
+                if re.fullmatch(r"[0-9a-fA-F]{4,40}|HEAD(~\d{1,3})?", a):
+                    continue
+                try:
+                    self._loop_path(base, a)
+                except ValueError:
+                    return None
+            return ["git"] + self._GIT_SAFE + argv[1:]
+        return None
+
     def _loop_run(self, base: Path, cmd: str, ctx: dict) -> str:
         cmd = (cmd or "").strip()
         if not cmd:
             return "ERRO: comando vazio."
-        if not self._LOOP_READONLY.match(cmd):
-            perigo = bool(self._LOOP_DANGER.search(cmd))
-            if perigo or not ctx.get("run_ok"):
-                aviso = ("⚠️ Comando que pode apagar/instalar/baixar coisas.\n\n" if perigo else
-                         "A Kemy quer rodar comandos no projeto durante esta tarefa.\n\n")
-                ok = self._confirma("Kemy quer rodar um comando", f"{aviso}Pasta: {base}\nComando:\n{cmd}\n\n"
-                                    + ("OK = rodar este comando." if perigo else
-                                       "OK = permitir comandos comuns até o fim desta tarefa."))
-                if not ok:
+        argv = self._loop_readonly_argv(base, cmd)
+        if argv is None:
+            # tudo que não é só-leitura: confirmação do comando EXATO (aprovado vale só pra este texto)
+            aprovados = ctx.setdefault("aprovados", set())
+            if cmd not in aprovados:
+                perigo = bool(self._LOOP_DANGER.search(cmd))
+                aviso = ("⚠️ Este comando pode apagar, instalar ou baixar coisas.\n\n" if perigo else
+                         "A Kemy quer rodar este comando no seu projeto.\n\n")
+                if not self._confirma("Kemy quer rodar um comando", f"{aviso}Pasta: {base}\nComando:\n{cmd}\n\n"
+                                      "OK = rodar (só este comando exato)."):
                     return "NEGADO pelo usuário. Não insista nesse comando; ache outro caminho ou finalize explicando."
                 if not perigo:
-                    ctx["run_ok"] = True
+                    aprovados.add(cmd)   # repetir o MESMO comando (ex.: rodar testes de novo) não pergunta de novo
         self._msg("sys", f"▶ {cmd[:120]}", store=False)
         try:
-            p = subprocess.run(cmd, shell=True, cwd=str(base), capture_output=True, text=True, timeout=120,
-                               encoding="utf-8", errors="ignore",
+            p = subprocess.run(argv if argv is not None else cmd, shell=argv is None, cwd=str(base),
+                               capture_output=True, text=True, timeout=120, encoding="utf-8", errors="ignore",
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             out = ((p.stdout or "") + ("\n[stderr]\n" + p.stderr if (p.stderr or "").strip() else "")).strip()
             return f"código de saída {p.returncode}\n" + self._loop_trunc(out or "(sem saída)")
@@ -12572,6 +12611,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                     for i, p in zip(range(300), sorted(alvo.rglob("*"))):
                         if any(x in p.parts for x in ("node_modules", ".git", "__pycache__", "venv", ".venv")):
                             continue
+                        if base.resolve() not in p.resolve().parents:
+                            continue
                         r = str(p.relative_to(base.resolve())).replace("\\", "/")
                         itens.append(r + ("/" if p.is_dir() else f"  ({p.stat().st_size} B)"))
                     obs.append("ARQUIVOS:\n" + ("\n".join(itens) or "(vazio)"))
@@ -12593,9 +12634,14 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 try:
                     rx = re.compile(str(args.get("padrao") or ""), re.I)
                     glob = str(args.get("arquivos") or "*")
-                    hits = []
+                    if ".." in glob or glob.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", glob):
+                        raise ValueError("padrão de arquivos inválido")
+                    hits, braiz = [], base.resolve()
                     for i, p in zip(range(4000), base.rglob(glob)):
                         if not p.is_file() or any(x in p.parts for x in ("node_modules", ".git", "venv", ".venv")):
+                            continue
+                        rp = p.resolve()
+                        if braiz not in rp.parents:
                             continue
                         try:
                             for n, ln in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
