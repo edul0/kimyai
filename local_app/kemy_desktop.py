@@ -12660,6 +12660,14 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             return ["git"] + self._GIT_SAFE + [argv[1]] + extra + argv[2:]
         return None
 
+    @staticmethod
+    def _loop_env() -> dict:
+        """Sem .pyc: edição rápida (mesmo segundo, mesmo tamanho) não roda versão velha em cache."""
+        env = dict(os.environ)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["PYTEST_ADDOPTS"] = (env.get("PYTEST_ADDOPTS", "") + " -p no:cacheprovider").strip()
+        return env
+
     def _loop_run(self, base: Path, cmd: str, ctx: dict) -> str:
         cmd = (cmd or "").strip()
         if not cmd:
@@ -12680,7 +12688,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         self._msg("sys", f"▶ {cmd[:120]}", store=False)
         try:
             p = subprocess.run(argv if argv is not None else cmd, shell=argv is None, cwd=str(base),
-                               env=(self._git_env(base) if argv and argv[0] == "git" else None),
+                               env=(self._git_env(base) if argv and argv[0] == "git" else self._loop_env()),
                                capture_output=True, text=True, timeout=120, encoding="utf-8", errors="ignore",
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             out = ((p.stdout or "") + ("\n[stderr]\n" + p.stderr if (p.stderr or "").strip() else "")).strip()
@@ -12846,8 +12854,15 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 for m in msgs[1:-14]:
                     if m["role"] == "user" and len(m["content"]) > 300:
                         m["content"] = m["content"][:240] + "\n…(observação antiga resumida)"
+            # PAPÉIS: IA forte pra entender a tarefa e pra sair de problema; IA rápida nos passos de rotina
+            ultima = msgs[-1]["content"] if msgs[-1]["role"] == "user" else ""
+            forte = (passo == 0 or falhas_fmt > 0 or bool(re.search(
+                r"ERRO|FALHOU|PROBLEMAS|AINDA NÃO|REVISORA|NEGADO|código de saída [1-9]|Traceback", ultima)))
             try:
-                resp = self.llm.chat(sysp, msgs, max_tokens=6000, fast=False)
+                resp = self.llm.chat(sysp, msgs, max_tokens=6000, fast=not forte)
+                if not forte and not (parse_edits(resp or "") or FILE_RE.search(resp or "")
+                                      or self._loop_action(resp or "")[0]):
+                    resp = self.llm.chat(sysp, msgs, max_tokens=6000, fast=False)   # rápida se perdeu: refaz com a forte
             except Exception as exc:
                 resumo = f"Fiquei sem IA disponível no meio da tarefa ({str(exc)[:120]})."
                 break
@@ -12998,6 +13013,15 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             msgs.append({"role": "user", "content": "OBSERVAÇÃO:\n" + "\n\n".join(obs)})
         else:
             resumo = resumo or "Cheguei no limite de passos desta tarefa; o que foi feito está salvo."
+        aviso = ""
+        if sujo and originais:   # terminou sem verificação passar: não finge que está pronto
+            try:
+                ok_f, rel_f = self._loop_verify(base, ctx)
+                if not ok_f:
+                    aviso = ("\n\n⚠️ Não consegui provar que está funcionando — a verificação ainda falha:\n"
+                             + rel_f[:900])
+            except Exception:
+                pass
         if notas_novas:
             try:
                 kp = base / "KEMY.md"
@@ -13017,7 +13041,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         lista = ("\n\nArquivos alterados: " + ", ".join(mudou[:12]) + ("…" if len(mudou) > 12 else "")) if mudou else ""
         self._actions([("Ver funcionando", "mostra o preview"), ("Desfazer tudo", "desfaz"),
                        ("Melhorar mais", "agente: revise o projeto e melhore o que estiver fraco")], delay=0.6)
-        return (resumo or "Terminei.") + lista
+        return (resumo or "Terminei.") + aviso + lista
 
     def _wants_agent(self, text: str) -> bool:
         t = (text or "").lower()
