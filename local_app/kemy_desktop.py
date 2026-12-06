@@ -4876,7 +4876,11 @@ class KemyVoiceApp:
             content = f.get("content")
             if not rel or content is None:
                 continue
-            dest = base / rel
+            try:
+                dest = self._loop_path(base, rel)
+            except ValueError as exc:
+                self._msg("sys", f"⚠️ Ignorei '{rel[:60]}': {exc}.", store=False)
+                continue
             try:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(str(content), encoding="utf-8", errors="ignore")
@@ -12122,12 +12126,35 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
     # ---- Git (versionamento / desfazer) ----
     # projeto pode ter .git/config ou hooks escritos por código gerado: o git da Kemy ignora tudo isso
     _GIT_SAFE = ["-c", "core.hooksPath=" + (os.devnull), "-c", "core.fsmonitor=false", "-c", "diff.external=",
-                 "-c", "core.pager=cat", "-c", "core.sshCommand=", "--no-pager"]
+                 "-c", "core.pager=cat", "-c", "core.sshCommand=", "-c", "safe.bareRepository=explicit", "--no-pager"]
+
+    _GIT_CFG_RUIM = re.compile(r"(?im)^\s*(hookspath|fsmonitor|textconv|external|sshcommand|pager|editor|"
+                               r"askpass|helper|clean|smudge|process|program|gpgprogram|cmd|path)\s*=|^\s*\[(alias|filter|"
+                               r"diff\s+\"|merge\s+\"|credential|include|includeif|core\s*\.?\s*worktree)|!")
+
+    def _git_env(self) -> dict:
+        env = dict(os.environ)
+        env.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0",
+                    "GIT_ATTR_NOSYSTEM": "1"})
+        return env
+
+    def _git_cfg_ok(self, base: Path) -> bool:
+        """.git/config com chave que executa programa (hook, filtro, textconv, alias…) -> git não roda."""
+        cfg = base / ".git" / "config"
+        try:
+            if not cfg.exists():
+                return True
+            txt = cfg.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            return False
+        return not self._GIT_CFG_RUIM.search(txt)
 
     def _git(self, base: Path, args: list, timeout: int = 25):
+        if not self._git_cfg_ok(base):
+            return 1, "config do git do projeto tem comandos — ignorei por segurança"
         try:
             p = subprocess.run(["git"] + self._GIT_SAFE + args, cwd=str(base), capture_output=True, text=True,
-                               timeout=timeout)
+                               timeout=timeout, env=self._git_env())
             return p.returncode, (p.stdout or "") + (p.stderr or "")
         except Exception:
             return 1, ""
@@ -12316,13 +12343,23 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
 
     @staticmethod
     def _loop_path(base: Path, rel: str) -> Path:
+        """Caminho SEGURO dentro do projeto. Bloqueia: sair da pasta (../, absoluto, atalho), e a pasta
+        interna do git/hg/svn em qualquer disfarce do Windows (.git. / '.git ' / GIT~1 / .git::$DATA)."""
         rel = str(rel or ".").strip().strip("\"'").replace("\\", "/")
-        if any(x.lower() in (".git", ".hg", ".svn") for x in re.split(r"[\\/]+", rel)):
-            raise ValueError("pasta interna do controle de versão (bloqueado)")
-        p = (base / rel).resolve()
+        for comp in rel.split("/"):
+            c = comp.rstrip(" .").lower()
+            if ":" in comp or "~" in comp:
+                raise ValueError("nome de arquivo inválido (bloqueado)")
+            if c in (".git", ".hg", ".svn"):
+                raise ValueError("pasta interna do controle de versão (bloqueado)")
         b = base.resolve()
+        p = (base / rel).resolve()
         if p != b and b not in p.parents:
             raise ValueError("caminho fora do projeto (bloqueado)")
+        for meta in (".git", ".hg", ".svn"):
+            m = (b / meta).resolve()
+            if p == m or m in p.parents:
+                raise ValueError("pasta interna do controle de versão (bloqueado)")
         return p
 
     @staticmethod
@@ -12361,7 +12398,10 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                     self._loop_path(base, a)
                 except ValueError:
                     return None
-            return ["git"] + self._GIT_SAFE + argv[1:]
+            if not self._git_cfg_ok(base):
+                return None
+            extra = ["--no-textconv", "--no-ext-diff"] if argv[1] in ("diff", "log", "show") else []
+            return ["git"] + self._GIT_SAFE + [argv[1]] + extra + argv[2:]
         return None
 
     def _loop_run(self, base: Path, cmd: str, ctx: dict) -> str:
@@ -12384,6 +12424,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         self._msg("sys", f"▶ {cmd[:120]}", store=False)
         try:
             p = subprocess.run(argv if argv is not None else cmd, shell=argv is None, cwd=str(base),
+                               env=(self._git_env() if argv and argv[0] == "git" else None),
                                capture_output=True, text=True, timeout=120, encoding="utf-8", errors="ignore",
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             out = ((p.stdout or "") + ("\n[stderr]\n" + p.stderr if (p.stderr or "").strip() else "")).strip()
@@ -14141,8 +14182,12 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         changed = []
         for e in edits:
             rel = str(e.get("path") or "").strip().lstrip("/\\")
-            dest = base / rel
             if not rel:
+                continue
+            try:
+                dest = self._loop_path(base, rel)
+            except ValueError as exc:
+                self._msg("sys", f"⚠️ Ignorei '{rel[:60]}': {exc}.", store=False)
                 continue
             if not dest.exists():
                 self._msg("sys", f"⚠️ {rel}: arquivo nao existe para editar (peca para criar primeiro).", store=False)
