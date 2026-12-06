@@ -12174,11 +12174,10 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
     # ---- Git (versionamento / desfazer) ----
     # projeto pode ter .git/config ou hooks escritos por código gerado: o git da Kemy ignora tudo isso
     _GIT_SAFE = ["-c", "core.hooksPath=" + (os.devnull), "-c", "core.fsmonitor=false", "-c", "diff.external=",
-                 "-c", "core.pager=cat", "-c", "core.sshCommand=", "-c", "safe.bareRepository=explicit", "--no-pager"]
-
-    _GIT_CFG_RUIM = re.compile(r"(?im)^\s*(hookspath|fsmonitor|textconv|external|sshcommand|pager|editor|"
-                               r"askpass|helper|clean|smudge|process|program|gpgprogram|cmd|path)\s*=|^\s*\[(alias|filter|"
-                               r"diff\s+\"|merge\s+\"|credential|include|includeif|core\s*\.?\s*worktree)|!")
+                 "-c", "core.pager=cat", "-c", "core.sshCommand=", "-c", "safe.bareRepository=explicit",
+                 "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", "-c", "gpg.program=", "-c", "gpg.ssh.program=",
+                 "-c", "gpg.x509.program=", "-c", "core.editor=", "-c", "sequence.editor=", "-c", "credential.helper=",
+                 "-c", "core.askPass=", "-c", "core.attributesFile=" + os.devnull, "--no-pager"]
 
     def _git_env(self, base: Path = None) -> dict:
         env = dict(os.environ)
@@ -12192,29 +12191,37 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             env.update({"GIT_DIR": str(b / ".git"), "GIT_WORK_TREE": str(b), "GIT_CEILING_DIRECTORIES": str(b.parent)})
         return env
 
+    # chaves que o git cria/usa normalmente e NÃO executam nada; qualquer outra = repo não confiável
+    _GIT_CFG_OK_KEYS = re.compile(
+        r"^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|symlinks|ignorecase|precomposeunicode|"
+        r"autocrlf|safecrlf|eol)|user\.(name|email)|init\.defaultbranch|extensions\.(objectformat|worktreeconfig)|"
+        r"branch\.[^.\s]+\.(remote|merge|rebase)|remote\.[^.\s]+\.(url|fetch))$")
+
     def _git_cfg_ok(self, base: Path) -> bool:
-        """Só roda git se .git for uma PASTA real do projeto (não arquivo/atalho redirecionando) e se
-        nenhum arquivo de config dela tiver chave que executa programa (filtro, alias, textconv, hooks…)."""
+        """Só roda git se .git for uma PASTA real do projeto e a config (lida PELO PRÓPRIO git, que normaliza
+        qualquer formato) tiver SÓ chaves da lista segura. Qualquer outra coisa -> não usa git ali."""
         g = base / ".git"
         try:
             if g.is_symlink() or (g.exists() and not g.is_dir()):
                 return False
             if not g.exists():
                 return True   # sem repo ainda: o 'init' cria a pasta normal
-            for nome in ("config", "config.worktree", "commondir", "info/attributes"):
-                f = g / nome
-                if not f.exists():
-                    continue
-                if nome == "commondir":
-                    return False   # repo apontando pra outro lugar
-                txt = f.read_text(encoding="utf-8", errors="ignore")
-                if nome == "info/attributes" and re.search(r"(?i)\b(filter|diff|merge)\s*=", txt):
-                    return False
-                if self._GIT_CFG_RUIM.search(txt) or re.search(r"(?im)^\s*worktree\s*=", txt):
-                    return False
+            for extra in ("config.worktree", "commondir", "info/attributes"):
+                f = g / extra
+                if f.exists() and (extra != "info/attributes" or f.read_text(errors="ignore").strip()):
+                    return False   # a Kemy nunca cria isso: alguém mexeu
+            cfg = g / "config"
+            if not cfg.exists():
+                return True
+            r = subprocess.run(["git", "config", "--file", str(cfg), "--list", "--null", "--name-only"],
+                               capture_output=True, timeout=10, env=self._git_env(),
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if r.returncode != 0:
+                return False
+            nomes = [n for n in r.stdout.decode("utf-8", "ignore").split("\0") if n.strip()]
+            return all(self._GIT_CFG_OK_KEYS.match(n.strip().lower()) for n in nomes)
         except Exception:
             return False
-        return True
 
     def _git(self, base: Path, args: list, timeout: int = 25):
         if not self._git_cfg_ok(base):
