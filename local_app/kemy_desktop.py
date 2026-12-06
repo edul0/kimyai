@@ -12180,29 +12180,48 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                                r"askpass|helper|clean|smudge|process|program|gpgprogram|cmd|path)\s*=|^\s*\[(alias|filter|"
                                r"diff\s+\"|merge\s+\"|credential|include|includeif|core\s*\.?\s*worktree)|!")
 
-    def _git_env(self) -> dict:
+    def _git_env(self, base: Path = None) -> dict:
         env = dict(os.environ)
         env.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0",
                     "GIT_ATTR_NOSYSTEM": "1"})
+        for k in ("GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_EXEC_PATH", "GIT_INDEX_FILE",
+                  "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR"):
+            env.pop(k, None)
+        if base is not None:   # repo FIXO: a pasta .git DESTE projeto (nada de repo do pai ou '.git' redirecionado)
+            b = Path(base).resolve()
+            env.update({"GIT_DIR": str(b / ".git"), "GIT_WORK_TREE": str(b), "GIT_CEILING_DIRECTORIES": str(b.parent)})
         return env
 
     def _git_cfg_ok(self, base: Path) -> bool:
-        """.git/config com chave que executa programa (hook, filtro, textconv, alias…) -> git não roda."""
-        cfg = base / ".git" / "config"
+        """Só roda git se .git for uma PASTA real do projeto (não arquivo/atalho redirecionando) e se
+        nenhum arquivo de config dela tiver chave que executa programa (filtro, alias, textconv, hooks…)."""
+        g = base / ".git"
         try:
-            if not cfg.exists():
-                return True
-            txt = cfg.read_text(encoding="utf-8", errors="ignore")
+            if g.is_symlink() or (g.exists() and not g.is_dir()):
+                return False
+            if not g.exists():
+                return True   # sem repo ainda: o 'init' cria a pasta normal
+            for nome in ("config", "config.worktree", "commondir", "info/attributes"):
+                f = g / nome
+                if not f.exists():
+                    continue
+                if nome == "commondir":
+                    return False   # repo apontando pra outro lugar
+                txt = f.read_text(encoding="utf-8", errors="ignore")
+                if nome == "info/attributes" and re.search(r"(?i)\b(filter|diff|merge)\s*=", txt):
+                    return False
+                if self._GIT_CFG_RUIM.search(txt) or re.search(r"(?im)^\s*worktree\s*=", txt):
+                    return False
         except Exception:
             return False
-        return not self._GIT_CFG_RUIM.search(txt)
+        return True
 
     def _git(self, base: Path, args: list, timeout: int = 25):
         if not self._git_cfg_ok(base):
             return 1, "config do git do projeto tem comandos — ignorei por segurança"
         try:
             p = subprocess.run(["git"] + self._GIT_SAFE + args, cwd=str(base), capture_output=True, text=True,
-                               timeout=timeout, env=self._git_env())
+                               timeout=timeout, env=self._git_env(base))
             return p.returncode, (p.stdout or "") + (p.stderr or "")
         except Exception:
             return 1, ""
@@ -12446,7 +12465,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                     self._loop_path(base, a)
                 except ValueError:
                     return None
-            if not self._git_cfg_ok(base):
+            if not self._git_cfg_ok(base) or not (base / ".git").is_dir():
                 return None
             extra = ["--no-textconv", "--no-ext-diff"] if argv[1] in ("diff", "log", "show") else []
             return ["git"] + self._GIT_SAFE + [argv[1]] + extra + argv[2:]
@@ -12472,7 +12491,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         self._msg("sys", f"▶ {cmd[:120]}", store=False)
         try:
             p = subprocess.run(argv if argv is not None else cmd, shell=argv is None, cwd=str(base),
-                               env=(self._git_env() if argv and argv[0] == "git" else None),
+                               env=(self._git_env(base) if argv and argv[0] == "git" else None),
                                capture_output=True, text=True, timeout=120, encoding="utf-8", errors="ignore",
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             out = ((p.stdout or "") + ("\n[stderr]\n" + p.stderr if (p.stderr or "").strip() else "")).strip()
