@@ -3015,6 +3015,44 @@ class LLMClient:
             return f"OpenRouter · {self.openrouter_models[0]}"
         return "IA"
 
+    # ===================== IA LOCAL (Ollama / LM Studio): grátis, sem cota, funciona offline =====================
+    _LOCAL_PREF = ("qwen3", "qwen2.5-coder", "qwen2.5", "gemma3", "llama3.3", "llama3.1", "llama3.2", "mistral-nemo",
+                   "phi4", "deepseek-r1", "gemma2", "mistral", "llama3")
+
+    def local_ai(self, refresh: bool = False):
+        """(url_chat, modelo) se houver IA rodando no PC; None se não. Checa no máx. a cada 2 min (rápido: 0,4s)."""
+        agora = time.time()
+        cache = getattr(self, "_local_cache", None)
+        if cache is not None and not refresh and agora - cache[0] < 120:
+            return cache[1]
+        achado = None
+        pref = os.environ.get("KEMY_OLLAMA_MODEL", "").strip()
+        for base, lista, campo in (("http://127.0.0.1:11434", "/api/tags", "models"),
+                                   ("http://127.0.0.1:1234", "/v1/models", "data")):
+            try:
+                with urllib.request.urlopen(base + lista, timeout=0.4) as r:
+                    dados = json.loads(r.read() or b"{}")
+                nomes = [str(m.get("name") or m.get("model") or m.get("id") or "") for m in (dados.get(campo) or [])]
+                nomes = [n for n in nomes if n and "embed" not in n.lower()]
+                if not nomes:
+                    continue
+                if pref and pref in nomes:
+                    modelo = pref
+                else:
+                    modelo = next((n for p_ in self._LOCAL_PREF for n in nomes if n.lower().startswith(p_)), nomes[0])
+                achado = (base + "/v1/chat/completions", modelo)
+                break
+            except Exception:
+                continue
+        self._local_cache = (agora, achado)
+        return achado
+
+    def _local_chat(self, system: str, messages: list, max_tokens: int) -> str:
+        loc = self.local_ai()
+        if not loc:
+            raise RuntimeError("IA local não está rodando")
+        return self._openai_compat(loc[0], "local", loc[1], system, messages, min(max_tokens, 8000))
+
     def providers(self) -> list[str]:
         out = []
         for name, key in (("cerebras", self.cerebras), ("groq", self.groq), ("gemini", self.gemini),
@@ -3024,6 +3062,8 @@ class LLMClient:
                           ("openai", self.openai), ("anthropic", self.anthropic)):
             if key:
                 out.append(name)
+        if self.local_ai():
+            out.append("local")
         return out
 
     def test_all(self) -> list:
@@ -3176,6 +3216,13 @@ class LLMClient:
         if self.cloudflare:
             add("cloudflare", self.cloudflare_fast if fast else self.cloudflare_models, lambda m: (lambda: self._oai_keyed(
                 self._cf_url(), self.cloudflare_keys, "cloudflare", m, system, messages, max_tokens)))
+        loc = self.local_ai()
+        if loc:   # IA no próprio PC: nunca acaba a cota; vai por último (ou primeiro, se a pessoa preferir)
+            item = ("local", loc[1], lambda: self._local_chat(system, messages, max_tokens))
+            if os.environ.get("KEMY_LOCAL_FIRST", "0") == "1":
+                attempts.insert(0, item)
+            else:
+                attempts.append(item)
         if prefer:  # revisao cruzada: tenta um provedor diferente primeiro
             attempts.sort(key=lambda a: 0 if a[0] == prefer else 1)
         for _idx, (prov, model, fn) in enumerate(attempts):
@@ -3541,7 +3588,13 @@ class LLMClient:
             order.append(("cloudflare", (self.cloudflare_fast if fast else self.cloudflare_models)[0]))
         if self.openai:
             order.append(("openai", self.openai_models[0]))
-        urls = {"cohere": COHERE_URL, "cloudflare": self._cf_url(),
+        loc = self.local_ai()
+        if loc:
+            if os.environ.get("KEMY_LOCAL_FIRST", "0") == "1":
+                order.insert(0, ("local", loc[1]))
+            else:
+                order.append(("local", loc[1]))
+        urls = {"cohere": COHERE_URL, "cloudflare": self._cf_url(), "local": loc[0] if loc else "",
                 "cerebras": "https://api.cerebras.ai/v1/chat/completions",
                 "groq": "https://api.groq.com/openai/v1/chat/completions",
                 "nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
@@ -3550,7 +3603,7 @@ class LLMClient:
                 "mistral": "https://api.mistral.ai/v1/chat/completions",
                 "openrouter": "https://openrouter.ai/api/v1/chat/completions",
                 "openai": "https://api.openai.com/v1/chat/completions"}
-        keys = {"cohere": self.cohere, "cloudflare": self.cloudflare,
+        keys = {"local": "local", "cohere": self.cohere, "cloudflare": self.cloudflare,
                 "cerebras": self.cerebras, "groq": self.groq, "nvidia": self.nvidia,
                 "sambanova": self.sambanova, "github": self.github,
                 "mistral": self.mistral, "openrouter": self.openrouter, "openai": self.openai}
@@ -3561,7 +3614,10 @@ class LLMClient:
         agora = time.time()
         if fast and not prefer:
             # ainda não medido = 0 (experimenta 1x); depois disso vence quem dá o 1º token mais rápido
-            order.sort(key=lambda a: (bad.get(a[0], 0) > agora, lat.get(a[0], 0)))
+            local_1o = os.environ.get("KEMY_LOCAL_FIRST", "0") == "1"
+            order.sort(key=lambda a: (bad.get(a[0], 0) > agora,
+                                      0 if (a[0] == "local" and local_1o) else (1 if a[0] == "local" else 0),
+                                      lat.get(a[0], 0)))
         else:
             order.sort(key=lambda a: bad.get(a[0], 0) > agora)
         if prefer:  # papo "inteligente": tenta o modelo preferido (ex.: GPT-5) primeiro
@@ -6071,7 +6127,7 @@ class WebApi:
     SETTINGS_KEYS = [
         "NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
         "GITHUB_MODELS_TOKEN", "MISTRAL_API_KEY", "SAMBANOVA_API_KEY", "OPENROUTER_API_KEY",
-        "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID",
+        "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "KEMY_OLLAMA_MODEL", "KEMY_LOCAL_FIRST",
         "SUPABASE_URL", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
         "SIEG_API_KEY", "NFE_API_KEY",
         "KEMY_VOICE", "KEMY_ELEVENLABS_KEY", "KEMY_ELEVENLABS_VOICE",
@@ -9914,6 +9970,17 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             self.preview(); return True
         if re.fullmatch(r"(?:publica|publicar|sobe|coloca no ar)(?: o)?(?: site| app)?(?: no ar)?", t):
             self.deploy_site(); return True
+        if re.fullmatch(r"(?:status da |tem |qual )?(?:ia|modelo|intelig[eê]ncia) (?:local|no pc|offline)\??", t):
+            loc = self.llm.local_ai(refresh=True)
+            if loc:
+                ordem = ("primeiro (sua preferência)" if os.environ.get("KEMY_LOCAL_FIRST") == "1"
+                         else "como reserva, quando as IAs online falham ou acaba a cota")
+                self._say_reply(f"IA local ativa: {loc[1]}. Estou usando ela {ordem}. Funciona até sem internet.")
+            else:
+                self._say_reply("Nenhuma IA local rodando no PC. Pra ter IA grátis sem limite: instale o Ollama "
+                                "(ollama.com), abra um terminal e rode: ollama pull qwen2.5:7b — eu detecto sozinha. "
+                                "Precisa de uns 8 GB de RAM; com placa de vídeo fica bem mais rápido.")
+            return True
         if re.fullmatch(r"(?:linha do tempo|vers[oõ]es(?: do projeto)?|hist[oó]rico do projeto|mostra as vers[oõ]es)", t):
             self.list_versions(); return True
         mrest = re.match(r"(?i)^restaura(?:r)?\s+(?:a\s+)?(?:vers[aã]o\s+)?([0-9a-f]{5,12})\b", t)
