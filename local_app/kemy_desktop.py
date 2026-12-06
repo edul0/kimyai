@@ -7041,6 +7041,15 @@ class WebApi:
         elif re.search(r"\b(corrig\w*|revis\w*|arrum\w*|melhor\w*|reescrev\w*|formaliz\w*)\b", t):
             acao, devolve = ("Corrija ortografia, gramática e clareza mantendo o sentido e o tom (deixe mais "
                              "formal só se pedirem). Só o texto final.", True)
+        elif re.search(r"\b(le|leia|ler|fala|fale)\b.*\b(voz alta|alto|pra mim)\b|\b(le|leia)\b (?:o que|o texto)", t):
+            clip = self._clip_get()
+            if clip and self.speaker.available:
+                self._msg("sys", "🔊 Lendo o que você copiou…", store=False)
+                self.speaker.say(clip[:4000])
+                self._state("speaking")
+            else:
+                self._say_reply("Não tem texto copiado (ou a voz está indisponível).")
+            return True
         elif re.search(r"\b(explic\w*|o que significa|entend\w*)\b", t):
             acao, devolve = "Explique de forma simples e direta o que o texto diz / significa.", False
         elif re.search(r"\b(respond\w*)\b", t):
@@ -9970,6 +9979,9 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             self.preview(); return True
         if re.fullmatch(r"(?:publica|publicar|sobe|coloca no ar)(?: o)?(?: site| app)?(?: no ar)?", t):
             self.deploy_site(); return True
+        if re.fullmatch(r"(?:o que (?:voc[eê]|vc) (?:sabe|consegue|pode) fazer|ajuda|comandos|me ajuda|"
+                        r"quais (?:s[aã]o )?(?:seus|os) comandos|o que (?:voc[eê]|vc) faz)\??", t):
+            self.help_kemy(); return True
         if re.fullmatch(r"(?:status da |tem |qual )?(?:ia|modelo|intelig[eê]ncia) (?:local|no pc|offline)\??", t):
             loc = self.llm.local_ai(refresh=True)
             if loc:
@@ -10767,27 +10779,25 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
     def help_kemy(self) -> None:
         """Mostra o que a Kemy sabe fazer (descoberta de recursos)."""
         txt = (
-            "Oi! Olha tudo que eu faço — é só pedir em português:\n\n"
-            "CRIAR\n"
-            "- Sites, landing pages e apps bonitos (modo Design caprichado)\n"
-            "- Sistemas/ERP que FUNCIONAM (botões salvam de verdade, no navegador)\n"
-            "- Documentos, PDF, slides e planilhas\n"
-            "- Imagens e artes com TEXTO nítido (post, banner, thumb) via Nano Banana\n\n"
-            "AGIR\n"
-            "- 'modo agente: faça X' — planejo e entrego pronto, em passos\n"
-            "- 'usa o pc pra...' — controlo o navegador/apps por você\n"
-            "- 'manda mensagem no whatsapp pra...' — aprendo e faço (e guardo pra próxima)\n"
-            "- 'abre o youtube', 'toca slow dancing in the dark' — abro/toco de verdade\n"
-            "- 'vê minha tela' — olho e te ajudo\n\n"
-            "JOGAR\n"
-            "- 'entra no minecraft' — entro como player e faço o que pedir\n"
-            "- 'joga pokemon' / 'showdown' — jogo de verdade\n\n"
-            "LEMBRAR\n"
-            "- Eu te conheço entre conversas (memória) e aprendo sozinha\n"
-            "- Configurações: chaves de IA, voz e Minecraft, sem mexer no GitHub\n"
-            "- 'Testar IAs' no menu mostra qual modelo está ativo\n\n"
-            "Dica: no menu (canto superior) tem preview do site, publicar no ar, overlay pro OBS, "
-            "mascote no desktop e tema claro/escuro.")
+            "Olha o que eu faço — é só pedir do seu jeito:\n\n"
+            "**Programar como agente**\n"
+            "- 'agente: conserta o login do meu sistema' — leio o código, edito, rodo, testo e só entrego funcionando\n"
+            "- Sites, apps e sistemas completos; 'mostra o preview', 'publica o site', 'desfaz'\n\n"
+            "**Seu PC**\n"
+            "- 'otimiza o pc' / 'meu pc tá lento' — diagnóstico e faxina (sempre peço confirmação)\n"
+            "- 'acha o pdf do contrato' — procuro nas suas pastas e abro\n"
+            "- 'status do pc', 'modo desempenho', volume, música, 'bloqueia o pc'\n"
+            "- Aviso sozinha se a memória, o disco ou a bateria ficarem no limite\n\n"
+            "**Texto que você copiou**\n"
+            "- 'resume / traduz / corrige / explica / responde o que eu copiei' (já devolvo copiado)\n"
+            "- 'lê em voz alta o que eu copiei'\n\n"
+            "**Dia a dia**\n"
+            "- 'toca Tim Maia acenda o farol', 'notícias', 'clima', 'dólar', 'bom dia' (resumo do dia)\n"
+            "- Lembretes, agenda, rotinas ('quando eu disser X, faça Y'), palmas pra me chamar\n"
+            "- 'vê minha tela', 'pesquisa profunda: ...', 'pensa bem: ...' (resposta caprichada)\n\n"
+            "**Memória**\n"
+            "- Lembro de você e das conversas anteriores; 'o que você sabe de mim'\n"
+            "- 'ia local' — uso uma IA no seu PC, grátis e sem limite, se você tiver o Ollama\n")
         self._msg("kemy", txt)
         self._state("idle")
 
