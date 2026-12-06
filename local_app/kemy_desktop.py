@@ -5374,6 +5374,7 @@ def _find_avatar_html() -> Path | None:
 
 def lan_ip() -> str:
     """Descobre o IP da maquina na rede local (pra o celular acessar a Kemy)."""
+    import socket
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))   # nao envia nada; so descobre a interface de saida
