@@ -126,6 +126,27 @@ class TarefasGastosTests(Base):
         self.assertGreater(i4, i2)
         o._rc_pedido_ts = 0
 
+    def test_exclui_versao_antiga_com_confirmacao(self):
+        casa = Path(tempfile.mkdtemp())
+
+        def inst(rel):
+            d = casa / rel
+            (d / "_internal").mkdir(parents=True)
+            (d / "KemyDesktop.exe").write_text("x")
+            return d
+        velha, outra, atual = inst("Downloads/KemyDesktop-windows"), inst("Desktop/x/KemyDesktop"), inst("Kemy")
+        (casa / "Kemy_anterior").mkdir()
+        (casa / "Kemy_anterior" / "KemyDesktop.exe").write_text("x")
+        respostas = iter([True, False])
+        self.o._confirma = lambda t, x: next(respostas)
+        with um.patch.object(K, "EXE_DIR", atual), um.patch.object(K.Path, "home", return_value=casa), \
+                um.patch.object(K.sys, "frozen", True, create=True):
+            K.cleanup_update_leftovers()
+            self.assertFalse((casa / "Kemy_anterior").exists())
+            self.o._limpar_versao_antiga()
+            self.assertEqual([velha.exists(), outra.exists(), atual.exists()], [False, True, True])
+            self.assertEqual(K.instalacoes_antigas(), [], "recusada não pergunta de novo")
+
     def test_desligar_e_cancelar(self):
         o = self.o
         cmds = []

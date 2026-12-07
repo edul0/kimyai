@@ -182,13 +182,81 @@ def single_instance_ok() -> bool:
 
 
 def cleanup_update_leftovers() -> None:
-    """Remove pastas residuais de updates (kemy_old_* / kemy_new_*) ao lado do app."""
+    """Remove sobras de atualizações antigas: kemy_old_* / kemy_new_* / <pasta>_anterior ao lado do app
+    e kemy_upd_* com mais de 1 dia no TEMP."""
     try:
         parent = EXE_DIR.parent
-        for p in parent.glob("kemy_old_*"):
-            shutil.rmtree(p, ignore_errors=True)
-        for p in parent.glob("kemy_new_*"):
-            shutil.rmtree(p, ignore_errors=True)
+        for padrao in ("kemy_old_*", "kemy_new_*"):
+            for p in parent.glob(padrao):
+                if (p / "KemyDesktop.exe").exists() or p.name.startswith(("kemy_old_", "kemy_new_")):
+                    shutil.rmtree(p, ignore_errors=True)
+        ant = parent / (EXE_DIR.name + "_anterior")
+        if ant.is_dir() and (ant / "KemyDesktop.exe").exists():
+            shutil.rmtree(ant, ignore_errors=True)
+        lim = time.time() - 86400
+        for p in Path(tempfile.gettempdir()).glob("kemy_upd_*"):
+            try:
+                if p.stat().st_mtime < lim:
+                    shutil.rmtree(p, ignore_errors=True)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def instalacoes_antigas() -> list:
+    """Outras pastas onde a Kemy já esteve instalada (registradas em %APPDATA%\\Kemy) e que ainda existem."""
+    try:
+        d = json.loads((config_dir() / "kemy_instalacoes.json").read_text(encoding="utf-8"))
+        locais = [Path(x) for x in (d.get("pastas") or []) if isinstance(x, str)]
+    except Exception:
+        locais = []
+    # instalações de antes desse registro: lugares comuns + o caminho do 'iniciar com o Windows'
+    try:
+        casa = Path.home()
+        for base in [casa / n for n in ("Downloads", "Desktop", "Área de Trabalho", "Documents", "Documentos")] + \
+                    [p for p in casa.glob("OneDrive*/*") if p.is_dir()]:
+            if base.is_dir():
+                for exe in list(base.glob("*/KemyDesktop.exe")) + list(base.glob("*/*/KemyDesktop.exe")):
+                    locais.append(exe.parent)
+        if os.name == "nt":
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as k:
+                cmd = str(winreg.QueryValueEx(k, "Kemy")[0])
+            m = re.match(r'"([^"]+KemyDesktop\.exe)"', cmd)
+            if m:
+                locais.append(Path(m.group(1)).parent)
+    except Exception:
+        pass
+    try:
+        recusadas = set(json.loads((config_dir() / "kemy_instalacoes.json").read_text(encoding="utf-8")).get("recusadas") or [])
+    except Exception:
+        recusadas = set()
+    atual = EXE_DIR.resolve()
+    out = []
+    for p in dict.fromkeys(locais):
+        if str(p) in recusadas:
+            continue
+        try:
+            r = p.resolve()
+            if r != atual and atual not in r.parents and r not in atual.parents and (r / "KemyDesktop.exe").is_file() \
+                    and (r / "_internal").is_dir() and len(r.parts) > 2 and r not in out:   # nunca raiz de disco
+                out.append(r)
+        except Exception:
+            continue
+    return out
+
+
+def registrar_instalacao(remover: list = (), recusar: list = ()) -> None:
+    try:
+        f = config_dir() / "kemy_instalacoes.json"
+        d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        pastas = [x for x in (d.get("pastas") or []) if x not in {str(r) for r in remover}]
+        recusadas = list(dict.fromkeys((d.get("recusadas") or []) + [str(r) for r in recusar]))[-20:]
+        atual = str(EXE_DIR.resolve())
+        if atual not in pastas:
+            pastas.append(atual)
+        f.write_text(json.dumps({"pastas": pastas[-10:], "atual": atual, "recusadas": recusadas}), encoding="utf-8")
     except Exception:
         pass
 
@@ -6902,6 +6970,7 @@ class WebApi:
             self.connected = True
         threading.Thread(target=self._connect, daemon=True).start()
         threading.Thread(target=self._update_flag, daemon=True).start()
+        threading.Timer(6.0, self._limpar_versao_antiga).start()   # versão antiga em outra pasta? pergunta e exclui
         threading.Thread(target=self._start_obs, daemon=True).start()
         threading.Thread(target=self._start_preview, daemon=True).start()
         it = self._cur() or {}
@@ -9198,6 +9267,33 @@ class WebApi:
                 return True
             except FileNotFoundError:
                 return False
+
+    def _limpar_versao_antiga(self) -> None:
+        """Ao abrir: achou a Kemy instalada em OUTRA pasta? Pergunta 1x e exclui (pasta inteira) + corrige o autostart."""
+        if not getattr(sys, "frozen", False):
+            return
+        antigas = instalacoes_antigas()
+        apagadas, recusadas = [], []
+        for velha in antigas:
+            if self._confirma("Excluir a versão antiga da Kemy?",
+                              f"Achei outra instalação da Kemy (versão antiga) em:\n{velha}\n\nExcluir essa pasta? "
+                              "Suas conversas e memórias NÃO são afetadas (ficam em %APPDATA%\\Kemy)."):
+                shutil.rmtree(velha, ignore_errors=True)
+                if not velha.exists():
+                    apagadas.append(velha)
+            else:
+                recusadas.append(velha)   # disse não: não pergunta de novo
+        registrar_instalacao(remover=apagadas + recusadas, recusar=recusadas)
+        try:   # 'iniciar com o Windows' apontando pra pasta antiga -> aponta pra esta
+            if os.name == "nt" and self.autostart() and str(EXE_DIR).lower() not in self._autostart_atual().lower():
+                self.autostart(True)
+        except Exception:
+            pass
+
+    def _autostart_atual(self) -> str:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as k:
+            return str(winreg.QueryValueEx(k, "Kemy")[0])
 
     def _maybe_autostart(self, text: str) -> bool:
         t = self._norm(text)
