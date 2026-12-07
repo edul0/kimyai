@@ -7733,6 +7733,56 @@ class WebApi:
         self._say_reply(f"Mandei {n} arquivo(s) pro celular{fim}" if n else "Não consegui mandar" + fim)
         return True
 
+    # ===================== INICIAR COM O WINDOWS (sem admin: HKCU\\...\\Run) =====================
+    def _autostart_cmd(self) -> str:
+        if getattr(sys, "frozen", False):
+            return f'"{sys.executable}"'
+        py = Path(sys.executable)
+        pyw = py.with_name("pythonw.exe") if py.with_name("pythonw.exe").exists() else py
+        return f'"{pyw}" "{Path(__file__).resolve()}"'
+
+    def autostart(self, ligar=None):
+        """ligar=True/False muda; None só consulta. Retorna o estado atual (ou None fora do Windows)."""
+        if os.name != "nt":
+            return None
+        import winreg
+        chave = r"Software\Microsoft\Windows\CurrentVersion\Run"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, chave, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+            if ligar is True:
+                winreg.SetValueEx(k, "Kemy", 0, winreg.REG_SZ, self._autostart_cmd())
+            elif ligar is False:
+                try:
+                    winreg.DeleteValue(k, "Kemy")
+                except FileNotFoundError:
+                    pass
+            try:
+                winreg.QueryValueEx(k, "Kemy")
+                return True
+            except FileNotFoundError:
+                return False
+
+    def _maybe_autostart(self, text: str) -> bool:
+        t = self._norm(text)
+        m = re.fullmatch(r"(?:kemy )?(liga|ativa|desliga|desativa|para de|nao)?\w*\s*(?:o |a )?(?:iniciar|inicia|abrir|abre|ligar|liga)"
+                         r"(?: sozinha)? (?:com|junto com|quando ligar) o (?:windows|pc|computador)", t)
+        if not m:
+            return False
+        trat = self._tratamento()
+        fim = f", {trat}." if trat else "."
+        desligar = bool(m.group(1)) and m.group(1).startswith(("desl", "desat", "para", "nao"))
+        try:
+            estado = self.autostart(not desligar)
+        except Exception as exc:
+            self._say_reply(f"Não consegui mudar isso agora ({str(exc)[:60]}){fim}")
+            return True
+        if estado is None:
+            self._say_reply("Isso só funciona no Windows" + fim)
+        elif estado:
+            self._say_reply("Pronto: eu abro sozinha quando o PC ligar — assim o celular sempre me acha" + fim)
+        else:
+            self._say_reply("Ok, não abro mais sozinha com o Windows" + fim)
+        return True
+
     # ===================== UTILIDADES INSTANTÂNEAS (sem IA) =====================
     def _maybe_util(self, text: str) -> bool:
         import secrets
@@ -10537,6 +10587,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             return
         if self._maybe_util(text):   # senha forte, print da tela, cara ou coroa, dado, sorteio, 'escolhe entre A ou B'
             return
+        if self._maybe_autostart(text):   # 'inicia com o windows' / 'desliga iniciar com o windows'
+            return
         if re.fullmatch(r"(?i)\s*(?:desconecta|desconectar|desliga|remove|esquece)(?:r)?(?: os| todos os| o)? celular(?:es)?\s*", text or ""):
             self._mob_tokens = set()
             self._mob_files = {}
@@ -11604,7 +11656,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             "- 'resume esse vídeo <link do YouTube>' ou 'resume o vídeo que eu copiei'\n\n"
             "**Celular**\n"
             "- Menu › Conexões › Celular: a conversa fica igual no PC e no celular, em tempo real\n"
-            "- Pelo celular você pede e eu faço no PC; 'manda pro celular' / 'manda o projeto pro celular'\n\n"
+            "- Pelo celular você pede e eu faço no PC; 'manda pro celular' / 'manda o projeto pro celular'\n"
+            "- 'inicia com o windows' — eu abro sozinha quando o PC liga (o celular sempre me acha)\n\n"
             "**Dia a dia**\n"
             "- 'toca Tim Maia acenda o farol', 'notícias', 'clima', 'dólar', 'bom dia' (resumo do dia)\n"
             "- Lista de tarefas: 'tarefa: pagar a luz', 'minhas tarefas', 'terminei a 2'\n"
