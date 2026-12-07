@@ -171,6 +171,16 @@ public class MainActivity extends AppCompatActivity {
         return new String[]{String.valueOf(st), out.toString("UTF-8")};
     }
 
+    /** Únicos destinos de IA permitidos (fixos no app). */
+    private static String URL_FIXA(String nome) {
+        switch (nome == null ? "" : nome) {
+            case "groq": return "https://api.groq.com/openai/v1/chat/completions";
+            case "cerebras": return "https://api.cerebras.ai/v1/chat/completions";
+            case "gemini": return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+            default: return null;
+        }
+    }
+
     private JSONArray provedores() {
         try { return new JSONArray(prefs.getString("provs", "[]")); } catch (Exception e) { return new JSONArray(); }
     }
@@ -245,7 +255,8 @@ public class MainActivity extends AppCompatActivity {
                 StringBuilder erros = new StringBuilder();
                 for (int i = 0; i < provs.length(); i++) {
                     JSONObject p = provs.optJSONObject(i);
-                    if (p == null) continue;
+                    if (p == null || URL_FIXA(p.optString("nome")) == null) continue;
+                    try { p.put("url", URL_FIXA(p.optString("nome"))); } catch (Exception ignored) {}
                     JSONArray keys = p.optJSONArray("keys");
                     for (int k = 0; keys != null && k < keys.length(); k++) {
                         try {
@@ -337,11 +348,13 @@ public class MainActivity extends AppCompatActivity {
                     List<String> nomes = new ArrayList<>();
                     for (int i = 0; i < in.length(); i++) {
                         JSONObject p = in.getJSONObject(i);
-                        if (p.optJSONArray("keys") != null && p.getJSONArray("keys").length() > 0
-                                && p.optString("url").startsWith("https://")) {
-                            out.put(p);
-                            nomes.add(p.optString("nome"));
-                        }
+                        String url = URL_FIXA(p.optString("nome"));   // endereço NUNCA vem do PC
+                        JSONArray ks = p.optJSONArray("keys");
+                        String modelo = p.optString("model", "");
+                        if (url == null || ks == null || ks.length() == 0 || !modelo.matches("[\\w./:-]{1,80}")) continue;
+                        out.put(new JSONObject().put("nome", p.optString("nome")).put("url", url)
+                                .put("model", modelo).put("keys", ks));
+                        nomes.add(p.optString("nome"));
                     }
                     mesclarManuais(out);
                     prefs.edit().putString("provs", out.toString()).apply();
