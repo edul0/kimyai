@@ -5604,7 +5604,8 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                     ua = re.sub(r"[^\w ./;()-]", "", self.headers.get("User-Agent", ""))[:80]
                     return self._send(200, api.mobile_keys(f"{self.client_address[0]} · {ua}"))
                 return self._send(200, api.mobile_merge(body.get("convos") or [], body.get("memories") or [],
-                                                        body.get("tarefas") or [], body.get("gastos") or []))
+                                                        body.get("tarefas") or [], body.get("gastos") or [],
+                                                        body.get("lembretes") or []))
             if u.path == "/ask":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "Celular não pareado. Digite o PIN de novo.", "auth": True})
@@ -7634,7 +7635,32 @@ class WebApi:
             self._gastos_save(gas)
         return nt, ng
 
-    def mobile_merge(self, convos_in: list, mems_in: list, tarefas_in: list = None, gastos_in: list = None) -> dict:
+    def _merge_lembretes(self, lemb_in: list) -> int:
+        """Lembretes futuros criados no celular entram na agenda do PC (o PC também avisa)."""
+        if not lemb_in:
+            return 0
+        self.reminders = getattr(self, "reminders", None) or []
+        n = 0
+        agora = time.time()
+        ids = {r.get("mid") for r in self.reminders}
+        for x in (lemb_in or [])[:200]:
+            try:
+                mid = str(int(x.get("id")))
+                ts = float(x.get("ts")) / 1000.0
+                txt = str(x.get("txt") or "").strip()[:200]
+            except Exception:
+                continue
+            if mid in ids or not txt or not agora < ts < agora + 400 * 86400:
+                continue
+            self.reminders.append({"ts": ts, "text": txt, "kind": "lembrete", "done": False, "mid": mid})
+            ids.add(mid)
+            n += 1
+        if n:
+            save_reminders(self.reminders)
+        return n
+
+    def mobile_merge(self, convos_in: list, mems_in: list, tarefas_in: list = None, gastos_in: list = None,
+                     lemb_in: list = None) -> dict:
         """Junta o que o celular fez SEM o PC (conversas e memórias) e devolve o estado do PC pro celular."""
         lock = self.__dict__.setdefault("_merge_lock", threading.Lock())
         novas_msgs = 0
@@ -7674,9 +7700,10 @@ class WebApi:
                     pass
         self._mob_last_merge = time.time()
         nt, ng = self._merge_listas(tarefas_in or [], gastos_in or [])
-        if novas_msgs or novas_mem or nt or ng:
+        nl = self._merge_lembretes(lemb_in or [])
+        if novas_msgs or novas_mem or nt or ng or nl:
             self._msg("sys", f"Sincronizei com o celular: {novas_msgs} mensagem(ns), {novas_mem} lembrança(s), "
-                      f"{nt} tarefa(s), {ng} gasto(s).", store=False)
+                      f"{nt} tarefa(s), {ng} gasto(s), {nl} lembrete(s).", store=False)
         saida = [{"id": c.get("id"), "title": c.get("title") or "Conversa",
                   "log": [{"r": m.get("r"), "t": m.get("t")} for m in (c.get("log") or [])[-120:]]}
                  for c in self.convos[:30] if c.get("log")]

@@ -361,6 +361,18 @@ class SyncCelularTests(Base):
         self.assertEqual(len(r["gastos"]), 1)
         self.assertEqual(len(r["tarefas"]), 2)
 
+    def test_lembretes_do_celular_vao_pra_agenda_do_pc(self):
+        o = self.o
+        o.convos, o.memories, o.workspace_root, o.instructions, o.reminders = [], [], self.cfg, "", []
+        o._save_convos = lambda: None
+        o._render = lambda: None
+        fut = (time.time() + 3600) * 1000
+        with um.patch.object(K, "save_reminders", lambda r: None):
+            o.mobile_merge([], [], [], [], [{"id": 123, "ts": fut, "txt": "ligar pra mãe"},
+                                            {"id": 123, "ts": fut, "txt": "ligar pra mãe"},
+                                            {"id": 9, "ts": (time.time() - 60) * 1000, "txt": "passado"}])
+        self.assertEqual([r["text"] for r in o.reminders], ["ligar pra mãe"])
+
     def test_chaves_so_com_confirmacao_no_pc(self):
         o = self.o
         o.llm = um.Mock(groq_keys=["gsk_x"], cerebras_keys=[], gemini_keys=["AIza"], groq_fast=["m1"],

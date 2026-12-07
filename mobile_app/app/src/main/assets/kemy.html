@@ -231,7 +231,7 @@ async function pedirAoPc(txt){ocupado=true;status("fazendo no PC…");
   responde("Mandei pro PC. A resposta chega aqui quando eu sincronizar.");setTimeout(function(){sincronizar(false);},6000);status();}
 async function sincronizar(manual){var info=JSON.parse(N.pcInfo()||"{}");if(!info.url){pcOn=false;status();if(manual)responde("Pareie com o PC em ⚙ primeiro.");return;}
   var corpo={convos:P.convos.map(function(c){return {id:c.id,title:c.title,log:c.log.slice(-200).map(function(m){return {r:m.r,t:m.t};})};}),memories:P.memNovas,
-    tarefas:P.tarefas,gastos:P.gastos};
+    tarefas:P.tarefas,gastos:P.gastos,lembretes:(P.lembretes||[]).filter(function(l){return l.ts>Date.now();})};
   var r=await chama("pc",["POST","/m/sync",JSON.stringify(corpo)]);
   if(r.st!==200){pcOn=false;status();if(manual)responde(r.st===401?"O PC desconectou este celular — pareie de novo em ⚙.":"PC fora do alcance agora (mesmo Wi-Fi?).");return;}
   pcOn=true;var d={};try{d=JSON.parse(r.body);}catch(e){return;}
