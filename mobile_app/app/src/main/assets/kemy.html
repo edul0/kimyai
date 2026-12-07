@@ -78,6 +78,9 @@
  <button class="btn" onclick="sincronizar(true)">Sincronizar agora</button>
  <button class="btn" onclick="importarChaves()">Trazer chaves de IA do PC</button>
  <button class="btn" onclick="fecha();abrirRc()">Controlar o PC (tela ao vivo)</button>
+ <h4>Atualização</h4>
+ <div class="note" id="updinfo">—</div>
+ <button class="btn" id="updbtn" onclick="atualizarApp()">Procurar atualização</button>
  <h4>Inteligência</h4>
  <div class="note" id="provs">—</div>
  <div class="row"><input id="kg" type="password" autocomplete="off" placeholder="Chave Groq (gsk_…)"></div>
@@ -99,6 +102,8 @@ var N = window.KemyNative || {
   pc:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   pcPair:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   importKeys:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
+  appVersion:function(){return 0}, checkUpdate:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
+  installUpdate:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   pcFrame:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   setKey:function(){}, providers:function(){return "[]"}, pcInfo:function(){return "{}"},
   listen:function(){}, speak:function(){}, stopSpeak:function(){}, setClap:function(){}, openUrl:function(u){window.open(u)},
@@ -289,7 +294,7 @@ function infoCfg(){var p=JSON.parse(N.providers()||"[]"),i=JSON.parse(N.pcInfo()
   document.getElementById("provs").textContent=p.length?"IAs prontas: "+p.join(", "):"Nenhuma IA configurada ainda — traga do PC ou cole uma chave grátis.";
   document.getElementById("pcinfo").textContent=i.url?"Pareado com "+i.url+(P.ultSync?" · última sincronização "+new Date(P.ultSync).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):""):"Não pareado. No PC: ⋯ › Conexões › Celular.";
   if(i.url)document.getElementById("pcurl").value=i.url;
-  document.getElementById("clap").checked=!!P.clap;document.getElementById("cont").checked=!!P.continuo;document.getElementById("falar").checked=P.falar!==false;}
+  verAtualizacao(false);document.getElementById("clap").checked=!!P.clap;document.getElementById("cont").checked=!!P.continuo;document.getElementById("falar").checked=P.falar!==false;}
 
 
 /* ============ controle remoto do PC dentro do app ============ */
@@ -321,6 +326,21 @@ async function abrirRc(){var i=JSON.parse(N.pcInfo()||"{}");if(!i.url){responde(
   kb.addEventListener("input",function(){if(kb.value){rcEv({t:"text",s:kb.value});kb.value="";}});
   kb.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();rcK(["enter"]);}else if(e.key==="Backspace"&&!kb.value){e.preventDefault();rcK(["backspace"]);}});})();
 
+
+/* ============ atualização do app (mantém conversas e memórias) ============ */
+var versaoNova=0;
+async function verAtualizacao(mostrar){ if(!N.checkUpdate)return;var r=await chama("checkUpdate",[]);var atual=N.appVersion?N.appVersion():0,pub=parseInt(r.body||"0",10);
+  var info=document.getElementById("updinfo"),b=document.getElementById("updbtn");
+  if(r.st!==200||!pub){info.textContent="Não consegui verificar agora (sem internet?). Versão instalada: "+atual;return;}
+  versaoNova=pub>atual?pub:0;
+  info.textContent=versaoNova?"Tem versão nova ("+pub+") — você está na "+atual+". Suas conversas e memórias continuam.":"Você está na versão mais nova ("+atual+").";
+  b.textContent=versaoNova?"Atualizar agora":"Procurar atualização";
+  if(versaoNova&&mostrar)bolha("sys","Tem atualização da Kemy — ⚙ › Atualizar agora");}
+async function atualizarApp(){ if(!versaoNova){await verAtualizacao(false);if(!versaoNova)return;}
+  sincronizar(false);   // garante cópia no PC antes de atualizar
+  var b=document.getElementById("updbtn");b.textContent="Baixando…";var r=await chama("installUpdate",[]);
+  b.textContent=r.st===200?"Instalando…":"Atualizar agora";if(r.st!==200&&r.body)document.getElementById("updinfo").textContent=r.body;}
+
 /* ============ voz e palmas (nativo) ============ */
 function ouvir(){N.stopSpeak();document.getElementById("mic").classList.add("on");status("ouvindo…");N.listen();}
 window.onVoice=function(t){document.getElementById("mic").classList.remove("on");status();if(t)enviar(t,true);};
@@ -331,5 +351,6 @@ window.onSpeakDone=function(){ if(P.continuo&&ultimaFoiVoz&&!ocupado)setTimeout(
 function setClap(on){P.clap=on;salva();N.setClap(!!on);}
 
 document.getElementById("f").addEventListener("submit",function(e){e.preventDefault();var i=document.getElementById("t");enviar(i.value);i.value="";});
-render();if(P.clap)N.setClap(true);sincronizar(false);setInterval(function(){sincronizar(false);},60000);
+render();if(P.clap)N.setClap(true);
+try{var hj=new Date().toDateString();if(localStorage.getItem("kemy_upd")!==hj){localStorage.setItem("kemy_upd",hj);setTimeout(function(){verAtualizacao(true);},4000);}}catch(e){}sincronizar(false);setInterval(function(){sincronizar(false);},60000);
 </script></body></html>

@@ -35,9 +35,26 @@ jobs:
         working-directory: mobile_app
         run: gradle wrapper --gradle-version 8.9 --no-daemon
 
-      - name: Compilar APK (debug)
+      - name: Chave de assinatura fixa (se configurada nos segredos)
+        env:
+          KS_B64: ${{ secrets.KEMY_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/kemy.keystore"
+            echo "KEMY_KS_PATH=$RUNNER_TEMP/kemy.keystore" >> "$GITHUB_ENV"
+            echo "assinatura fixa: sim"
+          else
+            echo "assinatura fixa: NÃO (configure KEMY_KEYSTORE_B64/KEMY_KEYSTORE_PASS pra atualizar sem perder dados)"
+          fi
+
+      - name: Compilar APK
         working-directory: mobile_app
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        env:
+          KEMY_KS_PASS: ${{ secrets.KEMY_KEYSTORE_PASS }}
+        run: |
+          VC=$(( ${{ github.run_number }} + 100 ))
+          ./gradlew assembleDebug -Pvc=$VC --no-daemon --stacktrace
+          echo "$VC" > app/build/outputs/apk/debug/version.txt
 
       - name: Nome amigável do APK
         run: cp mobile_app/app/build/outputs/apk/debug/app-debug.apk mobile_app/app/build/outputs/apk/debug/KemyMobile.apk
@@ -59,6 +76,8 @@ jobs:
           body: |
             App Android da Kemy. No celular: baixe o KemyMobile.apk e instale (permita "fontes desconhecidas").
             Funciona sem o PC e sincroniza conversas/memórias quando estiver no mesmo Wi-Fi.
-          files: mobile_app/app/build/outputs/apk/debug/KemyMobile.apk
+          files: |
+            mobile_app/app/build/outputs/apk/debug/KemyMobile.apk
+            mobile_app/app/build/outputs/apk/debug/version.txt
           fail_on_unmatched_files: true
 

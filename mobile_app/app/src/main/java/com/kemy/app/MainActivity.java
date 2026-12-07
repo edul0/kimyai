@@ -19,6 +19,10 @@ import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.util.Base64;
+import android.provider.Settings;
+import androidx.core.content.FileProvider;
+import java.io.File;
+import java.io.FileOutputStream;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -337,6 +341,64 @@ public class MainActivity extends AppCompatActivity {
                     String[] r = request(method, base + path, h, body, "/m/keys".equals(path) ? 90000 : 25000);
                     cbHttp(id, Integer.parseInt(r[0]), r[1]);
                 } catch (Exception e) { cbHttp(id, 0, ""); }
+            }).start();
+        }
+
+        // ---------------- atualização do app (link oficial fixo) ----------------
+        private static final String REL = "https://github.com/edul0/kimyai/releases/download/mobile-latest/";
+
+        @JavascriptInterface
+        public int appVersion() {
+            try {
+                return (int) (Build.VERSION.SDK_INT >= 28
+                        ? getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode()
+                        : getPackageManager().getPackageInfo(getPackageName(), 0).versionCode);
+            } catch (Exception e) { return 0; }
+        }
+
+        /** Versão publicada (número) — o JS compara com appVersion(). */
+        @JavascriptInterface
+        public void checkUpdate(String id) {
+            new Thread(() -> {
+                try {
+                    String[] r = request("GET", REL + "version.txt", new JSONObject(), null, 15000);
+                    cbHttp(id, Integer.parseInt(r[0]), r[1].trim());
+                } catch (Exception e) { cbHttp(id, 0, ""); }
+            }).start();
+        }
+
+        /** Baixa o APK novo e abre o instalador do Android (seus dados ficam se a assinatura for a mesma). */
+        @JavascriptInterface
+        public void installUpdate(String id) {
+            new Thread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                        runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName()))));
+                        cbHttp(id, 403, "permita instalar atualizações da Kemy e toque de novo");
+                        return;
+                    }
+                    File dir = new File(getCacheDir(), "atualizacao");
+                    dir.mkdirs();
+                    File apk = new File(dir, "KemyMobile.apk");
+                    HttpURLConnection c = (HttpURLConnection) new URL(REL + "KemyMobile.apk").openConnection();
+                    c.setInstanceFollowRedirects(true);
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(60000);
+                    int st = c.getResponseCode();
+                    if (st != 200) { cbHttp(id, st, "não achei a versão nova"); return; }
+                    try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(apk)) {
+                        byte[] buf = new byte[65536];
+                        int n;
+                        long total = 0;
+                        while ((n = in.read(buf)) > 0 && total < 200_000_000L) { out.write(buf, 0, n); total += n; }
+                    }
+                    Uri uri = FileProvider.getUriForFile(MainActivity.this, "com.kemy.app.arquivos", apk);
+                    Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    runOnUiThread(() -> startActivity(i));
+                    cbHttp(id, 200, "ok");
+                } catch (Exception e) { cbHttp(id, 0, "falhou: " + e.getClass().getSimpleName()); }
             }).start();
         }
 

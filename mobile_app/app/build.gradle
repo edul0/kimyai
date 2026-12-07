@@ -10,11 +10,28 @@ android {
         applicationId "com.kemy.app"
         minSdk 24
         targetSdk 34
-        versionCode 2
-        versionName "2.0"
+        // número de versão vem do CI (cada build maior que a anterior) -> o app sabe quando há atualização
+        versionCode((project.findProperty("vc") ?: "2").toString().toInteger())
+        versionName "2." + (project.findProperty("vc") ?: "0")
     }
 
+    // Assinatura FIXA (chave nos segredos do GitHub): atualizar por cima mantém conversas e memórias.
+    // Sem a chave configurada, cai na assinatura de teste (aí atualizar exige desinstalar).
+    signingConfigs {
+        kemy {
+            def ks = System.getenv("KEMY_KS_PATH")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("KEMY_KS_PASS")
+                keyAlias "kemy"
+                keyPassword System.getenv("KEMY_KS_PASS")
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (System.getenv("KEMY_KS_PATH")) signingConfig signingConfigs.kemy
+        }
         release {
             minifyEnabled false
         }
