@@ -7286,6 +7286,150 @@ class WebApi:
         threading.Thread(target=_run, daemon=True).start()
         return True
 
+    # ===================== CONTROLE DE GASTOS por voz =====================
+    _CATEG = (("Mercado", r"mercado|supermercado|feira|atacad|hortifruti|padaria|acougue"),
+              ("Alimentação", r"ifood|restaurante|lanche|lanchonete|pizza|hamburg|almo[cç]o|jantar|caf[eé]|bar\b|delivery|marmita"),
+              ("Transporte", r"uber|99|taxi|onibus|metr[oô]|gasolina|combust|posto|estacionamento|ped[aá]gio|passagem"),
+              ("Contas", r"luz|energia|[aá]gua|internet|aluguel|condom[ií]nio|g[aá]s\b|telefone|celular|conta|boleto|fatura|iptu|ipva"),
+              ("Saúde", r"farm[aá]cia|rem[eé]dio|m[eé]dico|consulta|dentista|exame|academia|plano de sa[uú]de"),
+              ("Compras", r"roupa|camis|cal[cç]a|t[eê]nis|sapato|bolsa|celular|fone|notebook|eletr[oô]n|m[oó]vel|shopping|presente|amazon|shopee|mercado livre"),
+              ("Lazer", r"cinema|show|jogo|steam|netflix|spotify|assinatura|viagem|hotel|ingresso"))
+
+    def _gastos_load(self) -> list:
+        try:
+            d = json.loads((config_dir() / "kemy_gastos.json").read_text(encoding="utf-8"))
+            return d if isinstance(d, list) else []
+        except Exception:
+            return []
+
+    def _gastos_save(self, itens: list) -> None:
+        try:
+            (config_dir() / "kemy_gastos.json").write_text(json.dumps(itens[-5000:], ensure_ascii=False, indent=1),
+                                                           encoding="utf-8")
+        except Exception:
+            pass
+
+    @staticmethod
+    def _brl(v: float) -> str:
+        return ("R$ " + f"{v:,.2f}").replace(",", "X").replace(".", ",").replace("X", ".")
+
+    @staticmethod
+    def _valor(txt: str):
+        """'1.234,56' / '45,90' / '45.9' / '1500' / '2 mil' -> float."""
+        m = re.search(r"(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(mil)?", txt)
+        if not m:
+            return None
+        n = m.group(1)
+        if "," in n:
+            n = n.replace(".", "").replace(",", ".")
+        elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+", n):
+            n = n.replace(".", "")
+        v = float(n)
+        return v * 1000 if m.group(2) else v
+
+    def _categoria(self, desc: str) -> str:
+        d = self._norm(desc)
+        return next((c for c, rx in self._CATEG if re.search(rx, d)), "Outros")
+
+    def _maybe_gastos(self, text: str) -> bool:
+        bruto = (text or "").strip()
+        t = self._norm(bruto)
+        if not t or len(t) > 160:
+            return False
+        trat = self._tratamento()
+        fim = f", {trat}." if trat else "."
+        m = re.match(r"(?i)^\s*(?:kemy,?\s+)?(gastei|paguei|comprei|recebi|ganhei|entrou)\s+(.{1,140})$", bruto)
+        if m and re.search(r"\d", m.group(2)):
+            entrada = m.group(1).lower() in ("recebi", "ganhei", "entrou")
+            resto = m.group(2)
+            mpor = re.search(r"(?i)\b(?:por|de|a)\s+(?:r\$\s*)?(\d[\d.,]*\s*(?:mil)?)\s*(?:reais|real|conto|pila|pratas)?\s*$", resto)
+            v = self._valor(mpor.group(1)) if (mpor and re.search(r"(?i)\bpor\b", resto)) else self._valor(resto)
+            if not v or v <= 0 or v > 10_000_000:
+                return False
+            desc = re.sub(r"(?i)(r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(mil)?\s*(reais|real|conto|pila|pratas)?", " ", resto)
+            desc = re.sub(r"(?i)^\s*(no|na|em|com|de|do|da|por|pra|para|o|a)\s+", "", re.sub(r"\s+", " ", desc).strip()).strip(" .")
+            desc = re.sub(r"(?i)\s+(por|de|a|no|na|em)$", "", desc).strip(" .") or "sem descrição"
+            cat = "Entrada" if entrada else self._categoria(desc)
+            itens = self._gastos_load()
+            itens.append({"id": uuid.uuid4().hex[:6], "ts": time.time(), "valor": round(v, 2),
+                          "tipo": "entrada" if entrada else "gasto", "desc": desc[:80], "cat": cat})
+            self._gastos_save(itens)
+            mes = datetime.date.today().strftime("%Y-%m")
+            tot = sum(x["valor"] for x in itens if x["tipo"] == "gasto"
+                      and datetime.date.fromtimestamp(x["ts"]).strftime("%Y-%m") == mes)
+            if entrada:
+                self._say_reply(f"Anotei a entrada de {self._brl(v)} ({desc}){fim}")
+            else:
+                self._say_reply(f"Anotei {self._brl(v)} em {cat} ({desc}). No mês: {self._brl(tot)}{fim}")
+            self._actions([("Resumo do mês", "quanto gastei esse mês"), ("Desfazer", "apaga o último gasto")])
+            return True
+        if re.fullmatch(r"(?:apaga|remove|desfaz|cancela)(?: o)? ultimo (?:gasto|lancamento|registro)", t):
+            itens = self._gastos_load()
+            if not itens:
+                self._say_reply("Não tem lançamento pra apagar" + fim)
+                return True
+            x = itens.pop()
+            self._gastos_save(itens)
+            self._say_reply(f"Apaguei {self._brl(x['valor'])} ({x['desc']}){fim}")
+            return True
+        if re.fullmatch(r"(?:exporta|gera|cria|me da|salva)\w*(?: uma| a)? (?:planilha|tabela|arquivo)?(?: (?:de|dos|com os|com))? ?(?:meus )?gastos", t):
+            itens = self._gastos_load()
+            if not itens:
+                self._say_reply("Ainda não tem gastos anotados" + fim)
+                return True
+            import csv
+            pasta = Path.home() / "Documents"
+            pasta = pasta if pasta.is_dir() else Path.home()
+            arq = pasta / "Kemy - gastos.csv"
+            with open(arq, "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f, delimiter=";")
+                w.writerow(["Data", "Tipo", "Categoria", "Descrição", "Valor"])
+                for x in itens:
+                    w.writerow([datetime.datetime.fromtimestamp(x["ts"]).strftime("%d/%m/%Y %H:%M"), x["tipo"], x["cat"],
+                                x["desc"], f"{x['valor']:.2f}".replace(".", ",")])
+            self._found_files = [str(arq)]
+            self._say_reply(f"Planilha salva em Documentos: “{arq.name}” ({len(itens)} lançamentos){fim}")
+            self._actions([("Abrir planilha", "abrir arquivo 1"), ("Mostrar na pasta", "mostrar na pasta 1")])
+            return True
+        mq = re.fullmatch(r"(?:quanto (?:eu )?(?:gastei|ja gastei)|meus gastos|resumo (?:dos |de )?(?:meus )?gastos|"
+                          r"(?:como (?:estao|tao) )?(?:as |minhas )?financas|saldo)(?: (?:esse|este|nesse|neste|do|no) (mes|semana)|"
+                          r" (hoje|essa semana|esta semana|semana|mes passado|no mes passado))?(?: com (.+))?", t)
+        if not mq:
+            return False
+        per = (mq.group(1) or mq.group(2) or "mes").replace("essa ", "").replace("esta ", "").replace("no ", "")
+        hoje = datetime.date.today()
+        if per == "hoje":
+            ini, fim_d, rot = hoje, hoje, "hoje"
+        elif per == "semana":
+            ini, fim_d, rot = hoje - datetime.timedelta(days=hoje.weekday()), hoje, "nesta semana"
+        elif per == "mes passado":
+            ult = hoje.replace(day=1) - datetime.timedelta(days=1)
+            ini, fim_d, rot = ult.replace(day=1), ult, "no mês passado"
+        else:
+            ini, fim_d, rot = hoje.replace(day=1), hoje, "neste mês"
+        filtro = self._norm(mq.group(3) or "")
+        sel = [x for x in self._gastos_load() if ini <= datetime.date.fromtimestamp(x["ts"]) <= fim_d]
+        gastos = [x for x in sel if x["tipo"] == "gasto" and (not filtro or filtro in self._norm(x["desc"] + " " + x["cat"]))]
+        entradas = sum(x["valor"] for x in sel if x["tipo"] == "entrada")
+        tot = sum(x["valor"] for x in gastos)
+        if not gastos and not entradas:
+            self._say_reply(f"Nenhum gasto anotado {rot}" + (f" com {mq.group(3)}" if filtro else "") + fim)
+            return True
+        por_cat = {}
+        for x in gastos:
+            por_cat[x["cat"]] = por_cat.get(x["cat"], 0) + x["valor"]
+        linhas = [f"**Gastos {rot}: {self._brl(tot)}**" + (f" (com {mq.group(3)})" if filtro else "")]
+        for c, v in sorted(por_cat.items(), key=lambda kv: -kv[1]):
+            linhas.append(f"- {c}: {self._brl(v)} ({100 * v / tot:.0f}%)" if tot else f"- {c}: {self._brl(v)}")
+        if entradas and not filtro:
+            linhas.append(f"\nEntradas: {self._brl(entradas)} · Saldo: {self._brl(entradas - tot)}")
+        if gastos:
+            maior = max(gastos, key=lambda x: x["valor"])
+            linhas.append(f"Maior gasto: {self._brl(maior['valor'])} ({maior['desc']})")
+        self._say_reply("\n".join(linhas))
+        self._actions([("Exportar planilha", "exporta meus gastos"), ("Mês passado", "quanto gastei no mês passado")])
+        return True
+
     # ===================== MODO FOCO (pomodoro) =====================
     def _maybe_focus(self, text: str) -> bool:
         t = self._norm(text)
@@ -9994,6 +10138,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             return
         if self._maybe_focus(text):   # 'modo foco 25 min com música' / 'sai do foco'
             return
+        if self._maybe_gastos(text):   # 'gastei 45 no mercado' / 'quanto gastei esse mês' / 'exporta meus gastos'
+            return
         if self._maybe_learn(text):   # "lembre que ...", "de agora em diante ..."
             self._state("idle")
             return
@@ -11054,6 +11200,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             "- 'toca Tim Maia acenda o farol', 'notícias', 'clima', 'dólar', 'bom dia' (resumo do dia)\n"
             "- Lista de tarefas: 'tarefa: pagar a luz', 'minhas tarefas', 'terminei a 2'\n"
             "- 'modo foco 25 minutos com música' — fico quieta e te aviso quando acabar\n"
+            "- Gastos: 'gastei 45 no mercado', 'recebi 2000 de salário', 'quanto gastei esse mês', 'exporta meus gastos'\n"
             "- Lembretes, agenda, rotinas ('quando eu disser X, faça Y'), palmas pra me chamar\n"
             "- 'vê minha tela', 'pesquisa profunda: ...', 'pensa bem: ...' (resposta caprichada)\n\n"
             "**Memória**\n"
