@@ -13,6 +13,7 @@ on:
       - "app/**"
       - "static/**"
       - ".github/workflows/build-exe.yml"
+      - "tests/test_kemy_desktop.py"
 
 permissions:
   contents: write
@@ -35,6 +36,14 @@ jobs:
           python -m pip install --upgrade pip pyinstaller
           python -m pip install -r requirements-cloud.txt
           python -m pip install -r local_app/requirements.txt
+
+      # Trava de qualidade: o app se atualiza sozinho no PC do usuário, então uma versão que quebra
+      # funções do desktop NÃO pode ser publicada. Falhou aqui = sem .exe novo, sem release.
+      - name: Test desktop app
+        shell: pwsh
+        run: |
+          python -m pip install pytest
+          python -m pytest tests/test_kemy_desktop.py -q -p no:cacheprovider
 
       - name: Write bundled .env from secrets
         shell: pwsh
