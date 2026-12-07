@@ -22,6 +22,7 @@ if (-not (Test-Path kemy_version.txt)) { New-Item -ItemType File kemy_version.tx
   --clean `
   --name "KemyDesktop" `
   --windowed `
+  --icon "local_app/assets/kemy.ico" `
   --paths "." `
   --add-data "static;static" `
   --add-data "conhecimento;conhecimento" `

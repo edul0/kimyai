@@ -5414,8 +5414,7 @@ MOBILE_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
    font:15px/1.45 Inter,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column}
  header{display:flex;align-items:center;gap:12px;padding:14px 16px calc(12px) 16px;padding-top:max(14px,env(safe-area-inset-top));
    border-bottom:1px solid var(--line)}
- .logo{width:34px;height:34px;border-radius:50%;border:1px solid rgba(157,123,255,.45);display:grid;place-items:center;
-   font:500 18px Georgia,serif;color:var(--ac)}
+ .logo{width:36px;height:36px;border-radius:50%;flex:none;box-shadow:0 0 12px rgba(157,123,255,.35)}
  header b{display:block;font:500 19px Georgia,serif;letter-spacing:.3px}
  #st{font-size:12px;color:var(--mu);display:flex;align-items:center;gap:6px}
  #st i{width:7px;height:7px;border-radius:50%;background:#6ee7aa}
@@ -5443,10 +5442,10 @@ MOBILE_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  #pin button{padding:12px 28px;border:0;border-radius:14px;color:#fff;font-weight:600;background:linear-gradient(180deg,#a487ff,#8461f5)}
  #perr{color:#e26d6d;min-height:20px;font-size:13px}
 </style></head><body>
-<header><div class="logo">K</div><div><b>Kemy</b><div id="st"><i></i><span>conectando…</span></div></div></header>
+<header><img class="logo" src="/logo.png" alt="Kemy"><div><b>Kemy</b><div id="st"><i></i><span>conectando…</span></div></div></header>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Peça algo pro seu PC…" autocomplete="off" enterkeyhint="send"><button>➤</button></form>
-<div id="pin"><div class="logo" style="width:56px;height:56px;font-size:28px">K</div><h2>Conectar à Kemy</h2>
+<div id="pin"><img class="logo" src="/logo.png" alt="" style="width:84px;height:84px"><h2>Conectar à Kemy</h2>
  <p>Digite o PIN de 6 dígitos que aparece no PC.</p>
  <input id="pinv" inputmode="numeric" maxlength="6" placeholder="••••••"><button onclick="pair()">Entrar</button><div id="perr"></div></div>
 <script>
@@ -5626,6 +5625,11 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
             if u.path == "/manifest.json":
                 return self._send(200, {"name": "Kemy", "short_name": "Kemy", "display": "standalone",
                                         "background_color": "#0d0d10", "theme_color": "#0d0d10", "start_url": "/"})
+            if u.path in ("/logo.png", "/favicon.ico"):
+                for cand in (ROOT_DIR / "assets" / "kemy-logo.png", Path(__file__).resolve().parent / "assets" / "kemy-logo.png"):
+                    if cand.is_file():
+                        return self._send(200, cand.read_bytes(), "image/png")
+                return self._send(404, {"error": "sem logo"})
             if u.path == "/rc":
                 return self._send(200, RC_PAGE, "text/html; charset=utf-8")
             if u.path == "/rc/frame":
