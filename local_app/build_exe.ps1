@@ -33,6 +33,11 @@ if (-not (Test-Path kemy_version.txt)) { New-Item -ItemType File kemy_version.tx
   --add-data "local_app/assets;assets" `
   --add-data "local_app/avatar.html;." `
   --collect-all "webview" `
+  --collect-all "aiortc" `
+  --collect-all "av" `
+  --collect-all "aioice" `
+  --collect-all "pylibsrtp" `
+  --hidden-import "mss" `
   --collect-all "clr_loader" `
   --collect-submodules "app" `
   --collect-submodules "uvicorn" `

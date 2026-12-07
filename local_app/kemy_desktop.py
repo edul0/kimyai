@@ -5632,13 +5632,214 @@ MOBILE_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 </script></body></html>"""
 
 
+# --------------------------------------------------------------------------- #
+# CONTROLE REMOTO EM VÍDEO DE VERDADE (WebRTC H.264): quase tempo real, nítido
+# Placa de vídeo (NVENC/QSV/AMF) quando houver; senão processador (x264 ultrafast).
+# Entrada (mouse/teclado) por canal de dados da própria conexão. Opcional: sem aiortc,
+# a Kemy usa o modo de imagens (JPEG).
+# --------------------------------------------------------------------------- #
+class KemyRTC:
+    def __init__(self, api):
+        import asyncio
+        self.api = api
+        self.loop = asyncio.new_event_loop()
+        self.pcs = set()
+        self.encoder = ""   # qual codificador acabou sendo usado (aparece na tela)
+        threading.Thread(target=self.loop.run_forever, daemon=True, name="kemy-webrtc").start()
+        self._ajustar_h264()
+
+    def _ajustar_h264(self):
+        """Troca o codificador padrão (3 Mbps, nível 3.1, só CPU) por um de baixa latência, alta taxa e na placa."""
+        import fractions
+        import av
+        from aiortc.codecs import h264
+        h264.DEFAULT_BITRATE, h264.MIN_BITRATE, h264.MAX_BITRATE = 8_000_000, 1_500_000, 20_000_000
+        rtc = self
+        hw = [
+            ("h264_nvenc", {"preset": "p1", "tune": "ull", "zerolatency": "1", "rc": "cbr", "delay": "0"}),
+            ("h264_qsv", {"preset": "veryfast", "low_power": "1", "async_depth": "1"}),
+            ("h264_amf", {"usage": "ultralowlatency", "quality": "speed", "rc": "cbr"}),
+        ]
+
+        def _novo_codec(self_enc, frame):
+            for nome, opts in ([] if getattr(rtc, "_hw_falhou", False) else hw) + [
+                    ("libx264", {"preset": "ultrafast", "tune": "zerolatency", "level": "42"})]:
+                if nome not in av.codecs_available:
+                    continue
+                try:
+                    c = av.CodecContext.create(nome, "w")
+                    c.width, c.height = frame.width, frame.height
+                    c.bit_rate = self_enc.target_bitrate
+                    c.pix_fmt = "nv12" if nome != "libx264" else "yuv420p"
+                    c.framerate = fractions.Fraction(30, 1)
+                    c.time_base = fractions.Fraction(1, 30)
+                    c.gop_size = 120
+                    c.max_b_frames = 0
+                    c.options = opts
+                    c.profile = "Baseline" if nome == "libx264" else "baseline"
+                    c.open()
+                    rtc.encoder = nome
+                    return c
+                except Exception:
+                    continue
+            raise RuntimeError("nenhum codificador H.264 disponível")
+
+        def _encode_frame(self_enc, frame, force_keyframe):
+            if self_enc.codec and (frame.width != self_enc.codec.width or frame.height != self_enc.codec.height
+                                   or abs(self_enc.target_bitrate - self_enc.codec.bit_rate) / self_enc.codec.bit_rate > 0.15):
+                self_enc.reset()
+            frame.pict_type = av.video.frame.PictureType.I if force_keyframe else av.video.frame.PictureType.NONE
+            if self_enc.codec is None:
+                self_enc.codec = _novo_codec(self_enc, frame)
+            if frame.format.name != self_enc.codec.pix_fmt:
+                frame = frame.reformat(format=self_enc.codec.pix_fmt)
+            try:
+                dados = b"".join(bytes(p) for p in self_enc.codec.encode(frame))
+            except Exception:
+                if rtc.encoder != "libx264":   # placa falhou no meio: volta pro processador
+                    rtc._hw_falhou = True
+                    self_enc.reset()
+                    return
+                raise
+            if dados:
+                yield from self_enc._split_bitstream(dados)
+
+        h264.H264Encoder._encode_frame = _encode_frame
+
+    def oferta(self, sdp: str, tipo: str, largura: int, valido=lambda: True, timeout: float = 15):
+        import asyncio
+        return asyncio.run_coroutine_threadsafe(self._oferta(sdp, tipo, largura, valido), self.loop).result(timeout)
+
+    @staticmethod
+    def _so_h264(sdp: str) -> str:
+        """Tira VP8/VP9/AV1 (e as retransmissões deles) da oferta de vídeo: sobra H.264 (placa de vídeo, decodificação
+        em hardware no celular). Se a oferta não tiver H.264, devolve como veio."""
+        linhas = sdp.replace("\r\n", "\n").split("\n")
+        tipos = {}
+        for l in linhas:
+            m = re.match(r"a=rtpmap:(\d+) ([\w-]+)/", l)
+            if m:
+                tipos[m.group(1)] = m.group(2).upper()
+        if "H264" not in tipos.values():
+            return sdp
+        fora = {pt for pt, n in tipos.items() if n in ("VP8", "VP9", "AV1", "AV1X")}
+        for l in linhas:   # rtx 'apt=' apontando pra um codec removido também sai
+            m = re.match(r"a=fmtp:(\d+) apt=(\d+)", l)
+            if m and m.group(2) in fora:
+                fora.add(m.group(1))
+        out = []
+        for l in linhas:
+            if l.startswith("m=video"):
+                p_ = l.split(" ")
+                l = " ".join(p_[:3] + [x for x in p_[3:] if x not in fora])
+            else:
+                m = re.match(r"a=(?:rtpmap|fmtp|rtcp-fb):(\d+)", l)
+                if m and m.group(1) in fora:
+                    continue
+            out.append(l)
+        return "\r\n".join(out)
+
+    async def _oferta(self, sdp, tipo, largura, valido):
+        sdp = self._so_h264(sdp)
+        import asyncio
+        import fractions
+        from aiortc import RTCPeerConnection, RTCSessionDescription, VideoStreamTrack
+        import av
+        import numpy as np
+        api, rtc = self.api, self
+
+        class Tela(VideoStreamTrack):
+            kind = "video"
+
+            async def recv(self):
+                if not (api._rc_cfg() and valido()):   # bloqueou o remoto ou desconectou o aparelho: corta
+                    from aiortc.mediastreams import MediaStreamError
+                    asyncio.ensure_future(pc.close())
+                    raise MediaStreamError
+                pts, tb = await self.next_timestamp()
+                bruto = await asyncio.get_running_loop().run_in_executor(None, api._rc_capturar_bruto)
+                w, h, buf, fmt = bruto
+                arr = np.frombuffer(buf, dtype=np.uint8).reshape(h, w, 4 if fmt == "bgra" else 3)
+                fr = av.VideoFrame.from_ndarray(arr, format=fmt)
+                alvo = max(640, min(int(getattr(rtc, "largura", largura) or 1920), w))
+                if w > alvo:
+                    fr = fr.reformat(width=alvo - alvo % 2, height=int(h * alvo / w) // 2 * 2)
+                fr.pts, fr.time_base = pts, tb
+                api._rc_pedido_ts = time.time()
+                return fr
+
+        pc = RTCPeerConnection()
+        self.pcs.add(pc)
+        rtc.largura = largura
+
+        @pc.on("datachannel")
+        def _canal(ch):
+            async def cursor():
+                ult, enc = None, ""
+                while ch.readyState == "open":
+                    c = api.rc_cursor_norm()
+                    if c and c != ult:
+                        ch.send(json.dumps({"c": c}))
+                        ult = c
+                    if rtc.encoder and rtc.encoder != enc:   # avisa a página se é placa de vídeo ou processador
+                        enc = rtc.encoder
+                        ch.send(json.dumps({"encoder": enc}))
+                    await asyncio.sleep(0.03)
+
+            @ch.on("open")
+            def _abriu():
+                asyncio.ensure_future(cursor())
+
+            @ch.on("message")
+            def _msg(m):
+                try:
+                    ev = json.loads(m)
+                except Exception:
+                    return
+                if not (api._rc_cfg() and valido()):
+                    return
+                api._rc_sinal("vídeo")
+                asyncio.get_running_loop().run_in_executor(None, api.rc_input, ev)
+
+            if ch.readyState == "open":
+                _abriu()
+
+        @pc.on("connectionstatechange")
+        async def _estado():
+            if pc.connectionState in ("failed", "closed", "disconnected"):
+                await pc.close()
+                self.pcs.discard(pc)
+
+        await pc.setRemoteDescription(RTCSessionDescription(sdp=sdp, type=tipo))
+        sender = pc.addTrack(Tela())
+        try:   # H.264 primeiro: é o que usa a placa de vídeo e que todo celular decodifica no hardware
+            from aiortc import RTCRtpSender
+            caps = RTCRtpSender.getCapabilities("video").codecs
+            pref = [c for c in caps if c.mimeType.lower() in ("video/h264", "video/rtx")]
+            for t in pc.getTransceivers():
+                if t.sender is sender:
+                    t.setCodecPreferences(pref)
+        except Exception:
+            pass
+        resp = await pc.createAnswer()
+        await pc.setLocalDescription(resp)
+        return {"sdp": pc.localDescription.sdp, "type": pc.localDescription.type}
+
+    def fechar_todos(self):
+        import asyncio
+        for pc in list(self.pcs):
+            asyncio.run_coroutine_threadsafe(pc.close(), self.loop)
+        self.pcs.clear()
+
+
 RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#000000"><title>Kemy · Controle remoto</title><link rel="icon" href="/logo.png">
 <style>
  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0}
  html,body{height:100%;background:#000;color:#ececf1;font:14px Inter,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
- #tela{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;-webkit-user-drag:none}
+ #tela,#vid{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;-webkit-user-drag:none;background:#000}
+ #vid{display:none}
  #toque{position:fixed;inset:0}
  #cur{position:fixed;left:0;top:0;width:18px;height:26px;pointer-events:none;z-index:3;transform:translate(-1px,-1px);will-change:transform;
    filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.7))}
@@ -5674,7 +5875,7 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  #dica{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:16px 20px;border-radius:18px;background:rgba(18,18,23,.88);backdrop-filter:blur(14px);
    border:1px solid rgba(255,255,255,.1);font-size:13px;line-height:1.7;color:#d9d6e4;transition:opacity .5s;pointer-events:none}
 </style></head><body>
-<img id="tela" alt=""><div id="toque"></div>
+<img id="tela" alt=""><video id="vid" autoplay playsinline muted disablepictureinpicture></video><div id="toque"></div>
 <svg id="cur" viewBox="0 0 18 26"><path d="M1 1v19l4.6-4.2 3.2 7.4 3.1-1.3-3.2-7.3H15z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>
 <div class="chip" id="st"><i></i><span>conectando…</span></div>
 <div id="dica"><b style="color:#fff">Touchpad</b><br>arrastar o dedo: mover o mouse<br>1 toque: clique · 2 toques: botão direito<br>2 dedos: rolar<br><span style="color:#b9a6ff">bolinha roxa: menu (arraste pra mover)</span></div>
@@ -5686,7 +5887,7 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  <button class="db" id="batal" title="Atalhos"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
  <div class="sep"></div>
  <button class="db on" id="bmodo" title="Modo"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M12 15v4"/></svg><small id="lmodo">touchpad</small></button>
- <button class="db" id="bhd" title="Qualidade"><svg viewBox="0 0 24 24"><path d="M4 7v10M4 12h5M9 7v10M14 7v10h3a4 4 0 0 0 0-10z"/></svg></button>
+ <button class="db on" id="bhd" title="Qualidade (1080p / 720p)"><svg viewBox="0 0 24 24"><path d="M4 7v10M4 12h5M9 7v10M14 7v10h3a4 4 0 0 0 0-10z"/></svg></button>
  <button class="db" id="bfull" title="Tela cheia"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
 </div>
 <div id="puxa"></div><div id="bola" title="Menu"></div>
@@ -5694,13 +5895,15 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <div id="msg"></div>
 <script>
 var TOK=localStorage.getItem("kemy_tok")||"",tela=document.getElementById("tela"),toq=document.getElementById("toque"),st=document.getElementById("st");
-var ehToque=matchMedia("(pointer:coarse)").matches,modo=ehToque?"pad":"direto",hd=false,dirProx=false;
+var ehToque=matchMedia("(pointer:coarse)").matches,modo=ehToque?"pad":"direto",hd=true,dirProx=false;
 function $(i){return document.getElementById(i);}
 function aviso(h){var m=$("msg");m.innerHTML='<img src="/logo.png" alt="">'+h;m.style.display="flex";}
 function status(t,ok){st.lastChild.textContent=t;st.className="chip"+(ok===false?" off":"");}
 function H(){return {"Content-Type":"application/json","X-Kemy-Token":TOK};}
+var pc=null,dc=null,modoVideo=false,vid=document.getElementById("vid"),encoder="";
+function canal(){return dc&&dc.readyState==="open";}
 var FILA=[],filaOn=false;   // cliques e teclas: um por vez, NA ORDEM (texto não embaralha)
-function ev(o){ if(o.t==="text"&&FILA.length&&FILA[FILA.length-1].t==="text"){FILA[FILA.length-1].s+=o.s;}else FILA.push(o); proxFila(); }
+function ev(o){ if(canal()){dc.send(JSON.stringify(o));return;} if(o.t==="text"&&FILA.length&&FILA[FILA.length-1].t==="text"){FILA[FILA.length-1].s+=o.s;}else FILA.push(o); proxFila(); }
 function proxFila(){ if(filaOn||!FILA.length)return; filaOn=true; var o=FILA.shift();
   fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify(o)}).catch(function(){}).then(function(){filaOn=false;proxFila();});}
 var MODS=[];   // Ctrl/Shift/Alt/Win presos pelo celular (valem pra próxima tecla)
@@ -5727,9 +5930,41 @@ function puxar(){ if(!rodando)return;
         desenhaCursor();} else URL.revokeObjectURL(u); puxar();};
     im.onerror=function(){URL.revokeObjectURL(u);setTimeout(puxar,200);};im.src=u;})
   .catch(function(e){if(e===0)return;status("reconectando…",false);setTimeout(puxar,800);});}
-function conectar(){ if(!TOK||rodando)return; rodando=true; puxar(); setTimeout(puxar,60); }   // 2 em paralelo
+function WV(){return hd?1920:1280;}
+async function tentarVideo(){ if(!window.RTCPeerConnection)return false;
+  try{ pc=new RTCPeerConnection({iceServers:[]});
+    pc.addTransceiver("video",{direction:"recvonly"});
+    dc=pc.createDataChannel("input",{ordered:true});
+    dc.onmessage=function(m){var d;try{d=JSON.parse(m.data);}catch(x){return;}
+      if(d.c&&!movendo){CUR.x=d.c[0];CUR.y=d.c[1];desenhaCursor();}
+      if(d.encoder){encoder=d.encoder;}};
+    pc.ontrack=function(e){vid.srcObject=(e.streams&&e.streams[0])||new MediaStream([e.track]);
+      try{e.receiver.playoutDelayHint=0;}catch(x){} try{e.receiver.jitterBufferTarget=0;}catch(x){}
+      vid.play().catch(function(){});};
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise(function(ok){if(pc.iceGatheringState==="complete")return ok();
+      pc.addEventListener("icegatheringstatechange",function(){if(pc.iceGatheringState==="complete")ok();});setTimeout(ok,2000);});
+    var r=await fetch("/rc/webrtc",{method:"POST",headers:H(),body:JSON.stringify({sdp:pc.localDescription.sdp,type:pc.localDescription.type,w:WV()})});
+    if(r.status===403){rodando=false;aviso('Controle remoto <b>bloqueado</b> no PC.<br>No PC diga: <b>liberar controle remoto</b><br><br><a href="" onclick="location.reload()">Tentar de novo</a>');return "bloq";}
+    if(r.status===401){rodando=false;aviso('Pareamento expirou. <a href="/">Parear de novo</a>');return "bloq";}
+    if(!r.ok)throw 0;
+    await pc.setRemoteDescription(await r.json());
+    var chegou=await new Promise(function(ok){var t=setTimeout(function(){ok(false);},6000);
+      vid.addEventListener("loadeddata",function(){clearTimeout(t);ok(true);},{once:true});});
+    if(!chegou)throw 0;
+    modoVideo=true;vid.style.display="block";tela.style.display="none";desenhaCursor();
+    var qv=0,tv=Date.now();
+    (function conta(){ if(!modoVideo)return; if(vid.requestVideoFrameCallback)vid.requestVideoFrameCallback(function(){qv++;var n=Date.now();
+        if(n-tv>1000){status("ao vivo · "+Math.round(qv*1000/(n-tv))+" qps · "+(hd?"1080p":"720p")+(encoder?" · "+(encoder==="libx264"?"processador":"placa de vídeo"):""),true);qv=0;tv=n;}conta();}); })();
+    pc.addEventListener("connectionstatechange",function(){ if(["failed","disconnected","closed"].indexOf(pc.connectionState)>=0&&modoVideo){
+        modoVideo=false;vid.style.display="none";tela.style.display="block";status("reconectando…",false);rodando=false;setTimeout(conectar,1000);} });
+    return true;
+  }catch(e){ try{pc&&pc.close();}catch(x){} pc=dc=null; return false; } }
+function conectar(){ if(!TOK||rodando)return; rodando=true;
+  tentarVideo().then(function(ok){ if(ok)return; status("modo imagens",true); puxar(); setTimeout(puxar,60); }); }   // reserva: imagens
 /* ---------- coordenadas ---------- */
-function area(){var r=tela.getBoundingClientRect(),iw=tela.naturalWidth||16,ih=tela.naturalHeight||9,esc=Math.min(r.width/iw,r.height/ih);
+function area(){var el=modoVideo?vid:tela,r=el.getBoundingClientRect(),iw=(modoVideo?vid.videoWidth:tela.naturalWidth)||16,
+  ih=(modoVideo?vid.videoHeight:tela.naturalHeight)||9,esc=Math.min(r.width/iw,r.height/ih);
   var w=iw*esc,h=ih*esc;return {x:r.left+(r.width-w)/2,y:r.top+(r.height-h)/2,w:w,h:h};}
 function abs(cx,cy){var a=area();return {x:Math.min(1,Math.max(0,(cx-a.x)/a.w)),y:Math.min(1,Math.max(0,(cy-a.y)/a.h))};}
 function desenhaCursor(){var a=area(),c=$("cur"),h=Math.max(9,Math.min(26,a.w*0.0125));   // tamanho proporcional ao cursor real
@@ -5737,7 +5972,8 @@ function desenhaCursor(){var a=area(),c=$("cur"),h=Math.max(9,Math.min(26,a.w*0.
 addEventListener("resize",desenhaCursor);
 /* ---------- touchpad: arrastar=mover · 1 toque=clique · 2 toques=botão direito · 2 dedos=rolar ---------- */
 var acc={dx:0,dy:0},enviando=false,movendo=false,segurando=false;
-function envia(){ if(enviando||(!acc.dx&&!acc.dy))return; enviando=true; var d=acc; acc={dx:0,dy:0};
+function envia(){ if(canal()){ if(acc.dx||acc.dy){dc.send(JSON.stringify({t:"rel",dx:acc.dx,dy:acc.dy}));acc={dx:0,dy:0};} return; }
+  if(enviando||(!acc.dx&&!acc.dy))return; enviando=true; var d=acc; acc={dx:0,dy:0};
   fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify({t:"rel",dx:d.dx,dy:d.dy})}).then(function(r){return r.json();})
    .then(function(j){enviando=false;if(j&&j.c&&!acc.dx&&!acc.dy){CUR.x=j.c[0];CUR.y=j.c[1];desenhaCursor();}envia();})
    .catch(function(){enviando=false;});}
@@ -5763,7 +5999,8 @@ toq.addEventListener("touchend",function(e){e.preventDefault();
   tapTimer=setTimeout(function(){tapTimer=null;clique("left",extra);},230);},{passive:false});   // 1 toque = clique
 /* ---------- mouse e teclado (outro PC) ---------- */
 var posPend=null,movEnv=false;
-function enviaPos(){ if(movEnv||!posPend)return; movEnv=true; var p=posPend; posPend=null;
+function enviaPos(){ if(canal()&&posPend){var q=posPend;posPend=null;dc.send(JSON.stringify({t:"move",x:q.x,y:q.y}));return;}
+  if(movEnv||!posPend)return; movEnv=true; var p=posPend; posPend=null;
   fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify({t:"move",x:p.x,y:p.y})}).catch(function(){}).then(function(){movEnv=false;enviaPos();});}
 toq.addEventListener("mousemove",function(e){if(ehToque)return;var p=abs(e.clientX,e.clientY);CUR.x=p.x;CUR.y=p.y;desenhaCursor();
   posPend=p;enviaPos();});
@@ -5816,7 +6053,8 @@ kb.addEventListener("blur",function(){if(dockAberto)mostraDock(false);});
 $("bdbl").onclick=function(){ev({t:"dbl"});vibra();};
 $("barr").onclick=function(){segurando=!segurando;this.classList.toggle("on",segurando);ev({t:segurando?"down":"up"});vibra();};
 $("bmodo").onclick=function(){modo=modo==="pad"?"direto":"pad";$("lmodo").textContent=modo==="pad"?"touchpad":"direto";this.classList.toggle("on",modo==="pad");};
-$("bhd").onclick=function(){hd=!hd;this.classList.toggle("on",hd);status(hd?"HD: nitidez máxima":"modo fluido",true);};
+$("bhd").onclick=function(){hd=!hd;this.classList.toggle("on",hd);status(hd?"1080p":"720p (rede fraca)",true);
+  if(modoVideo&&pc){modoVideo=false;try{pc.close();}catch(x){}pc=dc=null;rodando=false;conectar();}};
 $("bfull").onclick=function(){var d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen||function(){}).call(d);
   try{screen.orientation.lock("landscape").catch(function(){});}catch(e){}};
 var ATALHOS=[["Shift+Tab","voltar campo",["shift","tab"]],["Gerenciador","Ctrl+Shift+Esc",["ctrl","shift","esc"]],
@@ -6054,6 +6292,23 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 return self._send(200, api.mobile_merge(body.get("convos") or [], body.get("memories") or [],
                                                         body.get("tarefas") or [], body.get("gastos") or [],
                                                         body.get("lembretes") or []))
+            if u.path == "/rc/webrtc":   # vídeo de verdade (H.264), se a Kemy tiver o módulo
+                if not token_ok(self.headers.get("X-Kemy-Token", "")):
+                    return self._send(401, {"error": "não pareado"})
+                if not api._rc_cfg():
+                    return self._send(403, {"error": "Controle remoto bloqueado no PC."})
+                try:
+                    if getattr(api, "_rtc", None) is None:
+                        api._rtc = KemyRTC(api)
+                    tok = self.headers.get("X-Kemy-Token", "")
+                    resp = api._rtc.oferta(str(body.get("sdp", ""))[:20000], str(body.get("type", "offer")),
+                                           int(body.get("w") or 1920), valido=lambda: token_ok(tok))
+                    api._rc_sinal(self.client_address[0] + " · vídeo")
+                    return self._send(200, resp)
+                except ImportError:
+                    return self._send(501, {"error": "vídeo indisponível nesta versão (usa o modo imagens)"})
+                except Exception as exc:
+                    return self._send(500, {"error": f"vídeo falhou: {str(exc)[:120]}"})
             if u.path == "/rc/ticket":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado"})
@@ -8542,6 +8797,11 @@ class WebApi:
         if not on:
             self._rc_ativo_ate = 0
             self._js("rcBanner(false,'')")
+            try:
+                if getattr(self, "_rtc", None):
+                    self._rtc.fechar_todos()
+            except Exception:
+                pass
 
     def toggle_remoto(self) -> None:
         """Menu › Conexões › Controle remoto: liga (com confirmação) ou desliga."""
@@ -8592,6 +8852,29 @@ class WebApi:
         except Exception:
             from PIL import ImageGrab
             return ImageGrab.grab()
+
+    def _rc_capturar_bruto(self):
+        """(largura, altura, bytes, formato) direto da tela — pro vídeo WebRTC (sem passar por PIL)."""
+        if os.name == "nt" and not getattr(self, "_rc_dpi", False):
+            try:
+                import ctypes
+                ctypes.windll.user32.SetProcessDPIAware()
+            except Exception:
+                pass
+            self._rc_dpi = True
+        try:
+            import mss
+            sct = getattr(self, "_rc_sct_v", None)
+            if sct is None or getattr(self, "_rc_sct_v_thread", None) != threading.get_ident():
+                sct = mss.mss()
+                self._rc_sct_v, self._rc_sct_v_thread = sct, threading.get_ident()
+            shot = sct.grab(sct.monitors[1])
+            self._rc_tela = shot.size
+            return shot.size[0], shot.size[1], shot.bgra, "bgra"
+        except Exception:
+            img = self._rc_capturar().convert("RGB")
+            self._rc_tela = img.size
+            return img.size[0], img.size[1], img.tobytes(), "rgb24"
 
     def _rc_codificar(self, img, largura: int, qualidade: int) -> bytes:
         from PIL import Image

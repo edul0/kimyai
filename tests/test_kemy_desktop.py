@@ -501,6 +501,84 @@ class ConectoresTests(Base):
         srv.shutdown()
 
 
+class VideoRemotoTests(Base):
+    def test_webrtc_h264_quadros_e_entrada(self):
+        try:
+            import asyncio
+            import numpy as np
+            from aiortc import RTCPeerConnection, RTCSessionDescription
+        except ImportError:
+            self.skipTest("aiortc não instalado")
+        import urllib.request
+        o = novo_app(self.cfg)
+        o._js = lambda c: None
+        o.convos, o.active_id = [], None
+        n = [0]
+
+        def bruto():
+            n[0] += 1
+            a = np.zeros((720, 1280, 4), np.uint8)
+            a[:, :, 2] = (n[0] * 9) % 255
+            return 1280, 720, a.tobytes(), "bgra"
+        o._rc_capturar_bruto = bruto
+        o.rc_cursor_norm = lambda: (0.5, 0.5)
+        ev = []
+        o.rc_input = lambda e: (ev.append(e), True)[1]
+        o._mobile_pin, o._mobile_pin_exp, o._mob_tokens = "101010", time.time() + 300, set()
+        o._rc_set(True)
+        port = K.start_mobile_server(o, 18930)
+        base = f"http://127.0.0.1:{port}"
+        tok = json.loads(urllib.request.urlopen(urllib.request.Request(
+            base + "/pair", data=b'{"pin":"101010"}', headers={"Content-Type": "application/json"})).read())["token"]
+        res = {}
+
+        async def cliente():
+            pc = RTCPeerConnection()
+            pc.addTransceiver("video", direction="recvonly")
+            ch = pc.createDataChannel("input")
+            quadros = []
+
+            @pc.on("track")
+            def _t(track):
+                async def ler():
+                    while len(quadros) < 10:
+                        quadros.append(await track.recv())
+                asyncio.ensure_future(ler())
+            await pc.setLocalDescription(await pc.createOffer())
+            while pc.iceGatheringState != "complete":
+                await asyncio.sleep(0.05)
+            corpo = json.dumps({"sdp": pc.localDescription.sdp, "type": "offer", "w": 1280}).encode()
+            resp = await asyncio.get_running_loop().run_in_executor(None, lambda: json.loads(urllib.request.urlopen(
+                urllib.request.Request(base + "/rc/webrtc", data=corpo, headers={"Content-Type": "application/json",
+                                                                               "X-Kemy-Token": tok}), timeout=30).read()))
+            res["h264"] = "H264" in resp["sdp"] and "VP8" not in resp["sdp"]
+            await pc.setRemoteDescription(RTCSessionDescription(**resp))
+            for _ in range(200):
+                if ch.readyState == "open":
+                    break
+                await asyncio.sleep(0.05)
+            ch.send(json.dumps({"t": "click", "b": "left"}))
+            for _ in range(200):
+                if len(quadros) >= 10:
+                    break
+                await asyncio.sleep(0.05)
+            await asyncio.sleep(0.3)
+            res["quadros"] = len(quadros)
+            res["tam"] = (quadros[-1].width, quadros[-1].height) if quadros else None
+            o._rc_set(False)   # bloquear derruba o vídeo
+            for _ in range(60):
+                if pc.connectionState == "closed":
+                    break
+                await asyncio.sleep(0.05)
+            res["fechou"] = pc.connectionState
+            await pc.close()
+        asyncio.run(cliente())
+        self.assertTrue(res["h264"], "tem que negociar H.264 (placa de vídeo / decodificação em hardware)")
+        self.assertGreaterEqual(res["quadros"], 10)
+        self.assertEqual(res["tam"], (1280, 720))
+        self.assertEqual(ev, [{"t": "click", "b": "left"}])
+
+
 class VozTests(unittest.TestCase):
     def test_proxima_frase_gerada_enquanto_a_atual_toca(self):
         import queue
