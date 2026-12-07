@@ -22,6 +22,9 @@ jobs:
 
       - name: Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # o pacote legado 'tools' não existe mais e derrubava o build; só o necessário
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
 
       - name: Gerar wrapper do Gradle (versão fixa)
         working-directory: mobile_app
