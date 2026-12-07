@@ -1038,6 +1038,13 @@
     color:#e6e0ff;font:500 12.5px/1 Inter,system-ui,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,transform .15s}
   .actbtn:hover{background:rgba(157,123,255,.18);border-color:rgba(185,166,255,.6);transform:translateY(-1px)}
   #chat .actrow:not(:last-child){display:none}
+
+  /* controle remoto ativo */
+  .rcban{position:fixed;top:0;left:0;right:0;z-index:200;display:none;align-items:center;gap:10px;padding:9px 16px;
+    background:#b42318;color:#fff;font:600 13px Inter,system-ui,sans-serif;box-shadow:0 6px 24px rgba(180,35,24,.45)}
+  .rcban .rctx{flex:1}
+  .rcban .rcdot{width:9px;height:9px;border-radius:50%;background:#fff;animation:jvBreath 1s ease-in-out infinite}
+  .rcban button{border:1px solid rgba(255,255,255,.6);background:rgba(255,255,255,.15);color:#fff;border-radius:8px;padding:6px 14px;font:700 12.5px inherit;cursor:pointer}
 </style>
 </head>
 <body class="idle">
@@ -2358,6 +2365,15 @@
     itens.forEach(function(it){ var b=document.createElement('button'); b.className='actbtn'; b.textContent=it[0];
       b.title=it[1]; b.onclick=function(){ row.remove(); sugest(it[1]); }; row.appendChild(b); });
     c.appendChild(row); c.scrollTop=c.scrollHeight; }catch(e){} }
+  // ===== CONTROLE REMOTO: aviso vermelho enquanto alguém controla este PC =====
+  var _rcT=null;
+  function rcBanner(on,quem){ var b=document.getElementById('rcBan');
+    if(!b){ b=document.createElement('div'); b.id='rcBan'; b.className='rcban';
+      b.innerHTML='<span class="rcdot"></span><span class="rctx"></span><button onclick="api(\'rc_encerrar\')">Encerrar</button>';
+      document.body.appendChild(b); }
+    b.querySelector('.rctx').textContent='Controle remoto ativo — '+(quem||'aparelho pareado');
+    b.style.display=on?'flex':'none'; clearTimeout(_rcT);
+    if(on) _rcT=setTimeout(function(){ b.style.display='none'; },15000); }
   // ===== JARVIS HUD: relógio (1s) + painéis (5s) =====
   (function(){
     var $=function(id){return document.getElementById(id)};

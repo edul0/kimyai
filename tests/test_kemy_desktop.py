@@ -296,6 +296,20 @@ class CelularTests(Base):
             except urllib.error.HTTPError as e:
                 return e.code, e.read()
         self.assertEqual(req("/sync?since=0")[0], 401)
+        # controle remoto: bloqueado por padrão; só pareado e liberado mexe no PC
+        eventos = []
+        o.rc_frame = lambda w=1280, q=55: b"\xff\xd8jpeg"
+        o.rc_input = lambda ev: (eventos.append(ev), True)[1]
+        tok_rc = json.loads(req("/pair", {"pin": "246810"})[1])["token"]
+        o._mobile_pin, o._mobile_pin_exp = "246810", time.time() + 300   # pareamento acima consumiu o PIN
+        self.assertEqual(req("/rc/input", {"t": "click", "x": .5, "y": .5}, tok=tok_rc)[0], 403)
+        self.assertEqual(req("/rc/input", {"t": "click", "x": .5, "y": .5})[0], 401)
+        o._rc_set(True)
+        self.assertEqual(req("/rc/input", {"t": "click", "x": .5, "y": .5}, tok=tok_rc)[0], 200)
+        self.assertEqual(req("/rc/frame", tok=tok_rc)[0], 200)
+        self.assertEqual(eventos, [{"t": "click", "x": .5, "y": .5}])
+        o._rc_set(False)
+        self.assertEqual(req("/rc/frame", tok=tok_rc)[0], 403)
         for host, esperado in (("100.101.5.6", 200), ("meupc.tail1234.ts.net", 200), ("site-malicioso.com", 403)):
             r0 = urllib.request.Request(base + "/", headers={"Host": host})
             try:

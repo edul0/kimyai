@@ -5490,6 +5490,84 @@ MOBILE_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 </script></body></html>"""
 
 
+RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0d0d10"><title>Kemy · Controle remoto</title>
+<style>
+ *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;background:#0d0d10;color:#ececf1;
+   font:14px Inter,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:none}
+ #wrap{position:absolute;inset:0 0 56px 0;display:flex;align-items:center;justify-content:center}
+ #tela{max-width:100%;max-height:100%;user-select:none;-webkit-user-drag:none;cursor:crosshair;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
+ #bar{position:absolute;left:0;right:0;bottom:0;height:56px;display:flex;gap:6px;align-items:center;padding:6px 8px;overflow-x:auto;
+   background:#121217;border-top:1px solid rgba(255,255,255,.08)}
+ #bar button{flex:none;height:40px;min-width:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(157,123,255,.3);
+   background:rgba(157,123,255,.08);color:#e6e0ff;font:600 13px inherit}
+ #bar button.on{background:#8461f5;color:#fff}
+ #st{position:absolute;top:8px;left:8px;padding:5px 10px;border-radius:999px;background:rgba(0,0,0,.6);font-size:12px;color:#b8b6c4}
+ #kb{position:absolute;opacity:0;left:-1000px;top:0;width:10px}
+ #msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:24px;color:#b8b6c4}
+ #msg a{color:#b9a6ff}
+</style></head><body>
+<div id="wrap"><img id="tela" alt=""></div><div id="st">conectando…</div>
+<script>if(window.innerHeight>window.innerWidth)setTimeout(function(){var s=document.getElementById("st");if(s&&s.textContent.indexOf("ao vivo")>=0)s.textContent+=" · vire o celular de lado pra tela cheia";},2500);</script>
+<div id="msg"></div><input id="kb" autocapitalize="off" autocomplete="off" autocorrect="off">
+<div id="bar">
+ <button onclick="tecl()">⌨</button><button onclick="k(['enter'])">Enter</button><button onclick="k(['backspace'])">⌫</button>
+ <button onclick="k(['esc'])">Esc</button><button onclick="k(['tab'])">Tab</button><button onclick="k(['alt','tab'])">Alt+Tab</button>
+ <button onclick="k(['win'])">⊞</button><button onclick="k(['ctrl','c'])">Ctrl+C</button><button onclick="k(['ctrl','v'])">Ctrl+V</button>
+ <button onclick="k(['ctrl','z'])">Ctrl+Z</button><button id="bdir" onclick="dir=!dir;this.classList.toggle('on',dir)">Botão dir.</button>
+ <button onclick="k(['voldown'])">Vol−</button><button onclick="k(['volup'])">Vol+</button><button onclick="k(['playpause'])">⏯</button>
+ <button id="bq" onclick="hq=!hq;this.classList.toggle('on',hq)">HD</button>
+ <button onclick="document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()">⛶</button>
+</div>
+<script>
+ var TOK=localStorage.getItem("kemy_tok")||"",tela=document.getElementById("tela"),st=document.getElementById("st"),dir=false,hq=false,url0=null;
+ function aviso(h){var m=document.getElementById("msg");m.innerHTML=h;m.style.display="flex";}
+ if(!TOK)aviso('Este aparelho ainda não está pareado.<br><br><a href="/">Parear com o PIN</a> e depois volte em /rc');
+ function H(){return {"Content-Type":"application/json","X-Kemy-Token":TOK};}
+ function ev(o){return fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify(o)}).catch(function(){});}
+ function k(keys){ev({t:"keys",keys:keys});}
+ var ms=0;
+ function quadro(){ if(!TOK)return; var t0=Date.now(),W=Math.min(1920,Math.round((window.innerWidth||1280)*(window.devicePixelRatio||1)*(hq?1:.75)));
+   fetch("/rc/frame?w="+W+"&q="+(hq?75:50),{headers:H()}).then(function(r){
+     if(r.status===403){return r.json().then(function(d){aviso((d.error||"Bloqueado")+"<br><br>No PC diga: <b>liberar controle remoto</b>");throw 0;});}
+     if(r.status===401){aviso('Pareamento expirou. <a href="/">Parear de novo</a>');throw 0;}
+     if(!r.ok)throw 1;return r.blob();})
+   .then(function(b){var u=URL.createObjectURL(b);tela.onload=function(){if(url0)URL.revokeObjectURL(url0);url0=u;};tela.src=u;
+     ms=Date.now()-t0;st.textContent="ao vivo · "+Math.round(1000/Math.max(ms,140))+" fps";setTimeout(quadro,Math.max(0,140-ms));})
+   .catch(function(e){if(e===0)return;st.textContent="reconectando…";setTimeout(quadro,1500);});}
+ function pos(cx,cy){var r=tela.getBoundingClientRect();return {x:(cx-r.left)/r.width,y:(cy-r.top)/r.height};}
+ // ---- mouse (outro PC)
+ var ultMove=0;
+ tela.addEventListener("mousemove",function(e){var n=Date.now();if(n-ultMove<30)return;ultMove=n;var p=pos(e.clientX,e.clientY);ev({t:"move",x:p.x,y:p.y});});
+ tela.addEventListener("mousedown",function(e){e.preventDefault();var p=pos(e.clientX,e.clientY);ev({t:"down",b:e.button===2?"right":"left",x:p.x,y:p.y});});
+ tela.addEventListener("mouseup",function(e){e.preventDefault();var p=pos(e.clientX,e.clientY);ev({t:"up",b:e.button===2?"right":"left",x:p.x,y:p.y});});
+ tela.addEventListener("contextmenu",function(e){e.preventDefault();});
+ tela.addEventListener("wheel",function(e){e.preventDefault();ev({t:"scroll",dy:-e.deltaY});},{passive:false});
+ document.addEventListener("keydown",function(e){ if(document.activeElement===document.getElementById("kb"))return;
+   var mapa={Enter:"enter",Backspace:"backspace",Tab:"tab",Escape:"esc",ArrowLeft:"left",ArrowRight:"right",ArrowUp:"up",ArrowDown:"down",Delete:"delete",Home:"home",End:"end",PageUp:"pageup",PageDown:"pagedown",F5:"f5"};
+   if(e.ctrlKey||e.altKey||e.metaKey){var c=e.key.toLowerCase();if(c.length===1){e.preventDefault();k([e.ctrlKey?"ctrl":e.altKey?"alt":"win",c]);}return;}
+   if(mapa[e.key]){e.preventDefault();k([mapa[e.key]]);}else if(e.key.length===1){e.preventDefault();ev({t:"text",s:e.key});}});
+ // ---- toque (celular): toque=clique, segurar=botão direito, arrastar=move, 2 dedos=rolar
+ var t0=null,moveu=false,segura=null,ultY=null;
+ tela.addEventListener("touchstart",function(e){e.preventDefault();if(e.touches.length===2){ultY=(e.touches[0].clientY+e.touches[1].clientY)/2;return;}
+   var t=e.touches[0];t0={x:t.clientX,y:t.clientY,ts:Date.now()};moveu=false;
+   segura=setTimeout(function(){var p=pos(t0.x,t0.y);ev({t:"click",b:"right",x:p.x,y:p.y});t0=null;},550);},{passive:false});
+ tela.addEventListener("touchmove",function(e){e.preventDefault();
+   if(e.touches.length===2&&ultY!==null){var y=(e.touches[0].clientY+e.touches[1].clientY)/2;ev({t:"scroll",dy:(y-ultY)*6});ultY=y;return;}
+   if(!t0)return;var t=e.touches[0];if(Math.abs(t.clientX-t0.x)+Math.abs(t.clientY-t0.y)>8){moveu=true;clearTimeout(segura);}
+   var n=Date.now();if(n-ultMove<40)return;ultMove=n;var p=pos(t.clientX,t.clientY);ev({t:"move",x:p.x,y:p.y});},{passive:false});
+ tela.addEventListener("touchend",function(e){e.preventDefault();clearTimeout(segura);if(e.touches.length===0)ultY=null;
+   if(t0&&!moveu){var p=pos(t0.x,t0.y);ev({t:"click",b:dir?"right":"left",x:p.x,y:p.y});}t0=null;},{passive:false});
+ // ---- teclado do celular
+ var kb=document.getElementById("kb");
+ function tecl(){kb.value="";kb.focus();}
+ kb.addEventListener("input",function(){if(kb.value){ev({t:"text",s:kb.value});kb.value="";}});
+ kb.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();k(["enter"]);}else if(e.key==="Backspace"&&!kb.value){e.preventDefault();k(["backspace"]);}});
+ quadro();
+</script></body></html>"""
+
+
 def start_mobile_server(api, port: int = 8800) -> int | None:
     """Sobe um servidor na REDE LOCAL (0.0.0.0): o celular vê a conversa do PC em TEMPO REAL, pede coisas
     que a Kemy executa NO PC e recebe os arquivos. Pareamento por PIN de 6 dígitos (com bloqueio por
@@ -5548,6 +5626,21 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
             if u.path == "/manifest.json":
                 return self._send(200, {"name": "Kemy", "short_name": "Kemy", "display": "standalone",
                                         "background_color": "#0d0d10", "theme_color": "#0d0d10", "start_url": "/"})
+            if u.path == "/rc":
+                return self._send(200, RC_PAGE, "text/html; charset=utf-8")
+            if u.path == "/rc/frame":
+                if not token_ok(self.headers.get("X-Kemy-Token", "")):
+                    return self._send(401, {"error": "não pareado"})
+                if not api._rc_cfg():
+                    return self._send(403, {"error": "Controle remoto bloqueado no PC."})
+                ua = re.sub(r"[^\w ./;()-]", "", self.headers.get("User-Agent", ""))[:40]
+                api._rc_sinal(f"{self.client_address[0]} · {ua}")
+                try:
+                    w = int((q.get("w") or ["1280"])[0])
+                    qual = int((q.get("q") or ["55"])[0])
+                    return self._send(200, api.rc_frame(w, qual), "image/jpeg")
+                except Exception:
+                    return self._send(500, {"error": "não consegui capturar a tela"})
             if u.path == "/sync":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado"})
@@ -5626,6 +5719,16 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 return self._send(200, api.mobile_merge(body.get("convos") or [], body.get("memories") or [],
                                                         body.get("tarefas") or [], body.get("gastos") or [],
                                                         body.get("lembretes") or []))
+            if u.path == "/rc/input":
+                if not token_ok(self.headers.get("X-Kemy-Token", "")):
+                    return self._send(401, {"error": "não pareado"})
+                if not api._rc_cfg():
+                    return self._send(403, {"error": "Controle remoto bloqueado no PC."})
+                api._rc_sinal(self.client_address[0])
+                try:
+                    return self._send(200, {"ok": api.rc_input(body)})
+                except Exception:
+                    return self._send(200, {"ok": False})
             if u.path == "/ask":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "Celular não pareado. Digite o PIN de novo.", "auth": True})
@@ -7753,6 +7856,153 @@ class WebApi:
              "keys": list(getattr(L, "cerebras_keys", []) or [])[:3], "model": (L.cerebras_fast or [""])[0]},
             {"nome": "gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
              "keys": list(getattr(L, "gemini_keys", []) or [])[:3], "model": (L.gemini_models or [""])[0]}]}
+
+    # ===================== CONTROLE REMOTO (estilo AnyDesk): ver e mexer no PC pelo celular/outro PC =====================
+    # Desligado por padrão. Liberado no PC ('liberar controle remoto'); só aparelhos pareados; o PC mostra aviso
+    # vermelho com 'Encerrar' enquanto alguém controla.
+    def _rc_cfg(self) -> bool:
+        try:
+            return bool(json.loads((config_dir() / "kemy_remoto.json").read_text(encoding="utf-8")).get("liberado"))
+        except Exception:
+            return False
+
+    def _rc_set(self, on: bool) -> None:
+        try:
+            (config_dir() / "kemy_remoto.json").write_text(json.dumps({"liberado": bool(on)}), encoding="utf-8")
+        except Exception:
+            pass
+        if not on:
+            self._rc_ativo_ate = 0
+            self._js("rcBanner(false,'')")
+
+    def rc_encerrar(self) -> None:
+        """Botão 'Encerrar' do aviso vermelho: derruba a sessão e bloqueia até liberar de novo."""
+        self._rc_set(False)
+        self._msg("sys", "Controle remoto encerrado e bloqueado. Pra liberar de novo: 'liberar controle remoto'.", store=False)
+
+    def _rc_sinal(self, quem: str) -> None:
+        """Marca sessão ativa (aviso no PC). Avisa uma vez quando começa."""
+        agora = time.time()
+        if agora > getattr(self, "_rc_ativo_ate", 0):
+            self._msg("sys", f"Controle remoto ATIVO — {quem}", store=False)
+        self._rc_ativo_ate = agora + 12
+        if agora - getattr(self, "_rc_banner_ts", 0) > 3:
+            self._rc_banner_ts = agora
+            self._js(f"rcBanner(true,{json.dumps(quem)})")
+
+    def rc_frame(self, largura: int = 1280, qualidade: int = 55) -> bytes:
+        from PIL import ImageGrab
+        import io
+        if os.name == "nt" and not getattr(self, "_rc_dpi", False):
+            try:
+                import ctypes
+                ctypes.windll.user32.SetProcessDPIAware()
+            except Exception:
+                pass
+            self._rc_dpi = True
+        img = ImageGrab.grab()
+        self._rc_tela = img.size
+        largura = max(480, min(1920, int(largura)))
+        if img.size[0] > largura:
+            img = img.resize((largura, int(img.size[1] * largura / img.size[0])))
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, "JPEG", quality=max(25, min(85, int(qualidade))))
+        return buf.getvalue()
+
+    _RC_VK = {"enter": 0x0D, "backspace": 0x08, "tab": 0x09, "esc": 0x1B, "space": 0x20, "left": 0x25, "up": 0x26,
+              "right": 0x27, "down": 0x28, "delete": 0x2E, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
+              "win": 0x5B, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "f4": 0x73, "f5": 0x74, "f11": 0x7A,
+              "volup": 0xAF, "voldown": 0xAE, "mute": 0xAD, "playpause": 0xB3,
+              **{c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz0123456789"}}
+
+    def rc_input(self, ev: dict) -> bool:
+        """Aplica um evento de mouse/teclado vindo do controle remoto (Windows)."""
+        if os.name != "nt":
+            return False
+        import ctypes
+        u = ctypes.windll.user32
+        w, h = getattr(self, "_rc_tela", (u.GetSystemMetrics(0), u.GetSystemMetrics(1)))
+        t = str(ev.get("t", ""))
+
+        def pos():
+            try:
+                x = min(1.0, max(0.0, float(ev.get("x"))))
+                y = min(1.0, max(0.0, float(ev.get("y"))))
+                u.SetCursorPos(int(x * (w - 1)), int(y * (h - 1)))
+            except (TypeError, ValueError):
+                pass
+        if t == "move":
+            pos()
+        elif t in ("click", "dbl", "down", "up"):
+            pos()
+            dir_ = ev.get("b") == "right"
+            dn, upf = (0x0008, 0x0010) if dir_ else (0x0002, 0x0004)
+            if t == "down":
+                u.mouse_event(dn, 0, 0, 0, 0)
+            elif t == "up":
+                u.mouse_event(upf, 0, 0, 0, 0)
+            else:
+                for _ in range(2 if t == "dbl" else 1):
+                    u.mouse_event(dn, 0, 0, 0, 0)
+                    u.mouse_event(upf, 0, 0, 0, 0)
+        elif t == "scroll":
+            try:
+                u.mouse_event(0x0800, 0, 0, int(max(-2400, min(2400, float(ev.get("dy", 0))))), 0)
+            except (TypeError, ValueError):
+                pass
+        elif t == "keys":   # combinação: ["ctrl","c"] / ["alt","tab"] / ["enter"]
+            vks = [self._RC_VK.get(str(k).lower()) for k in (ev.get("keys") or [])[:4]]
+            if not vks or None in vks:
+                return False
+            for vk in vks:
+                u.keybd_event(vk, 0, 0, 0)
+            for vk in reversed(vks):
+                u.keybd_event(vk, 0, 0x0002, 0)
+        elif t == "text":
+            from ctypes import wintypes
+
+            class KI(ctypes.Structure):
+                _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                            ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong))]
+
+            class INP(ctypes.Structure):
+                class _U(ctypes.Union):
+                    _fields_ = [("ki", KI), ("pad", ctypes.c_byte * 32)]
+                _anonymous_ = ("u",)
+                _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+            for ch in str(ev.get("s", ""))[:500]:
+                for code in ([ord(ch)] if ord(ch) < 0x10000 else []):
+                    for flags in (0x0004, 0x0004 | 0x0002):   # KEYEVENTF_UNICODE (+KEYUP)
+                        i = INP(type=1)
+                        i.ki = KI(0, code, flags, 0, None)
+                        u.SendInput(1, ctypes.byref(i), ctypes.sizeof(INP))
+        else:
+            return False
+        return True
+
+    def _maybe_remoto(self, text: str) -> bool:
+        t = self._norm(text)
+        trat = self._tratamento()
+        fim = f", {trat}." if trat else "."
+        if re.fullmatch(r"(?:kemy )?(?:libera|liberar|ativa|ativar|liga|ligar|permite|permitir)(?: o)? (?:controle|acesso) remoto", t):
+            if not self._confirma("Liberar controle remoto?",
+                                  "Aparelhos PAREADOS (celular/outro PC) vão poder VER a tela e MEXER no mouse e teclado "
+                                  "deste PC — inclusive quando você não estiver aqui.\n\nEnquanto alguém controlar, aparece "
+                                  "um aviso vermelho com botão Encerrar. Pra desligar: 'bloquear controle remoto'.\n\nOK = liberar."):
+                self._say_reply("Ok, controle remoto continua bloqueado" + fim)
+                return True
+            self._rc_set(True)
+            if not self._mobile_port:
+                self.connect_mobile()
+            url = f"http://{tailscale_ip() or lan_ip()}:{self._mobile_port}/rc" if self._mobile_port else ""
+            self._say_reply("Controle remoto liberado" + fim + (f" No celular ou outro PC (pareado), abra: {url}" if url else ""))
+            return True
+        if re.fullmatch(r"(?:kemy )?(?:bloqueia|bloquear|desativa|desativar|desliga|desligar|encerra|encerrar|tira)(?: o)? "
+                        r"(?:controle|acesso) remoto", t):
+            self._rc_set(False)
+            self._say_reply("Controle remoto bloqueado" + fim)
+            return True
+        return False
 
     # ===================== CELULAR SINCRONIZADO (tempo real) + ENTREGA DE ARQUIVOS =====================
     def _feed(self, ev: dict) -> None:
@@ -10747,6 +10997,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             self._mobile_pin = ""
             self._say_reply("Desconectei todos os celulares. Pra parear de novo: menu › Conexões › Celular.")
             return
+        if self._maybe_remoto(text):   # 'liberar controle remoto' / 'bloquear controle remoto'
+            return
         if self._maybe_send_to_phone(text):   # 'manda pro celular' / 'manda o projeto pro celular' / 'manda o arquivo 2 pro celular'
             return
         if self._maybe_learn(text):   # "lembre que ...", "de agora em diante ..."
@@ -11808,7 +12060,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             "**Celular**\n"
             "- Menu › Conexões › Celular: a conversa fica igual no PC e no celular, em tempo real\n"
             "- Pelo celular você pede e eu faço no PC; 'manda pro celular' / 'manda o projeto pro celular'\n"
-            "- 'inicia com o windows' — eu abro sozinha quando o PC liga (o celular sempre me acha)\n\n"
+            "- 'inicia com o windows' — eu abro sozinha quando o PC liga (o celular sempre me acha)\n"
+            "- 'liberar controle remoto' — ver e mexer no PC pelo celular ou outro PC (estilo AnyDesk)\n\n"
             "**Dia a dia**\n"
             "- 'toca Tim Maia acenda o farol', 'notícias', 'clima', 'dólar', 'bom dia' (resumo do dia)\n"
             "- Lista de tarefas: 'tarefa: pagar a luz', 'minhas tarefas', 'terminei a 2'\n"
