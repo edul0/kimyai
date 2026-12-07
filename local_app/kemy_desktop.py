@@ -17447,5 +17447,32 @@ def main() -> int:
     return 0
 
 
+def _autoteste() -> int:
+    """'KemyDesktop.exe --autoteste': confere que o Python embutido e os módulos principais carregam
+    (o CI roda isso no .exe gerado ANTES de publicar). Escreve o resultado em kemy_autoteste.txt."""
+    linhas, ok = [f"python {sys.version.split()[0]}"], True
+    for mod in ("webview", "PIL", "numpy", "mss", "av", "aiortc", "speech_recognition"):
+        try:
+            __import__(mod)
+            linhas.append(f"ok {mod}")
+        except Exception as exc:
+            linhas.append(f"FALHA {mod}: {exc!r}"[:300])
+            ok = ok and mod not in ("webview", "PIL")   # essenciais: sem eles a Kemy não abre
+    try:
+        import av
+        linhas.append("h264: " + ",".join(c for c in ("h264_nvenc", "h264_qsv", "h264_amf", "libx264")
+                                          if c in av.codecs_available))
+    except Exception:
+        pass
+    linhas.append("RESULTADO " + ("OK" if ok else "FALHOU"))
+    try:
+        (Path(sys.executable).parent / "kemy_autoteste.txt").write_text("\n".join(linhas), encoding="utf-8")
+    except Exception:
+        pass
+    return 0 if ok else 1
+
+
 if __name__ == "__main__":
+    if "--autoteste" in sys.argv:
+        raise SystemExit(_autoteste())
     raise SystemExit(main())

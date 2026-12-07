@@ -86,6 +86,19 @@ jobs:
         shell: pwsh
         run: .\local_app\build_exe.ps1
 
+      # Trava final: abre o .exe GERADO e confere que o Python embutido inicia (evita publicar versão que não abre)
+      - name: Smoke test do .exe
+        shell: pwsh
+        run: |
+          $exe = "dist/KemyDesktop/KemyDesktop.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList "--autoteste" -PassThru
+          if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; Write-Error "o .exe travou ao iniciar (provável erro do Python embutido)"; exit 1 }
+          $out = "dist/KemyDesktop/kemy_autoteste.txt"
+          if (-not (Test-Path $out)) { Write-Error "o .exe não iniciou o Python (sem kemy_autoteste.txt)"; exit 1 }
+          Get-Content $out
+          Remove-Item $out
+          if ($p.ExitCode -ne 0) { Write-Error "autoteste falhou (código $($p.ExitCode))"; exit 1 }
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
