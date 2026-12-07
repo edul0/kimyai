@@ -224,12 +224,23 @@ function listas(txt,n){
   return false;}
 
 /* ============ PC: pedidos, fila e sincronização ============ */
+async function acompanharPc(seq){   // mostra AO VIVO o que o PC vai respondendo (long-poll de ~20s)
+  var fim=Date.now()+180000,viuResposta=false;
+  while(Date.now()<fim){var r=await chama("pc",["GET","/sync?since="+seq,""]);if(r.st!==200)break;
+    var d={};try{d=JSON.parse(r.body);}catch(e){break;}seq=d.seq||seq;
+    (d.events||[]).forEach(function(e){
+      if(e.k==="msg"&&e.r==="kemy"&&e.t){add("kemy",e.t);viuResposta=true;if(ultimaFoiVoz&&P.falar)N.speak(e.t.replace(/\*\*/g,"").slice(0,600));}
+      else if(e.k==="msg"&&e.r==="sys"&&e.t)bolha("sys",e.t);
+      else if(e.k==="file")bolha("sys","Arquivo pronto no PC: "+e.name+" (abra pelo navegador do celular pra baixar)");});
+    status(d.busy?"trabalhando no PC…":"");if(viuResposta&&!d.busy)break;}
+  status();}
 async function pedirAoPc(txt){ocupado=true;status("fazendo no PC…");
+  var r0=await chama("pc",["GET","/sync?since=0",""]);var seq0=0;try{seq0=JSON.parse(r0.body).seq||0;}catch(e){}
   var r=await chama("pc",["POST","/ask",JSON.stringify({text:txt})]);ocupado=false;
   if(r.st!==200){P.fila.push({t:txt,ts:Date.now()});salva();responde("Não consegui falar com o PC agora — coloquei na fila.");status();return;}
   var d={};try{d=JSON.parse(r.body);}catch(e){}
   if(d.error){responde(d.error);status();return;}
-  responde("Mandei pro PC. A resposta chega aqui quando eu sincronizar.");setTimeout(function(){sincronizar(false);},6000);status();}
+  bolha("sys","Fazendo no PC…");ultimaFoiVoz=porVoz;porVoz=false;await acompanharPc(seq0);}
 async function sincronizar(manual){var info=JSON.parse(N.pcInfo()||"{}");if(!info.url){pcOn=false;status();if(manual)responde("Pareie com o PC em ⚙ primeiro.");return;}
   var corpo={convos:P.convos.map(function(c){return {id:c.id,title:c.title,log:c.log.slice(-200).map(function(m){return {r:m.r,t:m.t};})};}),memories:P.memNovas,
     tarefas:P.tarefas,gastos:P.gastos,lembretes:(P.lembretes||[]).filter(function(l){return l.ts>Date.now();})};
