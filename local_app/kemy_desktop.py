@@ -7286,6 +7286,48 @@ class WebApi:
         threading.Thread(target=_run, daemon=True).start()
         return True
 
+    # ===================== MODO FOCO (pomodoro) =====================
+    def _maybe_focus(self, text: str) -> bool:
+        t = self._norm(text)
+        if not t or len(t) > 90:
+            return False
+        trat = self._tratamento()
+        fim = f", {trat}." if trat else "."
+        if re.fullmatch(r"(?:sai(?:r)?|para(?:r)?|cancela(?:r)?|encerra(?:r)?|termina(?:r)?|desliga(?:r)?) (?:do |o )?(?:modo )?foco|"
+                        r"acabou o foco", t):
+            if time.time() < getattr(self, "focus_until", 0):
+                self.focus_until = 0
+                self.quiet_until = 0
+                self._focus_gen = getattr(self, "_focus_gen", 0) + 1
+                self._say_reply("Saí do modo foco" + fim)
+                return True
+            return False
+        m = re.fullmatch(r"(?:kemy )?(?:(?:ativa|liga|entra|inicia|comeca|bora)\w*(?: no| o| em)? )?(?:modo )?(?:foco|pomodoro|concentracao)"
+                         r"(?: (?:de |por |em )?(\d{1,3}) ?(?:min|minutos|m)?)?(?: (com|sem) (?:musica|lofi|som))?", t)
+        if not m:
+            return False
+        mins = max(5, min(180, int(m.group(1) or 25)))
+        com_musica = m.group(2) == "com"
+        agora = time.time()
+        self.focus_until = agora + mins * 60
+        self.quiet_until = max(getattr(self, "quiet_until", 0), self.focus_until)
+        self._focus_gen = gen = getattr(self, "_focus_gen", 0) + 1
+        pend = self._todo_pendentes()
+        dica = f" Sugestão de foco: “{pend[0]['txt']}”." if pend else ""
+        self._say_reply(f"Modo foco por {mins} minutos{fim} Fico quietinha até lá.{dica}")
+        if com_musica:
+            threading.Thread(target=lambda: self._try_play_intent("toca lofi hip hop para estudar"), daemon=True).start()
+
+        def _fim():
+            if getattr(self, "_focus_gen", 0) != gen:
+                return
+            self.focus_until = 0
+            self.quiet_until = 0
+            self._say_reply(f"Fim do foco de {mins} minutos{fim} Levanta, bebe uma água — pausa de 5 minutos.")
+            self._actions([("Mais 25 min", "modo foco 25"), ("Minhas tarefas", "minhas tarefas")])
+        threading.Timer(mins * 60, _fim).start()
+        return True
+
     # ===================== LISTA DE TAREFAS pessoal (gerenciada por voz/texto) =====================
     def _todo_load(self) -> list:
         try:
@@ -7473,6 +7515,13 @@ class WebApi:
         if last:
             d["ia"] = {"prov": last[0], "ms": int(last[2])}
         d["modo"] = "TRABALHO" if getattr(self, "work_mode", False) else ("SILÊNCIO" if agora < getattr(self, "quiet_until", 0) else "")
+        if agora < getattr(self, "focus_until", 0):
+            d["modo"] = f"FOCO · {int((self.focus_until - agora) // 60) + 1} min"
+        try:
+            pend = self._todo_pendentes()
+            d["tarefas"] = {"n": len(pend), "prim": (pend[0]["txt"][:30] if pend else "")}
+        except Exception:
+            pass
         try:
             du = shutil.disk_usage(os.path.expanduser("~"))
             d["disco"] = int(100 * du.used / du.total); d["disco_livre"] = int(du.free // (1024 ** 3))
@@ -9943,6 +9992,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             return
         if self._maybe_todo(text):   # lista de tarefas: 'tarefa: pagar a luz', 'minhas tarefas', 'terminei a 2'
             return
+        if self._maybe_focus(text):   # 'modo foco 25 min com música' / 'sai do foco'
+            return
         if self._maybe_learn(text):   # "lembre que ...", "de agora em diante ..."
             self._state("idle")
             return
@@ -11002,6 +11053,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             "**Dia a dia**\n"
             "- 'toca Tim Maia acenda o farol', 'notícias', 'clima', 'dólar', 'bom dia' (resumo do dia)\n"
             "- Lista de tarefas: 'tarefa: pagar a luz', 'minhas tarefas', 'terminei a 2'\n"
+            "- 'modo foco 25 minutos com música' — fico quieta e te aviso quando acabar\n"
             "- Lembretes, agenda, rotinas ('quando eu disser X, faça Y'), palmas pra me chamar\n"
             "- 'vê minha tela', 'pesquisa profunda: ...', 'pensa bem: ...' (resposta caprichada)\n\n"
             "**Memória**\n"
