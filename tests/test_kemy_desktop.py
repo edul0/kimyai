@@ -265,7 +265,7 @@ class CelularTests(Base):
             o._msg("kemy", "Feito no PC.")
             o._deliver(arq)
         o.send_text = pc_executa
-        o._mobile_pin, o._mob_tokens = "246810", set()
+        o._mobile_pin, o._mobile_pin_exp, o._mob_tokens = "246810", time.time() + 300, set()
         port = K.start_mobile_server(o, 18850)
         base = f"http://127.0.0.1:{port}"
 
@@ -293,10 +293,10 @@ class CelularTests(Base):
         evs = o.feed_since(d["seq"])
         self.assertIn("Feito no PC.", [e.get("t") for e in evs])
         f = next(e for e in evs if e["k"] == "file")
-        st, dados = req(f"/file?id={f['id']}&t={tok}")
+        st, dados = req(f"/file?id={f['id']}")
         self.assertEqual((st, len(dados)), (200, 500))
-        self.assertEqual(req(f"/file?id=../../etc/passwd&t={tok}")[0], 404)
-        self.assertEqual(req(f"/file?id={f['id']}&t=errado")[0], 401)
+        self.assertEqual(req("/file?id=../../etc/passwd")[0], 404)
+        self.assertIn("error", json.loads(req("/pair", {"pin": "246810"})[1]), "PIN tem que ser de uso único")
 
 
 class VozTests(unittest.TestCase):

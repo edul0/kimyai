@@ -5441,7 +5441,7 @@ MOBILE_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
    if(e.k==="msg"){var d=el("div","m "+(e.r==="user"?"user":e.r==="kemy"?"kemy":"sys"));d.innerHTML=md(e.t);log.appendChild(d);}
    else if(e.k==="acts"){var old=log.querySelector(".acts");if(old)old.remove();var a=el("div","acts");
      e.itens.forEach(function(it){var b=el("button");b.textContent=it[0];b.onclick=function(){a.remove();send(it[1]);};a.appendChild(b);});log.appendChild(a);}
-   else if(e.k==="file"){var f=el("a","file");f.href="/file?id="+encodeURIComponent(e.id)+"&t="+encodeURIComponent(TOK);
+   else if(e.k==="file"){var f=el("a","file");f.href="/file?id="+encodeURIComponent(e.id);
      f.setAttribute("download",e.name);var kb=e.size>1048576?(e.size/1048576).toFixed(1)+" MB":Math.max(1,Math.round(e.size/1024))+" KB";
      f.innerHTML="<span>⬇</span><div><b></b><small>"+kb+" · toque pra baixar</small></div>";f.querySelector("b").textContent=e.name;log.appendChild(f);}
    fim();}
@@ -5478,6 +5478,12 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
     from urllib.parse import parse_qs, urlparse
 
     falhas = {}   # ip -> [tentativas, bloqueado_ate]
+    trava = threading.Lock()
+    erros_total = [0]
+
+    def host_ok(h: str) -> bool:
+        h = (h or "").split(":")[0].strip("[]").lower()
+        return h in ("127.0.0.1", "localhost", lan_ip()) or bool(re.fullmatch(r"(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.[\d.]+", h))
 
     def token_ok(tok: str) -> bool:
         return bool(tok) and any(secrets.compare_digest(tok, t) for t in list(getattr(api, "_mob_tokens", set())))
@@ -5512,6 +5518,8 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 return {}
 
         def do_GET(self):
+            if not host_ok(self.headers.get("Host", "")):
+                return self._send(403, {"error": "host inválido"})
             u = urlparse(self.path)
             q = parse_qs(u.query)
             if u.path == "/manifest.json":
@@ -5538,9 +5546,10 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 return self._send(200, {"events": evs, "seq": max([since] + [e["seq"] for e in evs]),
                                         "busy": bool(api.busy), "title": it.get("title", "")})
             if u.path == "/file":
-                if not token_ok((q.get("t") or [""])[0]):
-                    return self._send(401, {"error": "não pareado"})
-                p = getattr(api, "_mob_files", {}).get((q.get("id") or [""])[0])
+                fid = (q.get("id") or [""])[0]
+                reg = next((v for k, v in list(getattr(api, "_mob_files", {}).items())
+                            if secrets.compare_digest(k, fid)), None) if fid else None
+                p = reg[0] if reg and time.time() < reg[1] else None
                 if not p or not os.path.isfile(p) or os.path.getsize(p) > 300 * 1024 * 1024:
                     return self._send(404, {"error": "arquivo indisponível"})
                 nome = re.sub(r'[^\w .()\-]+', "_", os.path.basename(p))[:120] or "arquivo"
@@ -5551,24 +5560,36 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
             return self._send(200, MOBILE_PAGE, "text/html; charset=utf-8")
 
         def do_POST(self):
+            if not host_ok(self.headers.get("Host", "")):
+                return self._send(403, {"error": "host inválido"})
             u = urlparse(self.path)
             ip = self.client_address[0]
             body = self._json()
             if u.path == "/pair":
-                n, ate = falhas.get(ip, [0, 0])
-                if time.time() < ate:
-                    return self._send(429, {"error": f"Muitas tentativas. Aguarde {int(ate - time.time()) // 60 + 1} min."})
-                pin = str(getattr(api, "_mobile_pin", ""))
-                if pin and secrets.compare_digest(str(body.get("pin", "")), pin):
-                    falhas.pop(ip, None)
+                with trava:
+                    n, ate = falhas.get(ip, [0, 0])
+                    if time.time() < ate:
+                        return self._send(429, {"error": f"Muitas tentativas. Aguarde {int(ate - time.time()) // 60 + 1} min."})
+                    pin = str(getattr(api, "_mobile_pin", ""))
+                    valido = pin and time.time() < getattr(api, "_mobile_pin_exp", 0)
+                    certo = bool(valido) and secrets.compare_digest(str(body.get("pin", "")), pin)
+                    if certo:
+                        api._mobile_pin = ""   # uso único
+                        falhas.pop(ip, None)
+                    else:
+                        n += 1
+                        falhas[ip] = [n, time.time() + 300 if n >= 5 else 0]
+                        erros_total[0] += 1
+                        if erros_total[0] >= 10:   # muitos erros no geral: PIN morre, precisa gerar outro no PC
+                            api._mobile_pin, erros_total[0] = "", 0
+                if certo:
                     tok = secrets.token_urlsafe(32)
                     api._mob_tokens = set(getattr(api, "_mob_tokens", set())) | {tok}
                     api._save_mob_tokens()
                     api._msg("sys", "Celular conectado.", store=False)
                     return self._send(200, {"token": tok})
-                n += 1
-                falhas[ip] = [n, time.time() + 300 if n >= 5 else 0]
-                return self._send(200, {"error": "PIN incorreto" + (" — bloqueado por 5 min" if n >= 5 else "")})
+                return self._send(200, {"error": ("PIN incorreto ou expirado — gere outro no PC (menu › Celular)"
+                                                  + (" — bloqueado por 5 min" if n >= 5 else ""))})
             if u.path == "/ask":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "Celular não pareado. Digite o PIN de novo.", "auth": True})
@@ -7579,8 +7600,8 @@ class WebApi:
             p = Path(path)
             if not p.is_file():
                 return False
-            fid = secrets.token_urlsafe(12)
-            self.__dict__.setdefault("_mob_files", {})[fid] = str(p)
+            fid = secrets.token_urlsafe(24)   # o próprio id é a autorização (aleatório, expira em 2h)
+            self.__dict__.setdefault("_mob_files", {})[fid] = (str(p), time.time() + 7200)
             self._feed({"k": "file", "id": fid, "name": (nome or p.name)[:120], "size": p.stat().st_size})
             return True
         except Exception:
@@ -8217,14 +8238,15 @@ class WebApi:
             if not self._mobile_port:
                 self._load_mob_tokens()
                 self._mobile_port = start_mobile_server(self, 8800)
-            self._mobile_pin = f"{secrets.randbelow(1_000_000):06d}"   # PIN novo a cada vez que você abre isso
+            self._mobile_pin = f"{secrets.randbelow(1_000_000):06d}"   # PIN novo, uso único, vale 5 minutos
+            self._mobile_pin_exp = time.time() + 300
             if not self._mobile_port:
                 self._msg("sys", "Não consegui abrir o servidor do celular (porta ocupada?).", store=False)
                 return
             url = f"http://{lan_ip()}:{self._mobile_port}"
             self._msg("kemy", "**Celular sincronizado com o PC** (mesma rede Wi-Fi):\n"
                       f"1) Abra no navegador do celular: {url}\n"
-                      f"2) PIN: **{self._mobile_pin}**\n\n"
+                      f"2) PIN: **{self._mobile_pin}** (vale 5 minutos, uma vez só)\n\n"
                       "A conversa aparece nos dois em tempo real; o que você pedir pelo celular eu faço aqui no PC "
                       "e te mando os arquivos. Dica: no Chrome, menu › 'Adicionar à tela inicial' vira um app.\n"
                       "Pra desconectar todos: 'desconecta os celulares'.", store=False)
