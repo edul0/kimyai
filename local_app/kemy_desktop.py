@@ -5441,8 +5441,11 @@ MOBILE_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
    if(e.k==="msg"){var d=el("div","m "+(e.r==="user"?"user":e.r==="kemy"?"kemy":"sys"));d.innerHTML=md(e.t);log.appendChild(d);}
    else if(e.k==="acts"){var old=log.querySelector(".acts");if(old)old.remove();var a=el("div","acts");
      e.itens.forEach(function(it){var b=el("button");b.textContent=it[0];b.onclick=function(){a.remove();send(it[1]);};a.appendChild(b);});log.appendChild(a);}
-   else if(e.k==="file"){var f=el("a","file");f.href="/file?id="+encodeURIComponent(e.id);
-     f.setAttribute("download",e.name);var kb=e.size>1048576?(e.size/1048576).toFixed(1)+" MB":Math.max(1,Math.round(e.size/1024))+" KB";
+   else if(e.k==="file"){var f=el("a","file");f.href="#";
+     f.onclick=function(ev){ev.preventDefault();fetch("/file?id="+encodeURIComponent(e.id),{headers:{"X-Kemy-Token":TOK}})
+       .then(function(r){if(!r.ok)throw 0;return r.blob();}).then(function(b){var u=URL.createObjectURL(b),a=el("a");
+       a.href=u;a.download=e.name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(u);a.remove();},4000);})
+       .catch(function(){render({k:"msg",r:"sys",t:"arquivo expirou ou não está mais disponível"});});};var kb=e.size>1048576?(e.size/1048576).toFixed(1)+" MB":Math.max(1,Math.round(e.size/1024))+" KB";
      f.innerHTML="<span>⬇</span><div><b></b><small>"+kb+" · toque pra baixar</small></div>";f.querySelector("b").textContent=e.name;log.appendChild(f);}
    fim();}
  function pair(){var p=document.getElementById("pinv").value.trim();
@@ -5546,6 +5549,8 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 return self._send(200, {"events": evs, "seq": max([since] + [e["seq"] for e in evs]),
                                         "busy": bool(api.busy), "title": it.get("title", "")})
             if u.path == "/file":
+                if not token_ok(self.headers.get("X-Kemy-Token", "")):
+                    return self._send(401, {"error": "não pareado"})
                 fid = (q.get("id") or [""])[0]
                 reg = next((v for k, v in list(getattr(api, "_mob_files", {}).items())
                             if secrets.compare_digest(k, fid)), None) if fid else None
@@ -5582,6 +5587,8 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                         erros_total[0] += 1
                         if erros_total[0] >= 10:   # muitos erros no geral: PIN morre, precisa gerar outro no PC
                             api._mobile_pin, erros_total[0] = "", 0
+                            api._msg("sys", "PIN do celular invalidado (muitas tentativas erradas na rede). "
+                                     "Se foi você, gere outro em ⋯ › Celular.", store=False)
                 if certo:
                     tok = secrets.token_urlsafe(32)
                     api._mob_tokens = set(getattr(api, "_mob_tokens", set())) | {tok}
@@ -10454,6 +10461,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             return
         if re.fullmatch(r"(?i)\s*(?:desconecta|desconectar|desliga|remove|esquece)(?:r)?(?: os| todos os| o)? celular(?:es)?\s*", text or ""):
             self._mob_tokens = set()
+            self._mob_files = {}
             self._save_mob_tokens()
             self._mobile_pin = ""
             self._say_reply("Desconectei todos os celulares. Pra parear de novo: menu › Conexões › Celular.")
