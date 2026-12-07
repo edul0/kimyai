@@ -93,6 +93,7 @@ window.kemyHttpCb=function(id,st,body){var r=cbs[id];delete cbs[id];if(r)r({st:s
 /* ============ estado (fica no celular; sincroniza com o PC depois) ============ */
 var P={convos:[],ativa:null,mem:[],memNovas:[],instr:"",trat:"",falar:true,fila:[],ultSync:0};
 try{Object.assign(P,JSON.parse(localStorage.getItem("kemy_m")||"{}"));}catch(e){}
+if(typeof P.trat!=="string"||!/^[\p{L} .'-]{0,30}$/u.test(P.trat))P.trat="";
 function salva(){try{localStorage.setItem("kemy_m",JSON.stringify(P));}catch(e){}}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
 function atual(){var c=P.convos.find(function(x){return x.id===P.ativa;});if(!c){c={id:"m"+uid(),title:"Nova conversa",log:[],upd:Date.now()};P.convos.unshift(c);P.ativa=c.id;}return c;}
@@ -103,7 +104,8 @@ function el(t,c){var d=document.createElement(t);if(c)d.className=c;return d;}
 function md(s){var d=el("div");d.textContent=s;return d.innerHTML.replace(/\*\*(.+?)\*\*/g,"<b>$1</b>");}
 function bolha(r,t){var d=el("div","m "+(r==="user"?"user":r==="kemy"?"kemy":"sys"));d.innerHTML=md(t);log.appendChild(d);log.scrollTop=log.scrollHeight;return d;}
 function render(){log.innerHTML="";var c=atual();
-  if(!c.log.length){var v=el("div","vazio");v.innerHTML="<b>"+saudacao()+"</b>Como posso ajudar?";var ch=el("div","chips");
+  if(!c.log.length){var v=el("div","vazio");var vb=el("b");vb.textContent=saudacao();v.appendChild(vb);
+    v.appendChild(document.createTextNode("Como posso ajudar?"));var ch=el("div","chips");
     [["Tocar música","toca lofi pra estudar"],["Que horas são","que horas são"],["Me ajuda a planejar o dia","me ajuda a planejar meu dia"]].forEach(function(s){
       var b=el("button");b.textContent=s[0];b.onclick=function(){enviar(s[1]);};ch.appendChild(b);});v.appendChild(ch);log.appendChild(v);}
   c.log.forEach(function(m){bolha(m.r,m.t);});listaConvs();status();}
@@ -175,7 +177,8 @@ async function sincronizar(manual){var info=JSON.parse(N.pcInfo()||"{}");if(!inf
     var vistos={};c.log.forEach(function(m){vistos[m.r+"\u0001"+m.t]=1;});
     (pc.log||[]).forEach(function(m){if(!vistos[m.r+"\u0001"+m.t]){c.log.push({r:m.r,t:m.t,ts:Date.now()});vistos[m.r+"\u0001"+m.t]=1;}});});
   if(d.memories)P.mem=Array.from(new Set(d.memories.concat(P.mem))).slice(-200);
-  P.memNovas=[];if(d.instrucoes!==undefined)P.instr=d.instrucoes;if(d.tratamento)P.trat=d.tratamento;P.ultSync=Date.now();
+  P.memNovas=[];if(typeof d.instrucoes==="string")P.instr=d.instrucoes.slice(0,3000);
+  if(typeof d.tratamento==="string"&&/^[\p{L} .'-]{1,30}$/u.test(d.tratamento))P.trat=d.tratamento;P.ultSync=Date.now();
   var fila=P.fila.splice(0,1);salva();render();
   if(fila.length){responde("O PC voltou — fazendo o que ficou na fila: “"+fila[0].t+"”");await pedirAoPc(fila[0].t);}
   else if(manual)responde("Sincronizado com o PC.");}

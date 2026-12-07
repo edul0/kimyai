@@ -1,52 +1,63 @@
 package com.kemy.app;
 
 import android.Manifest;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.InputType;
-import android.view.Gravity;
-import android.view.View;
-import android.webkit.PermissionRequest;
-import android.webkit.ValueCallback;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.Toast;
 
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
-/** App Kemy: um WebView que carrega a Kemy do seu PC (mesma rede Wi-Fi). */
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Kemy no celular — funciona SOZINHA (conversa com a IA direto daqui) e sincroniza com o PC quando ele
+ * está na mesma rede. A interface fica em assets/kemy.html; esta classe dá a ela os poderes nativos:
+ * IA (as chaves ficam só aqui, nunca no JavaScript), microfone, voz, palmas e abrir o YouTube Music.
+ */
 public class MainActivity extends AppCompatActivity {
 
     private WebView web;
     private SharedPreferences prefs;
-    private ValueCallback<Uri[]> filePathCallback;
-    private ActivityResultLauncher<Intent> fileChooser;
-    private String pendingShare = null;
+    private TextToSpeech tts;
+    private boolean ttsOk = false;
+    private SpeechRecognizer recognizer;
+    private volatile boolean listening = false;
+    private volatile boolean clapWanted = false;
+    private volatile boolean resumed = false;
+    private Thread clapThread;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("kemy", Context.MODE_PRIVATE);
-
-        // permissao de microfone (pra falar com a Kemy pelo navegador)
         try {
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED) {
@@ -54,129 +65,393 @@ public class MainActivity extends AppCompatActivity {
             }
         } catch (Exception ignored) {}
 
-        // seletor de arquivos (anexar imagem/pdf/doc no chat)
-        fileChooser = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-            if (filePathCallback == null) return;
-            Uri[] uris = null;
-            if (result.getResultCode() == RESULT_OK && result.getData() != null) {
-                Uri u = result.getData().getData();
-                if (u != null) uris = new Uri[]{u};
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                tts.setLanguage(new Locale("pt", "BR"));
+                ttsOk = true;
             }
-            filePathCallback.onReceiveValue(uris);
-            filePathCallback = null;
         });
 
-        FrameLayout root = new FrameLayout(this);
-        final SwipeRefreshLayout swipe = new SwipeRefreshLayout(this);
         web = new WebView(this);
-        swipe.addView(web);
-        root.addView(swipe, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-        // botao de engrenagem (mudar o endereco do PC)
-        Button gear = new Button(this);
-        gear.setText("⚙");
-        gear.setTextColor(Color.WHITE);
-        gear.setBackgroundColor(0x66000000);
-        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(140, 140);
-        glp.gravity = Gravity.TOP | Gravity.END;
-        glp.topMargin = 24; glp.rightMargin = 24;
-        gear.setOnClickListener(v -> askUrl());
-        root.addView(gear, glp);
-        setContentView(root);
-
-        configureWeb();
-        swipe.setOnRefreshListener(() -> { web.reload(); swipe.setRefreshing(false); });
-
-        // se abriu via "compartilhar", guarda o texto pra mandar quando carregar
-        handleShare(getIntent());
-
-        String url = prefs.getString("url", "");
-        if (url.isEmpty()) askUrl();
-        else web.loadUrl(url);
-    }
-
-    private void configureWeb() {
+        setContentView(web);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(true);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        s.setDatabaseEnabled(true);
-
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        web.addJavascriptInterface(new Bridge(), "KemyNative");
+        // a ponte nativa só existe pra NOSSA página: qualquer link externo abre fora do app
         web.setWebViewClient(new WebViewClient() {
             @Override
-            public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
-                if (req != null && req.isForMainFrame()) {
-                    Toast.makeText(MainActivity.this,
-                            "Não consegui conectar. Confere o endereço e se o PC está na mesma rede.",
-                            Toast.LENGTH_LONG).show();
-                }
-            }
-        });
-        web.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public void onPermissionRequest(PermissionRequest request) {
-                runOnUiThread(() -> request.grant(request.getResources()));   // libera mic/camera no WebView
-            }
-            @Override
-            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
-                filePathCallback = cb;
-                try {
-                    Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-                    i.addCategory(Intent.CATEGORY_OPENABLE);
-                    i.setType("*/*");
-                    fileChooser.launch(Intent.createChooser(i, "Selecionar arquivo"));
-                } catch (Exception e) {
-                    filePathCallback = null;
-                    return false;
-                }
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                abrirFora(req.getUrl().toString());
                 return true;
             }
         });
+        web.loadUrl("file:///android_asset/kemy.html");
     }
 
-    private void askUrl() {
-        final EditText in = new EditText(this);
-        in.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
-        in.setHint("http://192.168.0.10:8800");
-        String cur = prefs.getString("url", "");
-        in.setText(cur.isEmpty() ? "http://192.168." : cur);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = 40; box.setPadding(pad, pad, pad, 0);
-        box.addView(in);
-        new AlertDialog.Builder(this)
-                .setTitle("Endereço da Kemy")
-                .setMessage("No app do PC, clique em 'Conectar celular' e digite aqui o endereço mostrado.")
-                .setView(box)
-                .setPositiveButton("Conectar", (d, w) -> {
-                    String u = in.getText().toString().trim();
-                    if (!u.startsWith("http")) u = "http://" + u;
-                    prefs.edit().putString("url", u).apply();
-                    web.loadUrl(u);
-                })
-                .setNegativeButton("Cancelar", null)
-                .show();
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        if (clapWanted) startClap();
     }
 
-    private void handleShare(Intent intent) {
-        if (intent != null && Intent.ACTION_SEND.equals(intent.getAction())) {
-            String txt = intent.getStringExtra(Intent.EXTRA_TEXT);
-            if (txt != null) pendingShare = txt;
+    @Override
+    protected void onPause() {
+        resumed = false;
+        stopClap();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopClap();
+        if (tts != null) tts.shutdown();
+        if (recognizer != null) recognizer.destroy();
+        super.onDestroy();
+    }
+
+    // ---------------------------------------------------------------- utilidades
+    private void js(String code) {
+        runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); });
+    }
+
+    private void cbHttp(String id, int status, String body) {
+        js("kemyHttpCb(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(body == null ? "" : body) + ")");
+    }
+
+    private void abrirFora(String url) {
+        try {
+            if (url.startsWith("https://") || url.startsWith("http://")) {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static boolean redePrivada(String host) {
+        return host.startsWith("192.168.") || host.startsWith("10.") || host.equals("127.0.0.1")
+                || host.matches("172\\.(1[6-9]|2\\d|3[01])\\..*") || host.matches("100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\..*");
+    }
+
+    /** HTTP simples. HTTPS pra qualquer lugar; HTTP (sem cadeado) só pra rede local (o PC). */
+    private static String[] request(String method, String url, JSONObject headers, String body, int timeoutMs) throws Exception {
+        URL u = new URL(url);
+        if (!"https".equals(u.getProtocol()) && !("http".equals(u.getProtocol()) && redePrivada(u.getHost()))) {
+            throw new IllegalArgumentException("endereço não permitido");
+        }
+        HttpURLConnection c = (HttpURLConnection) u.openConnection();
+        c.setConnectTimeout(timeoutMs);
+        c.setReadTimeout(timeoutMs);
+        c.setRequestMethod(method);
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) KemyApp");
+        if (headers != null) {
+            Iterator<String> it = headers.keys();
+            while (it.hasNext()) { String k = it.next(); c.setRequestProperty(k, headers.optString(k)); }
+        }
+        if (body != null && !body.isEmpty() && !"GET".equals(method)) {
+            c.setDoOutput(true);
+            byte[] b = body.getBytes(StandardCharsets.UTF_8);
+            try (OutputStream os = c.getOutputStream()) { os.write(b); }
+        }
+        int st = c.getResponseCode();
+        InputStream in = st >= 400 ? c.getErrorStream() : c.getInputStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        if (in != null) {
+            byte[] buf = new byte[8192];
+            int n, total = 0;
+            while ((n = in.read(buf)) > 0 && total < 3_000_000) { out.write(buf, 0, n); total += n; }
+            in.close();
+        }
+        return new String[]{String.valueOf(st), out.toString("UTF-8")};
+    }
+
+    private JSONArray provedores() {
+        try { return new JSONArray(prefs.getString("provs", "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+
+    // ---------------------------------------------------------------- palmas (só com o app aberto)
+    private void startClap() {
+        if (clapThread != null || !resumed) return;
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
+        clapThread = new Thread(this::clapLoop, "kemy-palmas");
+        clapThread.start();
+    }
+
+    private void stopClap() {
+        Thread t = clapThread;
+        clapThread = null;
+        if (t != null) t.interrupt();
+    }
+
+    private void clapLoop() {
+        int rate = 16000;
+        int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        AudioRecord rec;
+        try {
+            rec = new AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 4096));
+            rec.startRecording();
+        } catch (Exception e) { clapThread = null; return; }
+        short[] buf = new short[1024];   // ~64 ms
+        double piso = 300;
+        long ultima = 0, cooldown = 0;
+        try {
+            while (clapThread == Thread.currentThread() && !Thread.interrupted()) {
+                int n = rec.read(buf, 0, buf.length);
+                if (n <= 0) continue;
+                if (listening || (tts != null && tts.isSpeaking())) { ultima = 0; continue; }
+                int pico = 0; double soma = 0; int cruz = 0;
+                for (int i = 0; i < n; i++) {
+                    int v = Math.abs(buf[i]);
+                    if (v > pico) pico = v;
+                    soma += (double) buf[i] * buf[i];
+                    if (i > 0 && ((buf[i] >= 0) != (buf[i - 1] >= 0))) cruz++;
+                }
+                double rms = Math.sqrt(soma / n);
+                boolean palma = pico > Math.max(piso * 6, 6000) && (double) cruz / n > 0.10;
+                if (!palma) piso = piso * 0.97 + rms * 0.03;   // ruído ambiente se adapta
+                long agora = System.currentTimeMillis();
+                if (palma && agora > cooldown) {
+                    long dt = agora - ultima;
+                    if (ultima > 0 && dt > 150 && dt < 800) {   // clap-clap
+                        ultima = 0;
+                        cooldown = agora + 2500;
+                        js("window.onClap&&onClap()");
+                    } else if (dt > 150) {
+                        ultima = agora;
+                    }
+                }
+            }
+        } finally {
+            try { rec.stop(); } catch (Exception ignored) {}
+            rec.release();
         }
     }
 
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        handleShare(intent);
-    }
+    // ---------------------------------------------------------------- ponte com a página
+    private class Bridge {
 
-    @Override
-    public void onBackPressed() {
-        if (web != null && web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        /** Conversa com a IA: tenta cada provedor/chave guardado até um responder. */
+        @JavascriptInterface
+        public void ai(String id, String messagesJson, int maxTokens) {
+            new Thread(() -> {
+                JSONArray provs = provedores();
+                StringBuilder erros = new StringBuilder();
+                for (int i = 0; i < provs.length(); i++) {
+                    JSONObject p = provs.optJSONObject(i);
+                    if (p == null) continue;
+                    JSONArray keys = p.optJSONArray("keys");
+                    for (int k = 0; keys != null && k < keys.length(); k++) {
+                        try {
+                            JSONObject body = new JSONObject();
+                            body.put("model", p.optString("model"));
+                            body.put("messages", new JSONArray(messagesJson));
+                            body.put("max_tokens", Math.max(64, Math.min(maxTokens, 4000)));
+                            body.put("temperature", 0.6);
+                            JSONObject h = new JSONObject();
+                            h.put("Content-Type", "application/json");
+                            h.put("Authorization", "Bearer " + keys.getString(k));
+                            String[] r = request("POST", p.optString("url"), h, body.toString(), 45000);
+                            if (!"200".equals(r[0])) { erros.append(p.optString("nome")).append(' ').append(r[0]).append("; "); continue; }
+                            String txt = new JSONObject(r[1]).getJSONArray("choices").getJSONObject(0)
+                                    .getJSONObject("message").optString("content", "");
+                            if (!txt.trim().isEmpty()) {
+                                js("kemyAiCb(" + JSONObject.quote(id) + ",true," + JSONObject.quote(txt) + ","
+                                        + JSONObject.quote(p.optString("nome")) + ")");
+                                return;
+                            }
+                        } catch (Exception e) {
+                            erros.append(p.optString("nome")).append(": ").append(e.getClass().getSimpleName()).append("; ");
+                        }
+                    }
+                }
+                String msg = provs.length() == 0 ? "nenhuma chave configurada" : erros.toString();
+                js("kemyAiCb(" + JSONObject.quote(id) + ",false," + JSONObject.quote(msg) + ",\"\")");
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void http(String id, String method, String url, String headersJson, String body) {
+            new Thread(() -> {
+                try {
+                    String[] r = request(method, url, new JSONObject(headersJson == null || headersJson.isEmpty() ? "{}" : headersJson), body, 20000);
+                    cbHttp(id, Integer.parseInt(r[0]), r[1]);
+                } catch (Exception e) { cbHttp(id, 0, ""); }
+            }).start();
+        }
+
+        /** Fala com o PC pareado (endereço e chave do aparelho ficam aqui no nativo). */
+        @JavascriptInterface
+        public void pc(String id, String method, String path, String body) {
+            new Thread(() -> {
+                String base = prefs.getString("pc_url", "");
+                if (base.isEmpty()) { cbHttp(id, 0, ""); return; }
+                try {
+                    JSONObject h = new JSONObject();
+                    h.put("Content-Type", "application/json");
+                    h.put("X-Kemy-Token", prefs.getString("pc_token", ""));
+                    String[] r = request(method, base + path, h, body, "/m/keys".equals(path) ? 90000 : 25000);
+                    cbHttp(id, Integer.parseInt(r[0]), r[1]);
+                } catch (Exception e) { cbHttp(id, 0, ""); }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void pcPair(String id, String url, String pin) {
+            new Thread(() -> {
+                try {
+                    String base = url.replaceAll("/+$", "");
+                    JSONObject h = new JSONObject();
+                    h.put("Content-Type", "application/json");
+                    String[] r = request("POST", base + "/pair", h, new JSONObject().put("pin", pin).toString(), 15000);
+                    JSONObject d = new JSONObject(r[1]);
+                    if (d.has("token")) {
+                        prefs.edit().putString("pc_url", base).putString("pc_token", d.getString("token")).apply();
+                        cbHttp(id, 200, "{\"token\":\"ok\"}");   // a chave real nunca vai pro JavaScript
+                    } else {
+                        cbHttp(id, 200, r[1]);
+                    }
+                } catch (Exception e) { cbHttp(id, 0, "{\"error\":\"Não achei o PC nesse endereço (mesmo Wi-Fi?)\"}"); }
+            }).start();
+        }
+
+        /** Traz as chaves de IA do PC (você confirma na tela do PC). Ficam só no nativo. */
+        @JavascriptInterface
+        public void importKeys(String id) {
+            new Thread(() -> {
+                try {
+                    String base = prefs.getString("pc_url", "");
+                    JSONObject h = new JSONObject();
+                    h.put("Content-Type", "application/json");
+                    h.put("X-Kemy-Token", prefs.getString("pc_token", ""));
+                    String[] r = request("POST", base + "/m/keys", h, "{}", 90000);
+                    JSONObject d = new JSONObject(r[1]);
+                    if (!d.has("providers")) { cbHttp(id, 200, r[1]); return; }
+                    JSONArray in = d.getJSONArray("providers"), out = new JSONArray();
+                    List<String> nomes = new ArrayList<>();
+                    for (int i = 0; i < in.length(); i++) {
+                        JSONObject p = in.getJSONObject(i);
+                        if (p.optJSONArray("keys") != null && p.getJSONArray("keys").length() > 0
+                                && p.optString("url").startsWith("https://")) {
+                            out.put(p);
+                            nomes.add(p.optString("nome"));
+                        }
+                    }
+                    mesclarManuais(out);
+                    prefs.edit().putString("provs", out.toString()).apply();
+                    cbHttp(id, 200, new JSONObject().put("ok", new JSONArray(nomes)).toString());
+                } catch (Exception e) { cbHttp(id, 0, "{\"error\":\"Não consegui falar com o PC\"}"); }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void setKey(String prov, String key) {
+            try {
+                JSONObject manual = new JSONObject(prefs.getString("manual", "{}"));
+                manual.put(prov, key.trim());
+                prefs.edit().putString("manual", manual.toString()).apply();
+                JSONArray out = new JSONArray();
+                JSONArray atuais = provedores();
+                for (int i = 0; i < atuais.length(); i++) {
+                    JSONObject p = atuais.getJSONObject(i);
+                    if (!p.optBoolean("manual")) out.put(p);
+                }
+                mesclarManuais(out);
+                prefs.edit().putString("provs", out.toString()).apply();
+            } catch (Exception ignored) {}
+        }
+
+        private void mesclarManuais(JSONArray out) throws Exception {
+            JSONObject manual = new JSONObject(prefs.getString("manual", "{}"));
+            if (!manual.optString("groq").isEmpty()) {
+                out.put(new JSONObject().put("nome", "groq").put("manual", true)
+                        .put("url", "https://api.groq.com/openai/v1/chat/completions")
+                        .put("model", "llama-3.3-70b-versatile").put("keys", new JSONArray().put(manual.getString("groq"))));
+            }
+            if (!manual.optString("gemini").isEmpty()) {
+                out.put(new JSONObject().put("nome", "gemini").put("manual", true)
+                        .put("url", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+                        .put("model", "gemini-2.5-flash").put("keys", new JSONArray().put(manual.getString("gemini"))));
+            }
+        }
+
+        @JavascriptInterface
+        public String providers() {
+            JSONArray out = new JSONArray();
+            JSONArray p = provedores();
+            for (int i = 0; i < p.length(); i++) out.put(p.optJSONObject(i).optString("nome"));
+            return out.toString();
+        }
+
+        @JavascriptInterface
+        public String pcInfo() {
+            try { return new JSONObject().put("url", prefs.getString("pc_url", "")).toString(); }
+            catch (Exception e) { return "{}"; }
+        }
+
+        @JavascriptInterface
+        public void listen() {
+            runOnUiThread(() -> {
+                try {
+                    if (!SpeechRecognizer.isRecognitionAvailable(MainActivity.this)) {
+                        js("onVoiceErr('sem reconhecimento de voz neste aparelho')");
+                        return;
+                    }
+                    if (recognizer == null) {
+                        recognizer = SpeechRecognizer.createSpeechRecognizer(MainActivity.this);
+                        recognizer.setRecognitionListener(new RecognitionListener() {
+                            public void onResults(Bundle b) {
+                                listening = false;
+                                ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                                js("onVoice(" + JSONObject.quote(r != null && !r.isEmpty() ? r.get(0) : "") + ")");
+                            }
+                            public void onError(int e) { listening = false; js("onVoiceErr(" + e + ")"); }
+                            public void onReadyForSpeech(Bundle b) {}
+                            public void onBeginningOfSpeech() {}
+                            public void onRmsChanged(float v) {}
+                            public void onBufferReceived(byte[] b) {}
+                            public void onEndOfSpeech() {}
+                            public void onPartialResults(Bundle b) {}
+                            public void onEvent(int t, Bundle b) {}
+                        });
+                    }
+                    Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+                    listening = true;
+                    recognizer.startListening(i);
+                } catch (Exception e) {
+                    listening = false;
+                    js("onVoiceErr('falha no microfone')");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void speak(String text) {
+            if (ttsOk && text != null) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "kemy");
+        }
+
+        @JavascriptInterface
+        public void stopSpeak() {
+            if (ttsOk) tts.stop();
+        }
+
+        @JavascriptInterface
+        public void setClap(boolean on) {
+            clapWanted = on;
+            runOnUiThread(() -> { if (on) startClap(); else stopClap(); });
+        }
+
+        @JavascriptInterface
+        public void openUrl(String url) {
+            if (url != null && url.startsWith("https://")) runOnUiThread(() -> abrirFora(url));
+        }
     }
 }
