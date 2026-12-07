@@ -5701,25 +5701,32 @@ function ev(o){return fetch("/rc/input",{method:"POST",headers:H(),body:JSON.str
 function k(keys){ev({t:"keys",keys:keys});vibra();}
 function vibra(){if(navigator.vibrate)navigator.vibrate(8);}
 if(!TOK)aviso('Este aparelho ainda não está pareado.<br><a href="/">Parear com o PIN</a> e depois volte aqui.');
-/* ---------- imagem: pede a próxima só quando a anterior chegou (não acumula atraso) ---------- */
-var CUR={x:.5,y:.5},rodando=false,quadros=0,tq=Date.now(),urlAnt=null;
-function W(){return Math.min(1920,Math.round(Math.max(innerWidth,innerHeight)*(devicePixelRatio||1)*(hd?.95:.55)));}
+/* ---------- imagem: 2 pedidos em paralelo ao motor de captura do PC; só mostra quadro mais novo ---------- */
+var CUR={x:.5,y:.5},rodando=false,quadros=0,tq=Date.now(),urlAnt=null,mostrado=0,pedido=0;
+function W(){return Math.min(1920,Math.round(Math.max(innerWidth,innerHeight)*(devicePixelRatio||1)*(hd?1:.8)));}
 function lerCursor(h){if(!h)return;var p=h.split(",");if(p.length===2&&!movendo){CUR.x=+p[0];CUR.y=+p[1];desenhaCursor();}}
-function conectar(){ if(!TOK||rodando)return; rodando=true;
-  (function prox(){ if(!rodando)return;
-    fetch("/rc/frame?w="+W()+"&q="+(hd?72:45),{headers:H(),cache:"no-store"}).then(function(r){
-      if(r.status===403){rodando=false;aviso('Controle remoto <b>bloqueado</b> no PC.<br>No PC diga: <b>liberar controle remoto</b><br><br><a href="" onclick="location.reload()">Tentar de novo</a>');throw 0;}
-      if(r.status===401){rodando=false;aviso('Pareamento expirou. <a href="/">Parear de novo</a>');throw 0;}
-      if(!r.ok)throw 1;lerCursor(r.headers.get("X-Cursor"));return r.blob();})
-    .then(function(bl){var u=URL.createObjectURL(bl);var im=new Image();im.onload=function(){tela.src=u;if(urlAnt)URL.revokeObjectURL(urlAnt);urlAnt=u;
-        quadros++;var n=Date.now();if(n-tq>1000){status("ao vivo · "+Math.round(quadros*1000/(n-tq))+" qps"+(hd?" · HD":""),true);quadros=0;tq=n;}
-        desenhaCursor();prox();};im.onerror=function(){setTimeout(prox,300);};im.src=u;})
-    .catch(function(e){if(e===0)return;status("reconectando…",false);setTimeout(prox,1000);});})(); }
+function puxar(){ if(!rodando)return;
+  fetch("/rc/frame?w="+W()+"&q="+(hd?80:60)+"&last="+Math.max(mostrado,pedido),{headers:H(),cache:"no-store"}).then(function(r){
+    if(r.status===403){rodando=false;aviso('Controle remoto <b>bloqueado</b> no PC.<br>No PC diga: <b>liberar controle remoto</b><br><br><a href="" onclick="location.reload()">Tentar de novo</a>');throw 0;}
+    if(r.status===401){rodando=false;aviso('Pareamento expirou. <a href="/">Parear de novo</a>');throw 0;}
+    lerCursor(r.headers.get("X-Cursor"));
+    if(r.status===204)return null;if(!r.ok)throw 1;
+    var id=+(r.headers.get("X-Frame-Id")||0);pedido=Math.max(pedido,id);return r.blob().then(function(b){return [id,b];});})
+  .then(function(res){ if(!res){puxar();return;} var id=res[0];
+    if(id<=mostrado){puxar();return;}   // chegou atrasado: descarta
+    var u=URL.createObjectURL(res[1]),im=new Image();
+    im.onload=function(){ if(id>mostrado){mostrado=id;tela.src=u;if(urlAnt)URL.revokeObjectURL(urlAnt);urlAnt=u;quadros++;
+        var n=Date.now();if(n-tq>1000){status("ao vivo · "+Math.round(quadros*1000/(n-tq))+" qps"+(hd?" · HD":""),true);quadros=0;tq=n;}
+        desenhaCursor();} else URL.revokeObjectURL(u); puxar();};
+    im.onerror=function(){URL.revokeObjectURL(u);setTimeout(puxar,200);};im.src=u;})
+  .catch(function(e){if(e===0)return;status("reconectando…",false);setTimeout(puxar,800);});}
+function conectar(){ if(!TOK||rodando)return; rodando=true; puxar(); setTimeout(puxar,60); }   // 2 em paralelo
 /* ---------- coordenadas ---------- */
 function area(){var r=tela.getBoundingClientRect(),iw=tela.naturalWidth||16,ih=tela.naturalHeight||9,esc=Math.min(r.width/iw,r.height/ih);
   var w=iw*esc,h=ih*esc;return {x:r.left+(r.width-w)/2,y:r.top+(r.height-h)/2,w:w,h:h};}
 function abs(cx,cy){var a=area();return {x:Math.min(1,Math.max(0,(cx-a.x)/a.w)),y:Math.min(1,Math.max(0,(cy-a.y)/a.h))};}
-function desenhaCursor(){var a=area();$("cur").style.transform="translate("+(a.x+CUR.x*a.w-1)+"px,"+(a.y+CUR.y*a.h-1)+"px)";}
+function desenhaCursor(){var a=area(),c=$("cur"),h=Math.max(9,Math.min(26,a.w*0.0125));   // tamanho proporcional ao cursor real
+  c.style.height=h+"px";c.style.width=(h*0.7)+"px";c.style.transform="translate("+(a.x+CUR.x*a.w-1)+"px,"+(a.y+CUR.y*a.h-1)+"px)";}
 addEventListener("resize",desenhaCursor);
 /* ---------- touchpad: arrastar=mover · 1 toque=clique · 2 toques=botão direito · 2 dedos=rolar ---------- */
 var acc={dx:0,dy:0},enviando=false,movendo=false,segurando=false;
@@ -5783,7 +5790,7 @@ kb.addEventListener("blur",function(){if(dockAberto)mostraDock(false);});
 $("bdbl").onclick=function(){ev({t:"dbl"});vibra();};
 $("barr").onclick=function(){segurando=!segurando;this.classList.toggle("on",segurando);ev({t:segurando?"down":"up"});vibra();};
 $("bmodo").onclick=function(){modo=modo==="pad"?"direto":"pad";$("lmodo").textContent=modo==="pad"?"touchpad":"direto";this.classList.toggle("on",modo==="pad");};
-$("bhd").onclick=function(){hd=!hd;this.classList.toggle("on",hd);};
+$("bhd").onclick=function(){hd=!hd;this.classList.toggle("on",hd);status(hd?"HD: nitidez máxima":"modo fluido",true);};
 $("bfull").onclick=function(){var d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen||function(){}).call(d);
   try{screen.orientation.lock("landscape").catch(function(){});}catch(e){}};
 var ATALHOS=[["Alt+Tab","trocar janela",["alt","tab"]],["⊞","menu Iniciar",["win"]],["Área de trabalho","Win+D",["win","d"]],["Fechar","Alt+F4",["alt","f4"]],
@@ -5921,9 +5928,20 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 try:
                     w = int((q.get("w") or ["1280"])[0])
                     qual = int((q.get("q") or ["55"])[0])
-                    fr = api.rc_frame(w, qual)
+                    try:
+                        depois = int((q.get("last") or ["0"])[0])
+                    except ValueError:
+                        depois = 0
+                    fid, fr = api.rc_quadro(w, qual, depois)
+                    if not fr:
+                        return self._send(503, {"error": "sem quadro ainda"})
                     c = api.rc_cursor_norm()
-                    return self._send(200, fr, "image/jpeg", {"X-Cursor": f"{c[0]},{c[1]}"} if c else None)
+                    extra = {"X-Frame-Id": str(fid)}
+                    if c:
+                        extra["X-Cursor"] = f"{c[0]},{c[1]}"
+                    if fid <= depois:
+                        return self._send(204, b"", "image/jpeg", extra)   # nada novo: celular mantém o atual
+                    return self._send(200, fr, "image/jpeg", extra)
                 except Exception:
                     return self._send(500, {"error": "não consegui capturar a tela"})
             if u.path == "/sync":
@@ -8450,9 +8468,9 @@ class WebApi:
             return None
         return round(p[0] / max(1, w - 1), 4), round(p[1] / max(1, h - 1), 4)
 
-    def rc_frame(self, largura: int = 1280, qualidade: int = 55) -> bytes:
-        from PIL import Image, ImageGrab
-        import io
+    def _rc_capturar(self):
+        """Tela inteira como imagem PIL. 'mss' (bem mais rápido) se instalado; senão ImageGrab."""
+        from PIL import Image
         if os.name == "nt" and not getattr(self, "_rc_dpi", False):
             try:
                 import ctypes
@@ -8460,14 +8478,82 @@ class WebApi:
             except Exception:
                 pass
             self._rc_dpi = True
-        img = ImageGrab.grab()
-        self._rc_tela = img.size
-        largura = max(480, min(1920, int(largura)))
-        if img.size[0] > largura:   # BILINEAR: bem mais rápido que o padrão, sem diferença visível no celular
+        try:
+            import mss
+            sct = getattr(self, "_rc_sct", None)
+            if sct is None or getattr(self, "_rc_sct_thread", None) != threading.get_ident():
+                sct = mss.mss()   # mss não é thread-safe: um por thread de captura
+                self._rc_sct, self._rc_sct_thread = sct, threading.get_ident()
+            mon = sct.monitors[1]
+            shot = sct.grab(mon)
+            return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        except Exception:
+            from PIL import ImageGrab
+            return ImageGrab.grab()
+
+    def _rc_codificar(self, img, largura: int, qualidade: int) -> bytes:
+        from PIL import Image
+        import io
+        largura = max(480, min(img.size[0], int(largura)))
+        if img.size[0] > largura:
             img = img.resize((largura, int(img.size[1] * largura / img.size[0])), Image.BILINEAR)
         buf = io.BytesIO()
-        img.convert("RGB").save(buf, "JPEG", quality=max(25, min(85, int(qualidade))))
+        img.save(buf, "JPEG", quality=max(25, min(90, int(qualidade))))
         return buf.getvalue()
+
+    def rc_frame(self, largura: int = 1280, qualidade: int = 55) -> bytes:
+        img = self._rc_capturar()
+        self._rc_tela = img.size
+        return self._rc_codificar(img, largura, qualidade)
+
+    def _rc_motor(self) -> None:
+        """CAPTURA CONTÍNUA (~20 qps) numa linha própria: o quadro mais novo fica pronto antes do celular pedir.
+        Tela parada -> manda 1 quadro nítido (alta qualidade, resolução cheia). Para sozinho sem pedidos por 5s."""
+        from PIL import Image
+        ultimo_sig, parado_desde, nitido = None, 0.0, False
+        while time.time() - getattr(self, "_rc_pedido_ts", 0) < 5 and self._rc_cfg():
+            t0 = time.time()
+            try:
+                img = self._rc_capturar()
+                self._rc_tela = img.size
+                sig = img.resize((48, 27), Image.NEAREST).tobytes()
+                w, q = getattr(self, "_rc_params", (1280, 55))
+                mudou = sig != ultimo_sig or getattr(self, "_rc_params_mudou", False)
+                if mudou:
+                    self._rc_params_mudou = False
+                    dados = self._rc_codificar(img, w, q)
+                    ultimo_sig, parado_desde, nitido = sig, t0, False
+                elif not nitido and t0 - parado_desde > 0.6:   # parou de mexer: versão nítida
+                    dados = self._rc_codificar(img, max(w, min(img.size[0], 1920)), 85)
+                    nitido = True
+                else:
+                    dados = None
+                if dados:
+                    with self._rc_cond:
+                        self._rc_quadro = (self._rc_quadro[0] + 1, dados)
+                        self._rc_cond.notify_all()
+            except Exception:
+                time.sleep(0.2)
+            time.sleep(max(0.0, 0.05 - (time.time() - t0)))
+        self._rc_motor_on = False
+
+    def rc_quadro(self, largura: int, qualidade: int, depois_de: int, espera: float = 0.5):
+        """Devolve (id, jpeg) do quadro mais novo; se o celular já tem o último, espera um novo (até 'espera' s)."""
+        if not hasattr(self, "_rc_cond"):
+            self._rc_cond = threading.Condition()
+            self._rc_quadro = (0, b"")
+        self._rc_pedido_ts = time.time()
+        par = (max(480, min(1920, int(largura))), max(25, min(90, int(qualidade))))
+        if par != getattr(self, "_rc_params", None):
+            self._rc_params, self._rc_params_mudou = par, True
+        if not getattr(self, "_rc_motor_on", False):
+            self._rc_motor_on = True
+            threading.Thread(target=self._rc_motor, daemon=True, name="kemy-rc-captura").start()
+        fim = time.time() + espera
+        with self._rc_cond:
+            while (self._rc_quadro[0] <= depois_de or not self._rc_quadro[1]) and time.time() < fim:
+                self._rc_cond.wait(max(0.01, fim - time.time()))
+            return self._rc_quadro
 
     def _rc_pos_mouse(self):
         if os.name != "nt":

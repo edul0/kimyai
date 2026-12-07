@@ -40,3 +40,5 @@ uiautomation>=2.0.18
 
 # Empacotamento do .exe.
 pyinstaller>=6.0
+
+mss>=9.0   # captura de tela rápida pro controle remoto

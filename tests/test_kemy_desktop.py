@@ -107,6 +107,25 @@ class TarefasGastosTests(Base):
         self.assertIn("R$ 1.375,90", o.said[-1])
         self.assertIn("Saldo: R$ 624,10", o.said[-1])
 
+    def test_motor_de_captura_continuo(self):
+        from PIL import Image
+        o = self.o
+        o._rc_cfg = lambda: True
+        telas = [Image.new("RGB", (1920, 1080), (10, 10, 10))]
+        o._rc_capturar = lambda: telas[0].copy()
+        i1, f1 = o.rc_quadro(1280, 55, 0, espera=2)
+        self.assertGreater(i1, 0)
+        self.assertEqual(Image.open(__import__("io").BytesIO(f1)).size[0], 1280)
+        i2, f2 = o.rc_quadro(1280, 55, i1, espera=2)   # tela parada: vem a versão nítida (resolução cheia)
+        self.assertGreater(i2, i1)
+        self.assertEqual(Image.open(__import__("io").BytesIO(f2)).size[0], 1920)
+        i3, _ = o.rc_quadro(1280, 55, i2, espera=0.3)  # nada mudou depois do nítido: não manda de novo
+        self.assertEqual(i3, i2)
+        telas[0] = Image.new("RGB", (1920, 1080), (200, 50, 50))
+        i4, _ = o.rc_quadro(1280, 55, i2, espera=2)    # mudou: quadro novo
+        self.assertGreater(i4, i2)
+        o._rc_pedido_ts = 0
+
     def test_desligar_e_cancelar(self):
         o = self.o
         cmds = []
@@ -311,6 +330,7 @@ class CelularTests(Base):
         # controle remoto: bloqueado por padrão; só pareado e liberado mexe no PC
         eventos = []
         o.rc_frame = lambda w=1280, q=55: b"\xff\xd8jpeg"
+        o.rc_quadro = lambda w, q, depois, espera=0.5: (depois + 1, b"\xff\xd8jpeg")
         o.rc_input = lambda ev: (eventos.append(ev), True)[1]
         tok_rc = json.loads(req("/pair", {"pin": "246810"})[1])["token"]
         o._mobile_pin, o._mobile_pin_exp = "246810", time.time() + 300   # pareamento acima consumiu o PIN
