@@ -235,14 +235,16 @@ class AgenteCicloTests(Base):
         o.llm = L()
         o._memoria_prefix = lambda q="": ""
         o._confirma = lambda t, x: True
-        for f in ("_panel", "_panel_step", "_panel_done", "_git_snapshot"):
+        for f in ("_panel", "_panel_step", "_panel_done", "_git_snapshot", "_show_chips"):
             setattr(o, f, lambda *a, **k: None)
+        o._file_views = {}
         r = o._agent_cycle("agente: o teste de soma está falhando, conserta", base)
         self.assertIn("return a + b", (base / "calc.py").read_text())
         self.assertTrue(any("AINDA NÃO" in x for x in obs), "fim com teste falhando deveria ser recusado")
         self.assertNotIn("Não consegui provar", r)
         self.assertIn("rodar com pytest", (base / "KEMY.md").read_text())
         self.assertEqual(roteiro, [])
+        self.assertTrue(o._file_views, "deveria registrar o antes/depois dos arquivos alterados")
 
 
 class CelularTests(Base):

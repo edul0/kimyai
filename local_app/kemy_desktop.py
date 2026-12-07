@@ -13863,6 +13863,15 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         self._panel_done()
         mudou = sorted(originais)
         lista = ("\n\nArquivos alterados: " + ", ".join(mudou[:12]) + ("…" if len(mudou) > 12 else "")) if mudou else ""
+        try:   # botões de 'antes/depois' de cada arquivo (mesmo visual dos outros modos)
+            chips = []
+            for rel in mudou[:20]:
+                novo = self._loop_path(base, rel).read_text(encoding="utf-8", errors="ignore")
+                if novo != originais[rel]:
+                    chips.append(self._register_change(rel, originais[rel], novo))
+            threading.Timer(0.8, lambda: self._show_chips(chips)).start()
+        except Exception:
+            pass
         self._actions([("Ver funcionando", "mostra o preview"), ("Desfazer tudo", "desfaz"),
                        ("Melhorar mais", "agente: revise o projeto e melhore o que estiver fraco")], delay=0.6)
         return (resumo or "Terminei.") + aviso + lista
