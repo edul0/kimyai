@@ -40,7 +40,7 @@
  .btn{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--tx);font:600 14px inherit;margin-bottom:8px}
  .btn.pri{background:linear-gradient(180deg,#a487ff,#8461f5);border:0;color:#fff}
  .tg{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
- .tg input{width:auto}.note{font-size:12px;color:var(--mu);line-height:1.5}
+ .tg input{width:22px;height:22px;accent-color:#9d7bff;flex:none;margin-left:12px}.note{font-size:12px;color:var(--mu);line-height:1.5}
 </style></head><body>
 <header>
  <button class="ib" onclick="abre('conv')" aria-label="Conversas">☰</button>
@@ -65,8 +65,8 @@
  <button class="btn" onclick="importarChaves()">Trazer chaves de IA do PC</button>
  <h4>Inteligência</h4>
  <div class="note" id="provs">—</div>
- <div class="row"><input id="kg" placeholder="Chave Groq (gsk_…)"></div>
- <div class="row"><input id="kgem" placeholder="Chave Gemini (AIza…)"></div>
+ <div class="row"><input id="kg" type="password" autocomplete="off" placeholder="Chave Groq (gsk_…)"></div>
+ <div class="row"><input id="kgem" type="password" autocomplete="off" placeholder="Chave Gemini (AIza…)"></div>
  <button class="btn" onclick="salvarChaves()">Salvar chaves</button>
  <h4>Voz</h4>
  <label class="tg">Palmas me chamam (com o app aberto)<input type="checkbox" id="clap" onchange="setClap(this.checked)"></label>
