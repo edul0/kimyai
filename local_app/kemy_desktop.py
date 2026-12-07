@@ -5497,27 +5497,30 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  html,body{height:100%;background:#000;color:#ececf1;font:14px Inter,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
  #tela{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;-webkit-user-drag:none}
  #toque{position:fixed;inset:0}
- .chip{position:fixed;top:max(10px,env(safe-area-inset-top));left:10px;display:flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;
+ .chip{position:fixed;top:max(8px,env(safe-area-inset-top));left:8px;display:flex;align-items:center;gap:6px;padding:4px 9px;font-size:11px!important;border-radius:999px;
    background:rgba(18,18,23,.72);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.08);font-size:12px;color:#c9c7d2;transition:opacity .4s}
  .chip i{width:7px;height:7px;border-radius:50%;background:#6ee7aa}.chip.off i{background:#e26d6d}
- #dock{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:4px;padding:6px;border-radius:20px;
+ #dock{position:fixed;left:50%;bottom:max(10px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:2px;padding:4px;border-radius:15px;
    background:rgba(18,18,23,.78);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.1);
    box-shadow:0 12px 40px rgba(0,0,0,.5);transition:transform .35s cubic-bezier(.2,.8,.2,1),opacity .35s}
  #dock.oculto{transform:translate(-50%,140%);opacity:0}
- .db{width:46px;height:46px;border:0;border-radius:14px;background:transparent;color:#e9e6f5;display:grid;place-items:center;position:relative}
- .db svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+ .db{width:38px;height:38px;border:0;border-radius:11px;background:transparent;color:#e9e6f5;display:grid;place-items:center;position:relative}
+ .db svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
  .db:active{background:rgba(157,123,255,.22)}.db.on{background:#8461f5;color:#fff}
- .db small{position:absolute;bottom:3px;font-size:8.5px;letter-spacing:.3px;color:#a9a6b8}.db.on small{color:#ece6ff}
+ .db small{display:none;position:absolute;bottom:2px;font-size:8px;letter-spacing:.3px;color:#a9a6b8}.db.on small{color:#ece6ff}
  .sep{width:1px;margin:8px 2px;background:rgba(255,255,255,.1)}
+ #bola{position:fixed;right:12px;top:45%;width:42px;height:42px;border-radius:50%;border:1.5px solid rgba(157,123,255,.7);
+   background:url("/logo.png") center/cover,#1a1626;box-shadow:0 4px 18px rgba(0,0,0,.55);opacity:.55;transition:opacity .25s;z-index:5}
+ #bola:active,#bola.ativa{opacity:1}
  #puxa{position:fixed;left:50%;bottom:6px;transform:translateX(-50%);width:44px;height:5px;border-radius:5px;background:rgba(255,255,255,.35);display:none}
- #gaveta{position:fixed;left:50%;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 70px);transform:translateX(-50%) scale(.96);opacity:0;pointer-events:none;
-   width:min(94vw,520px);padding:12px;border-radius:20px;background:rgba(18,18,23,.9);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+ #gaveta{position:fixed;left:50%;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 54px);transform:translateX(-50%) scale(.96);opacity:0;pointer-events:none;
+   width:min(92vw,400px);padding:8px;border-radius:16px;background:rgba(18,18,23,.9);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
    border:1px solid rgba(255,255,255,.1);display:grid;grid-template-columns:repeat(4,1fr);gap:8px;transition:all .25s cubic-bezier(.2,.8,.2,1)}
  #gaveta.aberta{opacity:1;pointer-events:auto;transform:translateX(-50%) scale(1)}
- #gaveta button{height:54px;border-radius:14px;border:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.04);color:#ece9f6;font:600 12.5px inherit;
+ #gaveta button{height:42px;border-radius:11px;font-size:11.5px!important;border:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.04);color:#ece9f6;font:600 12.5px inherit;
    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
  #gaveta button:active{background:rgba(157,123,255,.25)}
- #gaveta button span{font-size:10px;color:#8f8c9c;font-weight:500}
+ #gaveta button span{font-size:9px;color:#8f8c9c;font-weight:500}
  #kb{position:fixed;left:-1000px;top:0;opacity:0}
  #msg{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:28px;background:#0d0d10;color:#c9c7d2;line-height:1.5}
  #msg img{width:72px;height:72px;border-radius:50%}#msg a{color:#b9a6ff}#msg b{color:#fff}
@@ -5526,7 +5529,7 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 </style></head><body>
 <img id="tela" alt=""><div id="toque"></div>
 <div class="chip" id="st"><i></i><span>conectando…</span></div>
-<div id="dica"><b style="color:#fff">Touchpad</b><br>1 dedo: mover o mouse · toque: clicar<br>2 dedos: rolar · toque com 2: botão direito<br>segurar e arrastar: arrastar</div>
+<div id="dica"><b style="color:#fff">Touchpad</b><br>1 dedo: mover o mouse · toque: clicar<br>2 dedos: rolar · toque com 2: botão direito<br>segurar e arrastar: arrastar<br><span style="color:#b9a6ff">bolinha roxa: menu (arraste pra mover)</span></div>
 <div id="gaveta"></div>
 <div id="dock">
  <button class="db" id="bkb" title="Teclado"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7 14h10"/></svg></button>
@@ -5537,7 +5540,7 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  <button class="db" id="bhd" title="Qualidade"><svg viewBox="0 0 24 24"><path d="M4 7v10M4 12h5M9 7v10M14 7v10h3a4 4 0 0 0 0-10z"/></svg></button>
  <button class="db" id="bfull" title="Tela cheia"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
 </div>
-<div id="puxa"></div>
+<div id="puxa"></div><div id="bola" title="Menu"></div>
 <input id="kb" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
 <div id="msg"></div>
 <script>
@@ -5558,7 +5561,7 @@ function conectar(){ if(!TOK)return;
     if(r.status===401){aviso('Pareamento expirou. <a href="/">Parear de novo</a>');throw 0;}
     return r.json();}).then(function(d){
     var W=Math.min(1920,Math.round(Math.max(innerWidth,innerHeight)*(devicePixelRatio||1)*(hd?1:.6)));
-    tela.src="/rc/stream?k="+encodeURIComponent(d.k)+"&w="+W+"&q="+(hd?78:52);status(hd?"ao vivo · HD":"ao vivo",true);})
+    tela.src="/rc/stream?k="+encodeURIComponent(d.k)+"&w="+W+"&q="+(hd?78:52);status(hd?"ao vivo · HD":"ao vivo",true);st.style.opacity=1;})
   .catch(function(e){if(e!==0){status("reconectando…",false);setTimeout(conectar,1500);}});}
 tela.onerror=function(){status("reconectando…",false);setTimeout(conectar,1200);};
 /* ---------- coordenadas ---------- */
@@ -5569,7 +5572,7 @@ function abs(cx,cy){var a=area();return {x:Math.min(1,Math.max(0,(cx-a.x)/a.w)),
 var acc={dx:0,dy:0},pend=false;
 function rel(dx,dy){acc.dx+=dx;acc.dy+=dy;if(!pend){pend=true;requestAnimationFrame(function(){pend=false;if(acc.dx||acc.dy){ev({t:"rel",dx:acc.dx,dy:acc.dy});acc={dx:0,dy:0};}});}}
 var T=null,arrastando=false,segura=null,dois=null,ultTs=0;
-toq.addEventListener("touchstart",function(e){e.preventDefault();mostraDock(false);
+toq.addEventListener("touchstart",function(e){e.preventDefault();
   if(e.touches.length===2){clearTimeout(segura);dois={t:Date.now(),y:(e.touches[0].clientY+e.touches[1].clientY)/2,moveu:false};T=null;return;}
   var t=e.touches[0];T={x:t.clientX,y:t.clientY,lx:t.clientX,ly:t.clientY,ts:Date.now(),moveu:false};
   segura=setTimeout(function(){ if(T&&!T.moveu){arrastando=true;vibra();ev(modo==="pad"?{t:"down"}:Object.assign({t:"down"},abs(T.x,T.y)));} },420);},{passive:false});
@@ -5599,16 +5602,26 @@ document.addEventListener("keydown",function(e){ if(document.activeElement===$("
   if(e.ctrlKey||e.altKey||e.metaKey){var c=e.key.toLowerCase();if(c.length===1||MAPA[e.key]){e.preventDefault();k([e.ctrlKey?"ctrl":e.altKey?"alt":"win",MAPA[e.key]||c]);}return;}
   if(MAPA[e.key]){e.preventDefault();k([MAPA[e.key]]);}else if(e.key.length===1){e.preventDefault();ev({t:"text",s:e.key});}});
 /* ---------- barra flutuante ---------- */
-var tDock=null;
-function mostraDock(fixo){var d=$("dock");d.classList.remove("oculto");$("puxa").style.display="none";clearTimeout(tDock);
-  if(ehToque&&!fixo)tDock=setTimeout(function(){if(!$("gaveta").classList.contains("aberta")){d.classList.add("oculto");$("puxa").style.display="block";}},3500);}
-$("puxa").addEventListener("touchstart",function(e){e.stopPropagation();mostraDock(false);},{passive:true});
-document.addEventListener("touchstart",function(e){if(e.touches[0]&&e.touches[0].clientY>innerHeight-60)mostraDock(false);},{passive:true});
+var tDock=null,dockAberto=false;
+function escondeDock(){if($("gaveta").classList.contains("aberta"))return;$("dock").classList.add("oculto");dockAberto=false;$("bola").classList.remove("ativa");}
+function mostraDock(fixo){if(!dockAberto&&fixo!==true)return;var d=$("dock");d.classList.remove("oculto");dockAberto=true;$("bola").classList.add("ativa");
+  clearTimeout(tDock);if(fixo!==true)tDock=setTimeout(escondeDock,4000);}
+/* bolinha flutuante: toque abre/fecha a barra; arraste pra mudar de lugar */
+(function(){var b=$("bola"),ini=null;try{var pp=JSON.parse(localStorage.getItem("kemy_bola")||"null");if(pp){b.style.left=pp.x+"px";b.style.top=pp.y+"px";b.style.right="auto";}}catch(e){}
+  b.addEventListener("touchstart",function(e){e.stopPropagation();e.preventDefault();var t=e.touches[0];ini={x:t.clientX,y:t.clientY,moveu:false};},{passive:false});
+  b.addEventListener("touchmove",function(e){e.stopPropagation();e.preventDefault();var t=e.touches[0];if(!ini)return;
+    if(Math.abs(t.clientX-ini.x)+Math.abs(t.clientY-ini.y)>6)ini.moveu=true;
+    if(ini.moveu){var x=Math.min(innerWidth-46,Math.max(4,t.clientX-21)),y=Math.min(innerHeight-46,Math.max(4,t.clientY-21));
+      b.style.left=x+"px";b.style.top=y+"px";b.style.right="auto";}},{passive:false});
+  b.addEventListener("touchend",function(e){e.stopPropagation();e.preventDefault();
+    if(ini&&ini.moveu){try{localStorage.setItem("kemy_bola",JSON.stringify({x:parseInt(b.style.left),y:parseInt(b.style.top)}));}catch(x){}}
+    else{if(dockAberto){$("gaveta").classList.remove("aberta");$("batal").classList.remove("on");escondeDock();}else{dockAberto=true;mostraDock(false);}}ini=null;},{passive:false});
+  b.addEventListener("click",function(){if(!ehToque){if(dockAberto)escondeDock();else{dockAberto=true;mostraDock(true);}}});})();
 var kb=$("kb");
 $("bkb").onclick=function(){kb.value="";kb.focus();mostraDock(true);};
 kb.addEventListener("input",function(){if(kb.value){ev({t:"text",s:kb.value});kb.value="";}});
 kb.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();k(["enter"]);}else if(e.key==="Backspace"&&!kb.value){e.preventDefault();k(["backspace"]);}});
-kb.addEventListener("blur",function(){mostraDock(false);});
+kb.addEventListener("blur",function(){if(dockAberto)mostraDock(false);});
 $("bdir").onclick=function(){dirProx=!dirProx;this.classList.toggle("on",dirProx);};
 $("bmodo").onclick=function(){modo=modo==="pad"?"direto":"pad";$("lmodo").textContent=modo==="pad"?"touchpad":"direto";this.classList.toggle("on",modo==="pad");};
 $("bhd").onclick=function(){hd=!hd;this.classList.toggle("on",hd);conectar();};
@@ -5624,7 +5637,8 @@ $("batal").onclick=function(){g.classList.toggle("aberta");this.classList.toggle
 toq.addEventListener("touchstart",function(){if(g.classList.contains("aberta")){g.classList.remove("aberta");$("batal").classList.remove("on");}},{passive:true});
 if(!ehToque){$("bmodo").style.display="none";$("dica").style.display="none";}
 setTimeout(function(){$("dica").style.opacity=0;},4500);
-mostraDock(false);conectar();
+$("dock").classList.add("oculto");if(!ehToque){dockAberto=true;mostraDock(true);}conectar();
+setInterval(function(){if(st.className==="chip")st.style.opacity=.0;},4000);st.addEventListener("click",function(){st.style.opacity=1;});
 </script></body></html>
 """
 
@@ -5697,15 +5711,15 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 return self._send(200, RC_PAGE, "text/html; charset=utf-8")
             if u.path == "/rc/stream":   # vídeo contínuo (MJPEG): bem mais fluido que foto por pedido
                 k = (q.get("k") or [""])[0]
-                ok_k = False
+                dono = None
                 with trava:
-                    for kk, exp in list(ingressos.items()):
+                    for kk, (exp, tk, ipk) in list(ingressos.items()):
                         if exp < time.time():
                             ingressos.pop(kk, None)
                         elif k and secrets.compare_digest(kk, k):
                             ingressos.pop(kk, None)
-                            ok_k = True
-                if not ok_k:
+                            dono = tk if ipk == self.client_address[0] else None
+                if not dono or not token_ok(dono):
                     return self._send(401, {"error": "ingresso inválido"})
                 if not api._rc_cfg():
                     return self._send(403, {"error": "Controle remoto bloqueado no PC."})
@@ -5720,8 +5734,9 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 ultimo, ult_ts = None, 0.0
+                fim_sessao = time.time() + 600   # no máx. 10 min por ingresso (a página renova sozinha)
                 try:
-                    while api._rc_cfg():
+                    while api._rc_cfg() and token_ok(dono) and time.time() < fim_sessao:
                         t0 = time.time()
                         fr = api.rc_frame(w, qual)
                         api._rc_sinal(quem)
@@ -5831,8 +5846,8 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 if not api._rc_cfg():
                     return self._send(403, {"error": "Controle remoto bloqueado no PC."})
                 k = secrets.token_urlsafe(18)
-                with trava:
-                    ingressos[k] = time.time() + 60
+                with trava:   # ingresso amarrado à chave do aparelho e ao IP que pediu
+                    ingressos[k] = (time.time() + 60, self.headers.get("X-Kemy-Token", ""), self.client_address[0])
                 return self._send(200, {"k": k})
             if u.path == "/rc/input":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
