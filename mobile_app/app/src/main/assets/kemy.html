@@ -83,7 +83,8 @@ var N = window.KemyNative || {
   pcPair:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   importKeys:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   setKey:function(){}, providers:function(){return "[]"}, pcInfo:function(){return "{}"},
-  listen:function(){}, speak:function(){}, stopSpeak:function(){}, setClap:function(){}, openUrl:function(u){window.open(u)}
+  listen:function(){}, speak:function(){}, stopSpeak:function(){}, setClap:function(){}, openUrl:function(u){window.open(u)},
+  lembrete:function(){return true}
 };
 var cbs={}, seqcb=0;
 function chama(fn,args){return new Promise(function(res){var id="c"+(++seqcb);cbs[id]=res;N[fn].apply(N,[id].concat(args));});}
@@ -136,6 +137,7 @@ async function enviar(txt,voz){txt=(txt||"").trim();if(!txt||ocupado)return;porV
   if(/^(que dia e hoje|data de hoje|que dia e)$/.test(n)){responde("Hoje é "+new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"})+".");return;}
   var ml=txt.match(/^\s*(?:lembra|lembre|anota|guarda)\s+que\s+(.{3,200})$/i);
   if(ml){P.mem.push(ml[1]);P.memNovas.push(ml[1]);salva();responde("Guardado. Vou lembrar disso"+(P.trat?", "+P.trat:"")+".");return;}
+  if(lembrete(txt,n))return;
   if(listas(txt,n))return;
   // pedido pro PC: faz agora se ele estiver online; senão entra na fila
   if(PC_RX.test(n)){ if(pcOn){await pedirAoPc(txt);} else {P.fila.push({t:txt,ts:Date.now()});salva();status();
@@ -161,6 +163,24 @@ async function tocar(q){status("procurando música…");
   else{N.openUrl("https://music.youtube.com/search?q="+encodeURIComponent(q));responde("Abri a busca de "+q+" no YouTube Music.");}
   status();}
 
+
+
+/* ============ lembretes com notificação (sem o PC) ============ */
+function lembrete(txt,n){
+  if(!/\b(me lembra|me lembre|lembrete|me avisa|me avise)\b/.test(n))return false;
+  var quando=null,agora=new Date(),m;
+  if((m=n.match(/daqui (?:a )?(\d{1,3}|um|uma|meia) ?(min|minuto|minutos|h|hora|horas)\b/))){
+    var q=m[1]==="um"||m[1]==="uma"?1:m[1]==="meia"?0.5:+m[1];quando=new Date(agora.getTime()+q*(/^h/.test(m[2])?3600000:60000));}
+  else if((m=n.match(/\b(?:as|a) (\d{1,2})(?:h| horas?)?(?:[:h ](\d{2}))?\b/))){
+    quando=new Date(agora);quando.setHours(+m[1],+(m[2]||0),0,0);
+    if(/\bamanha\b/.test(n))quando.setDate(quando.getDate()+1);else if(quando<=agora)quando.setDate(quando.getDate()+1);}
+  if(!quando)return false;
+  var oque=txt.replace(/^\s*(me lembr[ae]|me avis[ae]|lembrete)\s*(de|que|pra|para)?\s*/i,"")
+    .replace(/\s*(daqui (a )?\S+ ?\S*|amanh[ãa]|(às|as|a) \d{1,2}(h| horas?)?([:h ]\d{2})?)\s*/gi," ").replace(/^\s*(de|que|pra|para)\s+/i,"").trim()||"o que você pediu";
+  var id=Math.floor(Math.random()*2e9);P.lembretes=(P.lembretes||[]).concat([{id:id,txt:oque,ts:quando.getTime()}]).slice(-100);salva();
+  var ok=N.lembrete(id,quando.getTime(),oque);
+  responde(ok?"Combinado: "+quando.toLocaleString("pt-BR",{weekday:"short",hour:"2-digit",minute:"2-digit"})+" eu te aviso de “"+oque+"”.":"Não consegui agendar o aviso (permita notificações da Kemy).");
+  return true;}
 
 /* ============ tarefas e gastos (funcionam sem o PC; vão juntos na sincronização) ============ */
 var CATS=[["Mercado",/mercado|feira|padaria|acougue|hortifruti/],["Alimentação",/ifood|restaurante|lanche|pizza|hamburg|almoco|jantar|cafe|bar|marmita/],

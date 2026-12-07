@@ -1,6 +1,9 @@
 package com.kemy.app;
 
 import android.Manifest;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.os.Build;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -62,6 +65,10 @@ public class MainActivity extends AppCompatActivity {
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED) {
                 ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, 1);
+            }
+            if (Build.VERSION.SDK_INT >= 33 && ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
             }
         } catch (Exception ignored) {}
 
@@ -472,6 +479,23 @@ public class MainActivity extends AppCompatActivity {
         public void setClap(boolean on) {
             clapWanted = on;
             runOnUiThread(() -> { if (on) startClap(); else stopClap(); });
+        }
+
+        /** Agenda um lembrete com notificação (quandoMs = horário em milissegundos). */
+        @JavascriptInterface
+        public boolean lembrete(int id, long quandoMs, String texto) {
+            try {
+                if (quandoMs < System.currentTimeMillis() + 5000 || texto == null || texto.isEmpty()) return false;
+                LembreteReceiver.criarCanal(MainActivity.this);
+                Intent i = new Intent(MainActivity.this, LembreteReceiver.class).putExtra("texto", texto).putExtra("id", id);
+                PendingIntent pi = PendingIntent.getBroadcast(MainActivity.this, id, i,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, quandoMs, pi);   // dispara mesmo com o app fechado
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
         }
 
         @JavascriptInterface
