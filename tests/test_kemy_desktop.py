@@ -307,6 +307,10 @@ class CelularTests(Base):
         o._rc_set(True)
         self.assertEqual(req("/rc/input", {"t": "click", "x": .5, "y": .5}, tok=tok_rc)[0], 200)
         self.assertEqual(req("/rc/frame", tok=tok_rc)[0], 200)
+        self.assertEqual(req("/rc/stream?k=inventado")[0], 401, "vídeo só com ingresso válido")
+        k1 = json.loads(req("/rc/ticket", {}, tok=tok_rc)[1])["k"]
+        self.assertTrue(len(k1) > 15)
+        self.assertEqual(req("/rc/ticket", {})[0], 401, "ingresso só pra aparelho pareado")
         self.assertEqual(eventos, [{"t": "click", "x": .5, "y": .5}])
         o._rc_set(False)
         self.assertEqual(req("/rc/frame", tok=tok_rc)[0], 403)

@@ -340,6 +340,16 @@ public class MainActivity extends AppCompatActivity {
             }).start();
         }
 
+        /** Abre o controle remoto (tela nova, cheia e deitada) do PC pareado. */
+        @JavascriptInterface
+        public boolean openRemote() {
+            String base = prefs.getString("pc_url", ""), tok = prefs.getString("pc_token", "");
+            if (base.isEmpty() || tok.isEmpty()) return false;
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, RemoteActivity.class)
+                    .putExtra("base", base).putExtra("token", tok)));
+            return true;
+        }
+
         /** Um quadro da tela do PC (controle remoto) em base64 — a chave do aparelho fica aqui no nativo. */
         @JavascriptInterface
         public void pcFrame(String id, int largura, int qualidade) {

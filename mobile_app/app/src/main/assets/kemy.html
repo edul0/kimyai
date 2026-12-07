@@ -299,6 +299,7 @@ function rcK(k){rcEv({t:"keys",keys:k});}
 function rcTecl(){var k=document.getElementById("rckb");k.value="";k.focus();}
 function fecharRc(){rcOn=false;document.getElementById("rc").classList.remove("open");}
 async function abrirRc(){var i=JSON.parse(N.pcInfo()||"{}");if(!i.url){responde("Pareie com o PC em ⚙ primeiro.");return;}
+  if(N.openRemote&&N.openRemote())return;   // tela nova (touchpad, cursor, atalhos) em tela cheia
   rcOn=true;document.getElementById("rc").classList.add("open");var st=document.getElementById("rcst");rcImg=document.getElementById("rcimg");
   while(rcOn){var t0=Date.now(),W=Math.min(1600,Math.round(Math.max(screen.width,screen.height)*(window.devicePixelRatio||1)*.6));
     var r=await chama("pcFrame",[W,50]);

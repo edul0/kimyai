@@ -5491,80 +5491,142 @@ MOBILE_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 
 RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#0d0d10"><title>Kemy · Controle remoto</title>
+<meta name="theme-color" content="#000000"><title>Kemy · Controle remoto</title><link rel="icon" href="/logo.png">
 <style>
- *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;background:#0d0d10;color:#ececf1;
-   font:14px Inter,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:none}
- #wrap{position:absolute;inset:0 0 56px 0;display:flex;align-items:center;justify-content:center}
- #tela{max-width:100%;max-height:100%;user-select:none;-webkit-user-drag:none;cursor:crosshair;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
- #bar{position:absolute;left:0;right:0;bottom:0;height:56px;display:flex;gap:6px;align-items:center;padding:6px 8px;overflow-x:auto;
-   background:#121217;border-top:1px solid rgba(255,255,255,.08)}
- #bar button{flex:none;height:40px;min-width:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(157,123,255,.3);
-   background:rgba(157,123,255,.08);color:#e6e0ff;font:600 13px inherit}
- #bar button.on{background:#8461f5;color:#fff}
- #st{position:absolute;top:8px;left:8px;padding:5px 10px;border-radius:999px;background:rgba(0,0,0,.6);font-size:12px;color:#b8b6c4}
- #kb{position:absolute;opacity:0;left:-1000px;top:0;width:10px}
- #msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:24px;color:#b8b6c4}
- #msg a{color:#b9a6ff}
+ *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0}
+ html,body{height:100%;background:#000;color:#ececf1;font:14px Inter,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+ #tela{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;-webkit-user-drag:none}
+ #toque{position:fixed;inset:0}
+ .chip{position:fixed;top:max(10px,env(safe-area-inset-top));left:10px;display:flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;
+   background:rgba(18,18,23,.72);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.08);font-size:12px;color:#c9c7d2;transition:opacity .4s}
+ .chip i{width:7px;height:7px;border-radius:50%;background:#6ee7aa}.chip.off i{background:#e26d6d}
+ #dock{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:4px;padding:6px;border-radius:20px;
+   background:rgba(18,18,23,.78);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.1);
+   box-shadow:0 12px 40px rgba(0,0,0,.5);transition:transform .35s cubic-bezier(.2,.8,.2,1),opacity .35s}
+ #dock.oculto{transform:translate(-50%,140%);opacity:0}
+ .db{width:46px;height:46px;border:0;border-radius:14px;background:transparent;color:#e9e6f5;display:grid;place-items:center;position:relative}
+ .db svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+ .db:active{background:rgba(157,123,255,.22)}.db.on{background:#8461f5;color:#fff}
+ .db small{position:absolute;bottom:3px;font-size:8.5px;letter-spacing:.3px;color:#a9a6b8}.db.on small{color:#ece6ff}
+ .sep{width:1px;margin:8px 2px;background:rgba(255,255,255,.1)}
+ #puxa{position:fixed;left:50%;bottom:6px;transform:translateX(-50%);width:44px;height:5px;border-radius:5px;background:rgba(255,255,255,.35);display:none}
+ #gaveta{position:fixed;left:50%;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 70px);transform:translateX(-50%) scale(.96);opacity:0;pointer-events:none;
+   width:min(94vw,520px);padding:12px;border-radius:20px;background:rgba(18,18,23,.9);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+   border:1px solid rgba(255,255,255,.1);display:grid;grid-template-columns:repeat(4,1fr);gap:8px;transition:all .25s cubic-bezier(.2,.8,.2,1)}
+ #gaveta.aberta{opacity:1;pointer-events:auto;transform:translateX(-50%) scale(1)}
+ #gaveta button{height:54px;border-radius:14px;border:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.04);color:#ece9f6;font:600 12.5px inherit;
+   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+ #gaveta button:active{background:rgba(157,123,255,.25)}
+ #gaveta button span{font-size:10px;color:#8f8c9c;font-weight:500}
+ #kb{position:fixed;left:-1000px;top:0;opacity:0}
+ #msg{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:28px;background:#0d0d10;color:#c9c7d2;line-height:1.5}
+ #msg img{width:72px;height:72px;border-radius:50%}#msg a{color:#b9a6ff}#msg b{color:#fff}
+ #dica{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:16px 20px;border-radius:18px;background:rgba(18,18,23,.88);backdrop-filter:blur(14px);
+   border:1px solid rgba(255,255,255,.1);font-size:13px;line-height:1.7;color:#d9d6e4;transition:opacity .5s;pointer-events:none}
 </style></head><body>
-<div id="wrap"><img id="tela" alt=""></div><div id="st">conectando…</div>
-<script>if(window.innerHeight>window.innerWidth)setTimeout(function(){var s=document.getElementById("st");if(s&&s.textContent.indexOf("ao vivo")>=0)s.textContent+=" · vire o celular de lado pra tela cheia";},2500);</script>
-<div id="msg"></div><input id="kb" autocapitalize="off" autocomplete="off" autocorrect="off">
-<div id="bar">
- <button onclick="tecl()">⌨</button><button onclick="k(['enter'])">Enter</button><button onclick="k(['backspace'])">⌫</button>
- <button onclick="k(['esc'])">Esc</button><button onclick="k(['tab'])">Tab</button><button onclick="k(['alt','tab'])">Alt+Tab</button>
- <button onclick="k(['win'])">⊞</button><button onclick="k(['ctrl','c'])">Ctrl+C</button><button onclick="k(['ctrl','v'])">Ctrl+V</button>
- <button onclick="k(['ctrl','z'])">Ctrl+Z</button><button id="bdir" onclick="dir=!dir;this.classList.toggle('on',dir)">Botão dir.</button>
- <button onclick="k(['voldown'])">Vol−</button><button onclick="k(['volup'])">Vol+</button><button onclick="k(['playpause'])">⏯</button>
- <button id="bq" onclick="hq=!hq;this.classList.toggle('on',hq)">HD</button>
- <button onclick="document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()">⛶</button>
+<img id="tela" alt=""><div id="toque"></div>
+<div class="chip" id="st"><i></i><span>conectando…</span></div>
+<div id="dica"><b style="color:#fff">Touchpad</b><br>1 dedo: mover o mouse · toque: clicar<br>2 dedos: rolar · toque com 2: botão direito<br>segurar e arrastar: arrastar</div>
+<div id="gaveta"></div>
+<div id="dock">
+ <button class="db" id="bkb" title="Teclado"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7 14h10"/></svg></button>
+ <button class="db" id="bdir" title="Próximo toque = botão direito"><svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v7M12 10h6"/></svg><small>direito</small></button>
+ <button class="db" id="batal" title="Atalhos"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
+ <div class="sep"></div>
+ <button class="db on" id="bmodo" title="Modo"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M12 15v4"/></svg><small id="lmodo">touchpad</small></button>
+ <button class="db" id="bhd" title="Qualidade"><svg viewBox="0 0 24 24"><path d="M4 7v10M4 12h5M9 7v10M14 7v10h3a4 4 0 0 0 0-10z"/></svg></button>
+ <button class="db" id="bfull" title="Tela cheia"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
 </div>
+<div id="puxa"></div>
+<input id="kb" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+<div id="msg"></div>
 <script>
- var TOK=localStorage.getItem("kemy_tok")||"",tela=document.getElementById("tela"),st=document.getElementById("st"),dir=false,hq=false,url0=null;
- function aviso(h){var m=document.getElementById("msg");m.innerHTML=h;m.style.display="flex";}
- if(!TOK)aviso('Este aparelho ainda não está pareado.<br><br><a href="/">Parear com o PIN</a> e depois volte em /rc');
- function H(){return {"Content-Type":"application/json","X-Kemy-Token":TOK};}
- function ev(o){return fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify(o)}).catch(function(){});}
- function k(keys){ev({t:"keys",keys:keys});}
- var ms=0;
- function quadro(){ if(!TOK)return; var t0=Date.now(),W=Math.min(1920,Math.round((window.innerWidth||1280)*(window.devicePixelRatio||1)*(hq?1:.75)));
-   fetch("/rc/frame?w="+W+"&q="+(hq?75:50),{headers:H()}).then(function(r){
-     if(r.status===403){return r.json().then(function(d){aviso((d.error||"Bloqueado")+"<br><br>No PC diga: <b>liberar controle remoto</b>");throw 0;});}
-     if(r.status===401){aviso('Pareamento expirou. <a href="/">Parear de novo</a>');throw 0;}
-     if(!r.ok)throw 1;return r.blob();})
-   .then(function(b){var u=URL.createObjectURL(b);tela.onload=function(){if(url0)URL.revokeObjectURL(url0);url0=u;};tela.src=u;
-     ms=Date.now()-t0;st.textContent="ao vivo · "+Math.round(1000/Math.max(ms,140))+" fps";setTimeout(quadro,Math.max(0,140-ms));})
-   .catch(function(e){if(e===0)return;st.textContent="reconectando…";setTimeout(quadro,1500);});}
- function pos(cx,cy){var r=tela.getBoundingClientRect();return {x:(cx-r.left)/r.width,y:(cy-r.top)/r.height};}
- // ---- mouse (outro PC)
- var ultMove=0;
- tela.addEventListener("mousemove",function(e){var n=Date.now();if(n-ultMove<30)return;ultMove=n;var p=pos(e.clientX,e.clientY);ev({t:"move",x:p.x,y:p.y});});
- tela.addEventListener("mousedown",function(e){e.preventDefault();var p=pos(e.clientX,e.clientY);ev({t:"down",b:e.button===2?"right":"left",x:p.x,y:p.y});});
- tela.addEventListener("mouseup",function(e){e.preventDefault();var p=pos(e.clientX,e.clientY);ev({t:"up",b:e.button===2?"right":"left",x:p.x,y:p.y});});
- tela.addEventListener("contextmenu",function(e){e.preventDefault();});
- tela.addEventListener("wheel",function(e){e.preventDefault();ev({t:"scroll",dy:-e.deltaY});},{passive:false});
- document.addEventListener("keydown",function(e){ if(document.activeElement===document.getElementById("kb"))return;
-   var mapa={Enter:"enter",Backspace:"backspace",Tab:"tab",Escape:"esc",ArrowLeft:"left",ArrowRight:"right",ArrowUp:"up",ArrowDown:"down",Delete:"delete",Home:"home",End:"end",PageUp:"pageup",PageDown:"pagedown",F5:"f5"};
-   if(e.ctrlKey||e.altKey||e.metaKey){var c=e.key.toLowerCase();if(c.length===1){e.preventDefault();k([e.ctrlKey?"ctrl":e.altKey?"alt":"win",c]);}return;}
-   if(mapa[e.key]){e.preventDefault();k([mapa[e.key]]);}else if(e.key.length===1){e.preventDefault();ev({t:"text",s:e.key});}});
- // ---- toque (celular): toque=clique, segurar=botão direito, arrastar=move, 2 dedos=rolar
- var t0=null,moveu=false,segura=null,ultY=null;
- tela.addEventListener("touchstart",function(e){e.preventDefault();if(e.touches.length===2){ultY=(e.touches[0].clientY+e.touches[1].clientY)/2;return;}
-   var t=e.touches[0];t0={x:t.clientX,y:t.clientY,ts:Date.now()};moveu=false;
-   segura=setTimeout(function(){var p=pos(t0.x,t0.y);ev({t:"click",b:"right",x:p.x,y:p.y});t0=null;},550);},{passive:false});
- tela.addEventListener("touchmove",function(e){e.preventDefault();
-   if(e.touches.length===2&&ultY!==null){var y=(e.touches[0].clientY+e.touches[1].clientY)/2;ev({t:"scroll",dy:(y-ultY)*6});ultY=y;return;}
-   if(!t0)return;var t=e.touches[0];if(Math.abs(t.clientX-t0.x)+Math.abs(t.clientY-t0.y)>8){moveu=true;clearTimeout(segura);}
-   var n=Date.now();if(n-ultMove<40)return;ultMove=n;var p=pos(t.clientX,t.clientY);ev({t:"move",x:p.x,y:p.y});},{passive:false});
- tela.addEventListener("touchend",function(e){e.preventDefault();clearTimeout(segura);if(e.touches.length===0)ultY=null;
-   if(t0&&!moveu){var p=pos(t0.x,t0.y);ev({t:"click",b:dir?"right":"left",x:p.x,y:p.y});}t0=null;},{passive:false});
- // ---- teclado do celular
- var kb=document.getElementById("kb");
- function tecl(){kb.value="";kb.focus();}
- kb.addEventListener("input",function(){if(kb.value){ev({t:"text",s:kb.value});kb.value="";}});
- kb.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();k(["enter"]);}else if(e.key==="Backspace"&&!kb.value){e.preventDefault();k(["backspace"]);}});
- quadro();
-</script></body></html>"""
+var TOK=localStorage.getItem("kemy_tok")||"",tela=document.getElementById("tela"),toq=document.getElementById("toque"),st=document.getElementById("st");
+var ehToque=matchMedia("(pointer:coarse)").matches,modo=ehToque?"pad":"direto",hd=false,dirProx=false;
+function $(i){return document.getElementById(i);}
+function aviso(h){var m=$("msg");m.innerHTML='<img src="/logo.png" alt="">'+h;m.style.display="flex";}
+function status(t,ok){st.lastChild.textContent=t;st.className="chip"+(ok===false?" off":"");}
+function H(){return {"Content-Type":"application/json","X-Kemy-Token":TOK};}
+function ev(o){return fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify(o),keepalive:true}).catch(function(){});}
+function k(keys){ev({t:"keys",keys:keys});vibra();}
+function vibra(){if(navigator.vibrate)navigator.vibrate(8);}
+if(!TOK)aviso('Este aparelho ainda não está pareado.<br><a href="/">Parear com o PIN</a> e depois volte aqui.');
+/* ---------- vídeo contínuo (com ingresso de uso único) ---------- */
+function conectar(){ if(!TOK)return;
+  fetch("/rc/ticket",{method:"POST",headers:H(),body:"{}"}).then(function(r){
+    if(r.status===403){aviso('Controle remoto <b>bloqueado</b> no PC.<br>No PC diga: <b>liberar controle remoto</b><br><br><a href="" onclick="location.reload()">Tentar de novo</a>');throw 0;}
+    if(r.status===401){aviso('Pareamento expirou. <a href="/">Parear de novo</a>');throw 0;}
+    return r.json();}).then(function(d){
+    var W=Math.min(1920,Math.round(Math.max(innerWidth,innerHeight)*(devicePixelRatio||1)*(hd?1:.6)));
+    tela.src="/rc/stream?k="+encodeURIComponent(d.k)+"&w="+W+"&q="+(hd?78:52);status(hd?"ao vivo · HD":"ao vivo",true);})
+  .catch(function(e){if(e!==0){status("reconectando…",false);setTimeout(conectar,1500);}});}
+tela.onerror=function(){status("reconectando…",false);setTimeout(conectar,1200);};
+/* ---------- coordenadas ---------- */
+function area(){var r=tela.getBoundingClientRect(),iw=tela.naturalWidth||16,ih=tela.naturalHeight||9,esc=Math.min(r.width/iw,r.height/ih);
+  var w=iw*esc,h=ih*esc;return {x:r.left+(r.width-w)/2,y:r.top+(r.height-h)/2,w:w,h:h};}
+function abs(cx,cy){var a=area();return {x:Math.min(1,Math.max(0,(cx-a.x)/a.w)),y:Math.min(1,Math.max(0,(cy-a.y)/a.h))};}
+/* ---------- touchpad / toque direto ---------- */
+var acc={dx:0,dy:0},pend=false;
+function rel(dx,dy){acc.dx+=dx;acc.dy+=dy;if(!pend){pend=true;requestAnimationFrame(function(){pend=false;if(acc.dx||acc.dy){ev({t:"rel",dx:acc.dx,dy:acc.dy});acc={dx:0,dy:0};}});}}
+var T=null,arrastando=false,segura=null,dois=null,ultTs=0;
+toq.addEventListener("touchstart",function(e){e.preventDefault();mostraDock(false);
+  if(e.touches.length===2){clearTimeout(segura);dois={t:Date.now(),y:(e.touches[0].clientY+e.touches[1].clientY)/2,moveu:false};T=null;return;}
+  var t=e.touches[0];T={x:t.clientX,y:t.clientY,lx:t.clientX,ly:t.clientY,ts:Date.now(),moveu:false};
+  segura=setTimeout(function(){ if(T&&!T.moveu){arrastando=true;vibra();ev(modo==="pad"?{t:"down"}:Object.assign({t:"down"},abs(T.x,T.y)));} },420);},{passive:false});
+toq.addEventListener("touchmove",function(e){e.preventDefault();
+  if(e.touches.length===2&&dois){var y=(e.touches[0].clientY+e.touches[1].clientY)/2,dy=y-dois.y;if(Math.abs(dy)>2){dois.moveu=true;ev({t:"scroll",dy:dy*5});dois.y=y;}return;}
+  if(!T)return;var t=e.touches[0],dx=t.clientX-T.lx,dy=t.clientY-T.ly;
+  if(Math.abs(t.clientX-T.x)+Math.abs(t.clientY-T.y)>6){T.moveu=true;if(!arrastando)clearTimeout(segura);}
+  T.lx=t.clientX;T.ly=t.clientY;var a=area();
+  if(modo==="pad"){var v=Math.hypot(dx,dy),ganho=0.8+Math.min(1.4,v*0.035);rel(dx/a.w*ganho,dy/a.h*ganho);}
+  else{var n=Date.now();if(n-ultTs>30){ultTs=n;ev(Object.assign({t:"move"},abs(t.clientX,t.clientY)));}}},{passive:false});
+toq.addEventListener("touchend",function(e){e.preventDefault();clearTimeout(segura);
+  if(dois&&e.touches.length===0){if(!dois.moveu&&Date.now()-dois.t<300){ev({t:"click",b:"right"});vibra();}dois=null;return;}
+  if(!T)return;
+  if(arrastando){arrastando=false;ev({t:"up"});}
+  else if(!T.moveu&&Date.now()-T.ts<300){var b=dirProx?"right":"left";dirProx=false;$("bdir").classList.remove("on");
+    ev(modo==="pad"?{t:"click",b:b}:Object.assign({t:"click",b:b},abs(T.x,T.y)));vibra();}
+  T=null;},{passive:false});
+/* ---------- mouse e teclado (outro PC) ---------- */
+var ultM=0;
+toq.addEventListener("mousemove",function(e){if(ehToque)return;var n=Date.now();if(n-ultM<25)return;ultM=n;ev(Object.assign({t:"move"},abs(e.clientX,e.clientY)));});
+toq.addEventListener("mousedown",function(e){e.preventDefault();if(ehToque)return;ev(Object.assign({t:"down",b:e.button===2?"right":"left"},abs(e.clientX,e.clientY)));});
+toq.addEventListener("mouseup",function(e){e.preventDefault();if(ehToque)return;ev(Object.assign({t:"up",b:e.button===2?"right":"left"},abs(e.clientX,e.clientY)));});
+toq.addEventListener("contextmenu",function(e){e.preventDefault();});
+toq.addEventListener("wheel",function(e){e.preventDefault();ev({t:"scroll",dy:-e.deltaY});},{passive:false});
+var MAPA={Enter:"enter",Backspace:"backspace",Tab:"tab",Escape:"esc",ArrowLeft:"left",ArrowRight:"right",ArrowUp:"up",ArrowDown:"down",Delete:"delete",Home:"home",End:"end",PageUp:"pageup",PageDown:"pagedown",F5:"f5"};
+document.addEventListener("keydown",function(e){ if(document.activeElement===$("kb"))return;
+  if(e.ctrlKey||e.altKey||e.metaKey){var c=e.key.toLowerCase();if(c.length===1||MAPA[e.key]){e.preventDefault();k([e.ctrlKey?"ctrl":e.altKey?"alt":"win",MAPA[e.key]||c]);}return;}
+  if(MAPA[e.key]){e.preventDefault();k([MAPA[e.key]]);}else if(e.key.length===1){e.preventDefault();ev({t:"text",s:e.key});}});
+/* ---------- barra flutuante ---------- */
+var tDock=null;
+function mostraDock(fixo){var d=$("dock");d.classList.remove("oculto");$("puxa").style.display="none";clearTimeout(tDock);
+  if(ehToque&&!fixo)tDock=setTimeout(function(){if(!$("gaveta").classList.contains("aberta")){d.classList.add("oculto");$("puxa").style.display="block";}},3500);}
+$("puxa").addEventListener("touchstart",function(e){e.stopPropagation();mostraDock(false);},{passive:true});
+document.addEventListener("touchstart",function(e){if(e.touches[0]&&e.touches[0].clientY>innerHeight-60)mostraDock(false);},{passive:true});
+var kb=$("kb");
+$("bkb").onclick=function(){kb.value="";kb.focus();mostraDock(true);};
+kb.addEventListener("input",function(){if(kb.value){ev({t:"text",s:kb.value});kb.value="";}});
+kb.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();k(["enter"]);}else if(e.key==="Backspace"&&!kb.value){e.preventDefault();k(["backspace"]);}});
+kb.addEventListener("blur",function(){mostraDock(false);});
+$("bdir").onclick=function(){dirProx=!dirProx;this.classList.toggle("on",dirProx);};
+$("bmodo").onclick=function(){modo=modo==="pad"?"direto":"pad";$("lmodo").textContent=modo==="pad"?"touchpad":"direto";this.classList.toggle("on",modo==="pad");};
+$("bhd").onclick=function(){hd=!hd;this.classList.toggle("on",hd);conectar();};
+$("bfull").onclick=function(){var d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen||function(){}).call(d);
+  try{screen.orientation.lock("landscape").catch(function(){});}catch(e){}};
+var ATALHOS=[["Alt+Tab","trocar janela",["alt","tab"]],["⊞","menu Iniciar",["win"]],["Área de trabalho","Win+D",["win","d"]],["Fechar","Alt+F4",["alt","f4"]],
+  ["Copiar","Ctrl+C",["ctrl","c"]],["Colar","Ctrl+V",["ctrl","v"]],["Desfazer","Ctrl+Z",["ctrl","z"]],["Selecionar","Ctrl+A",["ctrl","a"]],
+  ["Esc","",["esc"]],["Enter","",["enter"]],["Tab","",["tab"]],["Apagar","Delete",["delete"]],
+  ["Vol −","",["voldown"]],["Vol +","",["volup"]],["⏯","tocar/pausar",["playpause"]],["Atualizar","F5",["f5"]]];
+var g=$("gaveta");ATALHOS.forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+(a[1]?"<span>"+a[1]+"</span>":"");
+  b.onclick=function(){k(a[2]);};g.appendChild(b);});
+$("batal").onclick=function(){g.classList.toggle("aberta");this.classList.toggle("on",g.classList.contains("aberta"));mostraDock(true);};
+toq.addEventListener("touchstart",function(){if(g.classList.contains("aberta")){g.classList.remove("aberta");$("batal").classList.remove("on");}},{passive:true});
+if(!ehToque){$("bmodo").style.display="none";$("dica").style.display="none";}
+setTimeout(function(){$("dica").style.opacity=0;},4500);
+mostraDock(false);conectar();
+</script></body></html>
+"""
 
 
 def start_mobile_server(api, port: int = 8800) -> int | None:
@@ -5576,6 +5638,7 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
     from urllib.parse import parse_qs, urlparse
 
     falhas = {}   # ip -> [tentativas, bloqueado_ate]
+    ingressos = {}   # controle remoto: ingresso de uso único (60s) pra abrir o vídeo contínuo
     trava = threading.Lock()
     erros_total = [0]
 
@@ -5632,6 +5695,45 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 return self._send(404, {"error": "sem logo"})
             if u.path == "/rc":
                 return self._send(200, RC_PAGE, "text/html; charset=utf-8")
+            if u.path == "/rc/stream":   # vídeo contínuo (MJPEG): bem mais fluido que foto por pedido
+                k = (q.get("k") or [""])[0]
+                ok_k = False
+                with trava:
+                    for kk, exp in list(ingressos.items()):
+                        if exp < time.time():
+                            ingressos.pop(kk, None)
+                        elif k and secrets.compare_digest(kk, k):
+                            ingressos.pop(kk, None)
+                            ok_k = True
+                if not ok_k:
+                    return self._send(401, {"error": "ingresso inválido"})
+                if not api._rc_cfg():
+                    return self._send(403, {"error": "Controle remoto bloqueado no PC."})
+                try:
+                    w = int((q.get("w") or ["1280"])[0])
+                    qual = int((q.get("q") or ["55"])[0])
+                except ValueError:
+                    w, qual = 1280, 55
+                quem = self.client_address[0]
+                self.send_response(200)
+                self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=kemyframe")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                ultimo, ult_ts = None, 0.0
+                try:
+                    while api._rc_cfg():
+                        t0 = time.time()
+                        fr = api.rc_frame(w, qual)
+                        api._rc_sinal(quem)
+                        if fr != ultimo or t0 - ult_ts > 2:   # tela parada: não reenvia (economiza rede)
+                            self.wfile.write(b"--kemyframe\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                                             + str(len(fr)).encode() + b"\r\n\r\n" + fr + b"\r\n")
+                            self.wfile.flush()
+                            ultimo, ult_ts = fr, t0
+                        time.sleep(max(0.0, 1 / 12 - (time.time() - t0)))   # até ~12 quadros/s
+                except Exception:
+                    pass
+                return
             if u.path == "/rc/frame":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado"})
@@ -5723,6 +5825,15 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 return self._send(200, api.mobile_merge(body.get("convos") or [], body.get("memories") or [],
                                                         body.get("tarefas") or [], body.get("gastos") or [],
                                                         body.get("lembretes") or []))
+            if u.path == "/rc/ticket":
+                if not token_ok(self.headers.get("X-Kemy-Token", "")):
+                    return self._send(401, {"error": "não pareado"})
+                if not api._rc_cfg():
+                    return self._send(403, {"error": "Controle remoto bloqueado no PC."})
+                k = secrets.token_urlsafe(18)
+                with trava:
+                    ingressos[k] = time.time() + 60
+                return self._send(200, {"k": k})
             if u.path == "/rc/input":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado"})
@@ -7910,12 +8021,38 @@ class WebApi:
             self._rc_dpi = True
         img = ImageGrab.grab()
         self._rc_tela = img.size
+        self._rc_cursor(img)   # a captura do Windows não inclui o mouse: desenha a setinha
         largura = max(480, min(1920, int(largura)))
         if img.size[0] > largura:
             img = img.resize((largura, int(img.size[1] * largura / img.size[0])))
         buf = io.BytesIO()
         img.convert("RGB").save(buf, "JPEG", quality=max(25, min(85, int(qualidade))))
         return buf.getvalue()
+
+    def _rc_pos_mouse(self):
+        if os.name != "nt":
+            return None
+        try:
+            import ctypes
+            from ctypes import wintypes
+            pt = wintypes.POINT()
+            ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+            return pt.x, pt.y
+        except Exception:
+            return None
+
+    def _rc_cursor(self, img) -> None:
+        p = self._rc_pos_mouse()
+        if not p:
+            return
+        from PIL import ImageDraw
+        x, y = p
+        k = max(1.0, img.size[0] / 1280) * 1.6
+        seta = [(0, 0), (0, 17), (4.5, 13), (7.5, 20), (10.5, 18.8), (7.5, 12), (13, 12)]
+        pts = [(x + a * k, y + b * k) for a, b in seta]
+        d = ImageDraw.Draw(img)
+        d.polygon(pts, fill=(255, 255, 255), outline=(0, 0, 0))
+        d.line(pts + [pts[0]], fill=(0, 0, 0), width=max(1, int(k)))
 
     _RC_VK = {"enter": 0x0D, "backspace": 0x08, "tab": 0x09, "esc": 0x1B, "space": 0x20, "left": 0x25, "up": 0x26,
               "right": 0x27, "down": 0x28, "delete": 0x2E, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
@@ -7939,7 +8076,14 @@ class WebApi:
                 u.SetCursorPos(int(x * (w - 1)), int(y * (h - 1)))
             except (TypeError, ValueError):
                 pass
-        if t == "move":
+        if t == "rel":   # touchpad: move a partir de onde o mouse está
+            p = self._rc_pos_mouse() or (w // 2, h // 2)
+            try:
+                dx, dy = float(ev.get("dx", 0)), float(ev.get("dy", 0))
+            except (TypeError, ValueError):
+                return False
+            u.SetCursorPos(int(min(w - 1, max(0, p[0] + dx * w))), int(min(h - 1, max(0, p[1] + dy * h))))
+        elif t == "move":
             pos()
         elif t in ("click", "dbl", "down", "up"):
             pos()
