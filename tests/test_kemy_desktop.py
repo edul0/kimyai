@@ -296,6 +296,14 @@ class CelularTests(Base):
             except urllib.error.HTTPError as e:
                 return e.code, e.read()
         self.assertEqual(req("/sync?since=0")[0], 401)
+        for host, esperado in (("100.101.5.6", 200), ("meupc.tail1234.ts.net", 200), ("site-malicioso.com", 403)):
+            r0 = urllib.request.Request(base + "/", headers={"Host": host})
+            try:
+                with urllib.request.urlopen(r0, timeout=10) as resp:
+                    st0 = resp.status
+            except urllib.error.HTTPError as e:
+                st0 = e.code
+            self.assertEqual(st0, esperado, host)
         self.assertIn("error", json.loads(req("/pair", {"pin": "000000"})[1]))
         tok = json.loads(req("/pair", {"pin": "246810"})[1])["token"]
         d = json.loads(req("/sync?since=0", tok=tok)[1])

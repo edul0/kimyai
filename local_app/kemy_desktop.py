@@ -5372,6 +5372,24 @@ def _find_avatar_html() -> Path | None:
     return None
 
 
+def tailscale_ip() -> str:
+    """IP 100.x do Tailscale (acesso remoto criptografado e grátis), se estiver instalado e ligado."""
+    import socket
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            if re.fullmatch(r"100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+", ip):
+                return ip
+    except Exception:
+        pass
+    try:
+        r = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=4,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        ip = (r.stdout or "").strip().splitlines()[0] if r.returncode == 0 and r.stdout.strip() else ""
+        return ip if ip.startswith("100.") else ""
+    except Exception:
+        return ""
+
+
 def lan_ip() -> str:
     """Descobre o IP da maquina na rede local (pra o celular acessar a Kemy)."""
     import socket
@@ -5486,7 +5504,9 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
 
     def host_ok(h: str) -> bool:
         h = (h or "").split(":")[0].strip("[]").lower()
-        return h in ("127.0.0.1", "localhost", lan_ip()) or bool(re.fullmatch(r"(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.[\d.]+", h))
+        return h in ("127.0.0.1", "localhost", lan_ip()) or bool(re.fullmatch(
+            r"(10|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.[\d.]+", h)) \
+            or h.endswith(".ts.net")   # Tailscale: acesso de qualquer lugar, criptografado
 
     def token_ok(tok: str) -> bool:
         return bool(tok) and any(secrets.compare_digest(tok, t) for t in list(getattr(api, "_mob_tokens", set())))
@@ -8499,9 +8519,14 @@ class WebApi:
                 self._msg("sys", "Não consegui abrir o servidor do celular (porta ocupada?).", store=False)
                 return
             url = f"http://{lan_ip()}:{self._mobile_port}"
+            ts = tailscale_ip()
+            remoto = (f"\n**De qualquer lugar (Tailscale):** http://{ts}:{self._mobile_port}\n" if ts else
+                      "\n**Usar fora de casa (faculdade, 4G):** instale o **Tailscale** (grátis, tailscale.com) no PC e no "
+                      "celular, entre com a mesma conta e peça 'conectar celular' de novo — eu mostro o endereço que "
+                      "funciona de qualquer lugar, com criptografia.\n")
             self._msg("kemy", "**Celular sincronizado com o PC** (mesma rede Wi-Fi):\n"
                       f"1) Abra no navegador do celular: {url}\n"
-                      f"2) PIN: **{self._mobile_pin}** (vale 5 minutos, uma vez só)\n\n"
+                      f"2) PIN: **{self._mobile_pin}** (vale 5 minutos, uma vez só)\n" + remoto + "\n"
                       "A conversa aparece nos dois em tempo real; o que você pedir pelo celular eu faço aqui no PC "
                       "e te mando os arquivos.\n\n"
                       "**App Kemy (Android)** — funciona até SEM o PC. Baixe no celular: "

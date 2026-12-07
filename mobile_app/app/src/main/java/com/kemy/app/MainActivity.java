@@ -161,7 +161,8 @@ public class MainActivity extends AppCompatActivity {
 
     private static boolean redePrivada(String host) {
         return host.startsWith("192.168.") || host.startsWith("10.") || host.equals("127.0.0.1")
-                || host.matches("172\\.(1[6-9]|2\\d|3[01])\\..*") || host.matches("100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\..*");
+                || host.matches("172\\.(1[6-9]|2\\d|3[01])\\..*") || host.matches("100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\..*")
+                || host.endsWith(".ts.net");   // Tailscale (rede privada criptografada)
     }
 
     /** HTTP simples. HTTPS pra qualquer lugar; HTTP (sem cadeado) só pra rede local (o PC). */
