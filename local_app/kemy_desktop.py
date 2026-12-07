@@ -5515,7 +5515,7 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
 
         def _json(self):
             try:
-                n = min(int(self.headers.get("Content-Length", 0)), 65536)
+                n = min(int(self.headers.get("Content-Length", 0)), 4 * 1024 * 1024)
                 return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
             except Exception:
                 return {}
@@ -5597,6 +5597,12 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                     return self._send(200, {"token": tok})
                 return self._send(200, {"error": ("PIN incorreto ou expirado — gere outro no PC (menu › Celular)"
                                                   + (" — bloqueado por 5 min" if n >= 5 else ""))})
+            if u.path in ("/m/sync", "/m/keys"):
+                if not token_ok(self.headers.get("X-Kemy-Token", "")):
+                    return self._send(401, {"error": "não pareado", "auth": True})
+                if u.path == "/m/keys":
+                    return self._send(200, api.mobile_keys())
+                return self._send(200, api.mobile_merge(body.get("convos") or [], body.get("memories") or []))
             if u.path == "/ask":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "Celular não pareado. Digite o PIN de novo.", "auth": True})
@@ -7580,6 +7586,69 @@ class WebApi:
         self._say_reply("\n".join(linhas))
         self._actions([("Exportar planilha", "exporta meus gastos"), ("Mês passado", "quanto gastei no mês passado")])
         return True
+
+    # ===================== KEMY NO CELULAR (independente): sincronizar conversas, memória e chaves =====================
+    def mobile_merge(self, convos_in: list, mems_in: list) -> dict:
+        """Junta o que o celular fez SEM o PC (conversas e memórias) e devolve o estado do PC pro celular."""
+        lock = self.__dict__.setdefault("_merge_lock", threading.Lock())
+        novas_msgs = 0
+        with lock:
+            for c in (convos_in or [])[:200]:
+                if not isinstance(c, dict):
+                    continue
+                cid = re.sub(r"[^\w-]", "", str(c.get("id") or ""))[:40]
+                log_in = [{"r": "user" if m.get("r") == "user" else "kemy", "t": str(m.get("t") or "")[:20000]}
+                          for m in (c.get("log") or [])[-400:] if isinstance(m, dict) and m.get("t")]
+                if not cid or not log_in:
+                    continue
+                atual = next((x for x in self.convos if x.get("id") == cid), None)
+                if atual is None:
+                    atual = {"id": cid, "title": str(c.get("title") or "Conversa do celular")[:60], "session_id": None,
+                             "project": str(self.workspace_root / f"projeto-{cid}"), "log": [], "origem": "celular"}
+                    self.convos.append(atual)
+                vistos = {(m.get("r"), m.get("t")) for m in atual.get("log") or []}
+                for m in log_in:
+                    if (m["r"], m["t"]) not in vistos:
+                        atual.setdefault("log", []).append(m)
+                        vistos.add((m["r"], m["t"]))
+                        novas_msgs += 1
+                atual["log"] = atual["log"][-300:]
+                atual["upd"] = time.time()
+            novas_mem = 0
+            for f in (mems_in or [])[:200]:
+                if isinstance(f, str) and 3 < len(f) < 300 and self._add_memory(f):
+                    novas_mem += 1
+            if novas_mem:
+                save_memorias(self.memories)
+            if novas_msgs:
+                self._save_convos()
+                try:
+                    self._render()
+                except Exception:
+                    pass
+        if novas_msgs or novas_mem:
+            self._msg("sys", f"Sincronizei com o celular: {novas_msgs} mensagem(ns), {novas_mem} lembrança(s) novas.", store=False)
+        saida = [{"id": c.get("id"), "title": c.get("title") or "Conversa",
+                  "log": [{"r": m.get("r"), "t": m.get("t")} for m in (c.get("log") or [])[-120:]]}
+                 for c in self.convos[:30] if c.get("log")]
+        return {"convos": saida, "memories": list(self.memories or [])[-120:],
+                "instrucoes": (getattr(self, "instructions", "") or "")[:3000], "tratamento": self._tratamento()}
+
+    def mobile_keys(self) -> dict:
+        """Chaves de IA pro celular funcionar sozinho — SÓ com confirmação na tela do PC."""
+        if not self._confirma("Enviar chaves de IA pro celular?",
+                              "O celular pareado pediu suas chaves de IA (Groq, Cerebras, Gemini) pra funcionar "
+                              "sem o PC.\n\nElas vão pela sua rede Wi-Fi e ficam guardadas só no app do celular.\n\n"
+                              "OK = enviar."):
+            return {"error": "Você recusou no PC."}
+        L = self.llm
+        return {"providers": [
+            {"nome": "groq", "url": "https://api.groq.com/openai/v1/chat/completions",
+             "keys": list(getattr(L, "groq_keys", []) or [])[:3], "model": (L.groq_fast or [""])[0]},
+            {"nome": "cerebras", "url": "https://api.cerebras.ai/v1/chat/completions",
+             "keys": list(getattr(L, "cerebras_keys", []) or [])[:3], "model": (L.cerebras_fast or [""])[0]},
+            {"nome": "gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+             "keys": list(getattr(L, "gemini_keys", []) or [])[:3], "model": (L.gemini_models or [""])[0]}]}
 
     # ===================== CELULAR SINCRONIZADO (tempo real) + ENTREGA DE ARQUIVOS =====================
     def _feed(self, ev: dict) -> None:

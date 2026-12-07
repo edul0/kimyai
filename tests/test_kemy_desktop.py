@@ -300,6 +300,41 @@ class CelularTests(Base):
         self.assertIn("error", json.loads(req("/pair", {"pin": "246810"})[1]), "PIN tem que ser de uso único")
 
 
+class SyncCelularTests(Base):
+    def test_merge_de_conversas_e_memorias(self):
+        o = self.o
+        o.convos = [{"id": "pc1", "title": "No PC", "log": [{"r": "user", "t": "oi"}, {"r": "kemy", "t": "Olá!"}]}]
+        o.memories = ["gosta de café"]
+        o.workspace_root = self.cfg
+        o._save_convos = lambda: None
+        o._render = lambda: None
+        o.instructions = ""
+        salvas = []
+        with um.patch.object(K, "save_memorias", lambda m: salvas.append(list(m))):
+            r = o.mobile_merge(
+                [{"id": "pc1", "log": [{"r": "user", "t": "oi"}, {"r": "kemy", "t": "Olá!"}, {"r": "user", "t": "do celular"}]},
+                 {"id": "cel9", "title": "Feita no ônibus", "log": [{"r": "user", "t": "lembra de comprar pão"}]},
+                 {"id": "../x", "log": []}],
+                ["mora em São Paulo", "gosta de café"])
+        pc1 = next(c for c in o.convos if c["id"] == "pc1")
+        self.assertEqual([m["t"] for m in pc1["log"]], ["oi", "Olá!", "do celular"])   # sem duplicar
+        self.assertTrue(any(c["id"] == "cel9" for c in o.convos))
+        self.assertIn("mora em São Paulo", o.memories)
+        self.assertEqual(o.memories.count("gosta de café"), 1)
+        self.assertEqual({c["id"] for c in r["convos"]}, {"pc1", "cel9"})
+
+    def test_chaves_so_com_confirmacao_no_pc(self):
+        o = self.o
+        o.llm = um.Mock(groq_keys=["gsk_x"], cerebras_keys=[], gemini_keys=["AIza"], groq_fast=["m1"],
+                        cerebras_fast=["m2"], gemini_models=["g"])
+        o._confirma = lambda t, x: False
+        self.assertIn("error", o.mobile_keys())
+        o._confirma = lambda t, x: True
+        prov = {p["nome"]: p for p in o.mobile_keys()["providers"]}
+        self.assertEqual(prov["groq"]["keys"], ["gsk_x"])
+        self.assertTrue(all(p["url"].startswith("https://") for p in prov.values()))
+
+
 class VozTests(unittest.TestCase):
     def test_proxima_frase_gerada_enquanto_a_atual_toca(self):
         import queue
