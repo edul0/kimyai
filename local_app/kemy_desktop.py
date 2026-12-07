@@ -5665,6 +5665,8 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  #gaveta button{height:42px;border-radius:11px;font-size:11.5px!important;border:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.04);color:#ece9f6;font:600 12.5px inherit;
    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
  #gaveta button:active{background:rgba(157,123,255,.25)}
+ #gaveta .mods{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:2px}
+ #gaveta .mods button.on{background:#8461f5;border-color:#8461f5;color:#fff}
  #gaveta button span{font-size:9px;color:#8f8c9c;font-weight:500}
  #kb{position:fixed;left:-1000px;top:0;opacity:0}
  #msg{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:28px;background:#0d0d10;color:#c9c7d2;line-height:1.5}
@@ -5697,8 +5699,13 @@ function $(i){return document.getElementById(i);}
 function aviso(h){var m=$("msg");m.innerHTML='<img src="/logo.png" alt="">'+h;m.style.display="flex";}
 function status(t,ok){st.lastChild.textContent=t;st.className="chip"+(ok===false?" off":"");}
 function H(){return {"Content-Type":"application/json","X-Kemy-Token":TOK};}
-function ev(o){return fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify(o),keepalive:true}).catch(function(){});}
-function k(keys){ev({t:"keys",keys:keys});vibra();}
+var FILA=[],filaOn=false;   // cliques e teclas: um por vez, NA ORDEM (texto não embaralha)
+function ev(o){ if(o.t==="text"&&FILA.length&&FILA[FILA.length-1].t==="text"){FILA[FILA.length-1].s+=o.s;}else FILA.push(o); proxFila(); }
+function proxFila(){ if(filaOn||!FILA.length)return; filaOn=true; var o=FILA.shift();
+  fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify(o)}).catch(function(){}).then(function(){filaOn=false;proxFila();});}
+var MODS=[];   // Ctrl/Shift/Alt/Win presos pelo celular (valem pra próxima tecla)
+function k(keys){var ks=MODS.concat(keys.filter(function(x){return MODS.indexOf(x)<0;}));ev({t:"keys",keys:ks});vibra();soltaMods();}
+function soltaMods(){if(!MODS.length)return;MODS=[];document.querySelectorAll("#gaveta .mods button").forEach(function(b){b.classList.remove("on");});}
 function vibra(){if(navigator.vibrate)navigator.vibrate(8);}
 if(!TOK)aviso('Este aparelho ainda não está pareado.<br><a href="/">Parear com o PIN</a> e depois volte aqui.');
 /* ---------- imagem: 2 pedidos em paralelo ao motor de captura do PC; só mostra quadro mais novo ---------- */
@@ -5755,17 +5762,34 @@ toq.addEventListener("touchend",function(e){e.preventDefault();
   if(tapTimer){clearTimeout(tapTimer);tapTimer=null;clique("right",extra);return;}   // 2 toques = botão direito
   tapTimer=setTimeout(function(){tapTimer=null;clique("left",extra);},230);},{passive:false});   // 1 toque = clique
 /* ---------- mouse e teclado (outro PC) ---------- */
-var ultM=0;
+var posPend=null,movEnv=false;
+function enviaPos(){ if(movEnv||!posPend)return; movEnv=true; var p=posPend; posPend=null;
+  fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify({t:"move",x:p.x,y:p.y})}).catch(function(){}).then(function(){movEnv=false;enviaPos();});}
 toq.addEventListener("mousemove",function(e){if(ehToque)return;var p=abs(e.clientX,e.clientY);CUR.x=p.x;CUR.y=p.y;desenhaCursor();
-  var n=Date.now();if(n-ultM<25)return;ultM=n;ev(Object.assign({t:"move"},p));});
+  posPend=p;enviaPos();});
 toq.addEventListener("mousedown",function(e){e.preventDefault();if(ehToque)return;ev(Object.assign({t:"down",b:e.button===2?"right":"left"},abs(e.clientX,e.clientY)));});
 toq.addEventListener("mouseup",function(e){e.preventDefault();if(ehToque)return;ev(Object.assign({t:"up",b:e.button===2?"right":"left"},abs(e.clientX,e.clientY)));});
 toq.addEventListener("contextmenu",function(e){e.preventDefault();});
 toq.addEventListener("wheel",function(e){e.preventDefault();ev({t:"scroll",dy:-e.deltaY});},{passive:false});
-var MAPA={Enter:"enter",Backspace:"backspace",Tab:"tab",Escape:"esc",ArrowLeft:"left",ArrowRight:"right",ArrowUp:"up",ArrowDown:"down",Delete:"delete",Home:"home",End:"end",PageUp:"pageup",PageDown:"pagedown",F5:"f5"};
-document.addEventListener("keydown",function(e){ if(document.activeElement===$("kb"))return;
-  if(e.ctrlKey||e.altKey||e.metaKey){var c=e.key.toLowerCase();if(c.length===1||MAPA[e.key]){e.preventDefault();k([e.ctrlKey?"ctrl":e.altKey?"alt":"win",MAPA[e.key]||c]);}return;}
-  if(MAPA[e.key]){e.preventDefault();k([MAPA[e.key]]);}else if(e.key.length===1){e.preventDefault();ev({t:"text",s:e.key});}});
+var MAPA={Enter:"enter",Backspace:"backspace",Tab:"tab",Escape:"esc",ArrowLeft:"left",ArrowRight:"right",ArrowUp:"up",ArrowDown:"down",
+  Delete:"delete",Home:"home",End:"end",PageUp:"pageup",PageDown:"pagedown",Insert:"insert",CapsLock:"capslock",PrintScreen:"printscreen",
+  ContextMenu:"menu",Pause:"pause",NumLock:"numlock"," ":"space"};
+for(var fi=1;fi<=12;fi++)MAPA["F"+fi]="f"+fi;
+function teclaDe(e){ if(MAPA[e.key])return MAPA[e.key];
+  if(/^Key[A-Z]$/.test(e.code))return e.code.slice(3).toLowerCase(); if(/^Digit\\d$/.test(e.code))return e.code.slice(5);
+  return e.key&&e.key.length===1?e.key:null;}
+/* no PC: texto (acentos, ç, emoji, tecla morta) chega pelo campo invisível; atalhos e teclas especiais pelo keydown */
+var kbpc=$("kb");
+if(!ehToque){toq.addEventListener("mousedown",function(){setTimeout(function(){kbpc.focus({preventScroll:true});},0);});setTimeout(function(){kbpc.focus();},300);}
+document.addEventListener("keydown",function(e){
+  if(ehToque&&document.activeElement===kbpc)return;   // celular: o campo cuida
+  if(["Control","Shift","Alt","Meta","AltGraph","Dead"].indexOf(e.key)>=0)return;
+  var mods=[];if(e.ctrlKey&&!e.getModifierState("AltGraph"))mods.push("ctrl");if(e.altKey&&!e.getModifierState("AltGraph"))mods.push("alt");if(e.metaKey)mods.push("win");
+  var t=teclaDe(e);if(!t)return;
+  var especial=!!MAPA[e.key]&&e.key!==" ";
+  if(!mods.length&&!especial)return;   // texto normal: deixa o campo receber (vai pelo 'input')
+  e.preventDefault();if(e.shiftKey)mods.splice(mods.indexOf("ctrl")>=0?1:0,0,"shift");
+  k(mods.concat([t]));});
 /* ---------- barra flutuante ---------- */
 var tDock=null,dockAberto=false;
 function escondeDock(){if($("gaveta").classList.contains("aberta"))return;$("dock").classList.add("oculto");dockAberto=false;$("bola").classList.remove("ativa");}
@@ -5784,7 +5808,9 @@ function mostraDock(fixo){if(!dockAberto&&fixo!==true)return;var d=$("dock");d.c
   b.addEventListener("click",function(){if(!ehToque){if(dockAberto)escondeDock();else{dockAberto=true;mostraDock(true);}}});})();
 var kb=$("kb");
 $("bkb").onclick=function(){kb.value="";kb.focus();mostraDock(true);};
-kb.addEventListener("input",function(){if(kb.value){ev({t:"text",s:kb.value});kb.value="";}});
+kb.addEventListener("input",function(){if(!kb.value)return;
+  if(MODS.length){var c=kb.value.slice(-1).toLowerCase();kb.value="";k([c]);return;}   // Ctrl/Alt/Win presos: vira atalho
+  ev({t:"text",s:kb.value});kb.value="";});
 kb.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();k(["enter"]);}else if(e.key==="Backspace"&&!kb.value){e.preventDefault();k(["backspace"]);}});
 kb.addEventListener("blur",function(){if(dockAberto)mostraDock(false);});
 $("bdbl").onclick=function(){ev({t:"dbl"});vibra();};
@@ -5793,11 +5819,17 @@ $("bmodo").onclick=function(){modo=modo==="pad"?"direto":"pad";$("lmodo").textCo
 $("bhd").onclick=function(){hd=!hd;this.classList.toggle("on",hd);status(hd?"HD: nitidez máxima":"modo fluido",true);};
 $("bfull").onclick=function(){var d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen||function(){}).call(d);
   try{screen.orientation.lock("landscape").catch(function(){});}catch(e){}};
-var ATALHOS=[["Alt+Tab","trocar janela",["alt","tab"]],["⊞","menu Iniciar",["win"]],["Área de trabalho","Win+D",["win","d"]],["Fechar","Alt+F4",["alt","f4"]],
+var ATALHOS=[["Shift+Tab","voltar campo",["shift","tab"]],["Gerenciador","Ctrl+Shift+Esc",["ctrl","shift","esc"]],
+  ["Win+Tab","visão de tarefas",["win","tab"]],["Ctrl+Tab","próxima aba",["ctrl","tab"]],
+  ["Alt+Tab","trocar janela",["alt","tab"]],["⊞","menu Iniciar",["win"]],["Área de trabalho","Win+D",["win","d"]],["Fechar","Alt+F4",["alt","f4"]],
   ["Copiar","Ctrl+C",["ctrl","c"]],["Colar","Ctrl+V",["ctrl","v"]],["Desfazer","Ctrl+Z",["ctrl","z"]],["Selecionar","Ctrl+A",["ctrl","a"]],
   ["Esc","",["esc"]],["Enter","",["enter"]],["Tab","",["tab"]],["Apagar","Delete",["delete"]],
   ["Vol −","",["voldown"]],["Vol +","",["volup"]],["⏯","tocar/pausar",["playpause"]],["Atualizar","F5",["f5"]]];
-var g=$("gaveta");ATALHOS.forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+(a[1]?"<span>"+a[1]+"</span>":"");
+var g=$("gaveta"),mm=document.createElement("div");mm.className="mods";
+[["Ctrl","ctrl"],["Shift","shift"],["Alt","alt"],["Win","win"]].forEach(function(m){var b=document.createElement("button");b.textContent=m[0];
+  b.onclick=function(){var i=MODS.indexOf(m[1]);if(i>=0)MODS.splice(i,1);else MODS.push(m[1]);b.classList.toggle("on",i<0);vibra();};mm.appendChild(b);});
+g.appendChild(mm);
+ATALHOS.forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+(a[1]?"<span>"+a[1]+"</span>":"");
   b.onclick=function(){k(a[2]);};g.appendChild(b);});
 $("batal").onclick=function(){g.classList.toggle("aberta");this.classList.toggle("on",g.classList.contains("aberta"));mostraDock(true);};
 toq.addEventListener("touchstart",function(){if(g.classList.contains("aberta")){g.classList.remove("aberta");$("batal").classList.remove("on");}},{passive:true});
@@ -6061,7 +6093,14 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 return self._send(200, {"ok": True})
             return self._send(404, {"error": "?"})
 
-    for p in (port, port + 1, port + 2, 0):
+    for _ in range(12):   # a porta de sempre pode estar sendo liberada (reabriu como admin/atualizou): insiste ~6s
+        try:
+            srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            return srv.server_address[1]
+        except OSError:
+            time.sleep(0.5)
+    for p in (port + 1, port + 2, 0):
         try:
             srv = ThreadingHTTPServer(("0.0.0.0", p), Handler)
             real = srv.server_address[1]
@@ -8375,6 +8414,69 @@ class WebApi:
             {"nome": "gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
              "keys": list(getattr(L, "gemini_keys", []) or [])[:3], "model": (L.gemini_models or [""])[0]}]}
 
+    # ===================== MODO ADMINISTRADOR (pra controlar janelas de admin) =====================
+    @staticmethod
+    def _eh_admin() -> bool:
+        if os.name != "nt":
+            return False
+        try:
+            import ctypes
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            return False
+
+    def _cmd_kemy(self):
+        """(programa, parâmetros) pra reabrir esta mesma Kemy."""
+        if getattr(sys, "frozen", False):
+            return sys.executable, ""
+        return sys.executable, f'"{Path(__file__).resolve()}"'
+
+    def _maybe_admin(self, text: str) -> bool:
+        t = self._norm(text)
+        trat = self._tratamento()
+        fim = f", {trat}." if trat else "."
+        if re.fullmatch(r"(?:kemy )?(?:voce|vc) (?:esta|ta) (?:como|em modo) admin\w*|(?:estou|to) como admin\w*\??", t):
+            self._say_reply(("Estou como administrador: consigo mexer em qualquer janela" if self._eh_admin() else
+                             "Estou como usuário comum: janelas de administrador (Gerenciador de Tarefas, instaladores) não "
+                             "aceitam meus cliques. Diga 'abre a kemy como administrador'") + fim)
+            return True
+        m = re.fullmatch(r"(?:kemy )?(?:abre|abrir|reabre|reabrir|reinicia|reiniciar|roda|rodar|inicia|iniciar)(?: a kemy| voce| vc)? "
+                         r"(?:como|em modo|no modo) admin\w*(?: (com|junto com|quando ligar) o windows)?", t)
+        if not m:
+            return False
+        if os.name != "nt":
+            self._say_reply("Isso só existe no Windows" + fim)
+            return True
+        import ctypes
+        prog, params = self._cmd_kemy()
+        if m.group(1):   # iniciar SEMPRE como admin com o Windows: tarefa agendada com privilégio máximo
+            if not self._eh_admin():
+                self._say_reply("Pra eu me registrar assim, primeiro me abra como administrador ('abre a kemy como "
+                                "administrador') e peça de novo" + fim)
+                return True
+            alvo = f'"{prog}" {params}'.strip()
+            r = self._run_quiet(["schtasks", "/create", "/tn", "Kemy (administrador)", "/tr", alvo, "/sc", "onlogon",
+                                 "/rl", "highest", "/f"])
+            if r.returncode == 0:
+                try:
+                    self.autostart(False)   # tira a entrada comum pra não abrir duas
+                except Exception:
+                    pass
+                self._say_reply("Pronto: vou abrir como administrador toda vez que você entrar no Windows" + fim)
+            else:
+                self._say_reply("O Windows recusou criar a tarefa: " + ((r.stderr or r.stdout or "").strip()[:120]) + fim)
+            return True
+        if self._eh_admin():
+            self._say_reply("Já estou como administrador" + fim)
+            return True
+        self._say_reply("Vou reabrir como administrador — confirme na janela do Windows" + fim)
+        res = ctypes.windll.shell32.ShellExecuteW(None, "runas", prog, params, None, 1)
+        if res > 32:   # abriu a versão administradora: esta fecha
+            threading.Timer(0.4, self.quit_app).start()
+        else:
+            self._say_reply("Você recusou ou o Windows bloqueou — continuo no modo normal" + fim)
+        return True
+
     # ===================== LIGAR / DESLIGAR O PC (inclusive pelo celular) =====================
     def _mac_pc(self) -> str:
         """MAC da placa de rede (pro celular acordar o PC com Wake-on-LAN)."""
@@ -8584,7 +8686,25 @@ class WebApi:
               "right": 0x27, "down": 0x28, "delete": 0x2E, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
               "win": 0x5B, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "f4": 0x73, "f5": 0x74, "f11": 0x7A,
               "volup": 0xAF, "voldown": 0xAE, "mute": 0xAD, "playpause": 0xB3,
+              "insert": 0x2D, "capslock": 0x14, "printscreen": 0x2C, "menu": 0x5D, "numlock": 0x90, "pause": 0x13,
+              **{f"f{i}": 0x6F + i for i in range(1, 13)},
               **{c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz0123456789"}}
+    # teclas "estendidas": sem essa marca o Windows confunde setas/Home/End com o teclado numérico
+    _RC_EXT = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5D, 0x2C, 0x90, 0xAD, 0xAE, 0xAF, 0xB3}
+
+    def _rc_vk(self, nome: str):
+        """Nome de tecla -> lista de VKs (um caractere qualquer usa o layout do teclado: '/', ';', 'ç'...)."""
+        n = str(nome).lower()
+        if n in self._RC_VK:
+            return [self._RC_VK[n]]
+        if len(nome) == 1 and os.name == "nt":
+            import ctypes
+            r = ctypes.windll.user32.VkKeyScanW(ord(nome))
+            if r == -1 or r == 0xFFFF:
+                return None
+            vk, sh = r & 0xFF, (r >> 8) & 0xFF
+            return ([0x10] if sh & 1 else []) + ([0x11] if sh & 2 else []) + ([0x12] if sh & 4 else []) + [vk]
+        return None
 
     def rc_input(self, ev: dict) -> bool:
         """Aplica um evento de mouse/teclado vindo do controle remoto (Windows)."""
@@ -8628,14 +8748,19 @@ class WebApi:
                 u.mouse_event(0x0800, 0, 0, int(max(-2400, min(2400, float(ev.get("dy", 0))))), 0)
             except (TypeError, ValueError):
                 pass
-        elif t == "keys":   # combinação: ["ctrl","c"] / ["alt","tab"] / ["enter"]
-            vks = [self._RC_VK.get(str(k).lower()) for k in (ev.get("keys") or [])[:4]]
-            if not vks or None in vks:
+        elif t == "keys":   # combinação livre: ["ctrl","shift","esc"] / ["shift","tab"] / ["ctrl","alt","t"] / ["f2"]
+            vks = []
+            for k in (ev.get("keys") or [])[:6]:
+                v = self._rc_vk(k)
+                if not v:
+                    return False
+                vks += [x for x in v if x not in vks]
+            if not vks:
                 return False
             for vk in vks:
-                u.keybd_event(vk, 0, 0, 0)
+                u.keybd_event(vk, 0, 0x0001 if vk in self._RC_EXT else 0, 0)
             for vk in reversed(vks):
-                u.keybd_event(vk, 0, 0x0002, 0)
+                u.keybd_event(vk, 0, (0x0001 if vk in self._RC_EXT else 0) | 0x0002, 0)
         elif t == "text":
             from ctypes import wintypes
 
@@ -11736,6 +11861,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             self._mobile_pin = ""
             self._say_reply("Desconectei todos os celulares. Pra parear de novo: menu › Conexões › Celular.")
             return
+        if self._maybe_admin(text):   # 'abre a kemy como administrador' / '... com o windows' / 'você está como admin?'
+            return
         if self._maybe_energia(text):   # 'desliga o pc' / 'reinicia o pc em 10 min' / 'cancela o desligamento'
             return
         if self._maybe_assistir(text):   # 'abre a netflix e coloca scott pilgrim' (ela faz sozinha no PC)
@@ -12806,6 +12933,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             "- 'inicia com o windows' — eu abro sozinha quando o PC liga (o celular sempre me acha)\n"
             "- 'liberar controle remoto' — ver e mexer no PC pelo celular ou outro PC (estilo AnyDesk)\n"
             "- 'desliga/reinicia/suspende o pc' (dá 1 min pra cancelar) — funciona pelo celular também\n"
+            "- 'abre a kemy como administrador' — controle remoto e agente passam a mexer em janelas de admin\n"
             "- 'abre a netflix e coloca scott pilgrim' — eu faço sozinha no PC; 'pausa' / 'continua' / 'para'\n\n"
             "**Dia a dia**\n"
             "- 'toca Tim Maia acenda o farol', 'notícias', 'clima', 'dólar', 'bom dia' (resumo do dia)\n"
