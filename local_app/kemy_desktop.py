@@ -17151,6 +17151,21 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             entries = [p for p in new_dir.iterdir()]
             if len(entries) == 1 and entries[0].is_dir() and not (new_dir / "KemyDesktop.exe").exists():
                 new_dir = entries[0]
+            # TESTA a versão nova ANTES de trocar: se o Python dela não iniciar, fica na atual (nunca quebra)
+            try:
+                novo_exe = new_dir / "KemyDesktop.exe"
+                r = subprocess.run([str(novo_exe), "--autoteste"], cwd=str(new_dir), timeout=120,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                rel = (new_dir / "kemy_autoteste.txt")
+                texto = rel.read_text(encoding="utf-8") if rel.exists() else ""
+                if r.returncode != 0 or "RESULTADO OK" not in texto:
+                    raise RuntimeError(texto[-300:] or f"código {r.returncode}")
+                rel.unlink(missing_ok=True)
+            except Exception as exc:
+                self._msg("sys", f"A versão nova não passou no autoteste neste PC — continuo na atual. ({str(exc)[:160]})",
+                          store=False)
+                shutil.rmtree(str(new_dir), ignore_errors=True)
+                return
             self._msg("sys", "🔄 Trocando para a versao nova e reiniciando…", store=False)
             app = str(EXE_DIR)
             exe = str(EXE_DIR / "KemyDesktop.exe")
@@ -17182,7 +17197,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 "if !moved!==0 goto fallback\r\n"
                 f'move "{new_dir}" "{app}" >nul 2>&1\r\n'
                 f'start "" "{exe}"\r\n'
-                f'rmdir /s /q "{old_dir}" >nul 2>&1\r\n'
+                f'rmdir /s /q "{app}_anterior" >nul 2>&1\r\n'
+                f'move "{old_dir}" "{app}_anterior" >nul 2>&1\r\n'
                 'del "%~f0"\r\n'
                 'goto :eof\r\n'
                 ':fallback\r\n'
