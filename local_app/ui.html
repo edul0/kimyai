@@ -1135,6 +1135,7 @@
         <div class="jv-h jv-h2">Assistente</div>
         <div class="jv-row"><span>Motor</span><b id="jvIa">aguardando</b></div>
         <div class="jv-row"><span>Modo</span><b id="jvModo">PADRÃO</b></div>
+        <div class="jv-row" id="jvCelRow" hidden><span>Celular</span><b id="jvCel">—</b></div>
       </aside>
       <div class="stage">
         <div class="cyber-frame" id="cyberFrame">
@@ -2394,6 +2395,8 @@
         if($('jvLoc')) $('jvLoc').textContent=(d.clima.local||'LOCAL').toUpperCase(); }
       if(d.fx) $('jvFx').textContent='R$ '+String(d.fx.usd.toFixed(2)).replace('.',',')+' '+(d.fx.var>=0?'▲':'▼')+Math.abs(d.fx.var).toFixed(2)+'%';
       $('jvProx').textContent=d.prox? (d.prox.hora+' · '+d.prox.txt) : 'Agenda livre';
+      if($('jvCelRow')){ $('jvCelRow').hidden=(d.cel===undefined);
+        if(d.cel!==undefined) $('jvCel').textContent=d.cel<0?'pareado':(d.cel<2?'conectado agora':'sincronizado há '+(d.cel<60?d.cel+' min':Math.floor(d.cel/60)+' h')); }
       if($('jvTodo')) $('jvTodo').textContent=d.tarefas&&d.tarefas.n? (d.tarefas.n+(d.tarefas.n>1?' pendentes':' pendente')) : 'Nenhuma';
       if(d.ia){ $('jvIa').textContent=d.ia.prov+' · '+(d.ia.ms/1000).toFixed(1)+'s';
         var lv=d.ia.ms<600?5:d.ia.ms<1200?4:d.ia.ms<2500?3:d.ia.ms<5000?2:1;

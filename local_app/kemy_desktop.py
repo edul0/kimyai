@@ -7672,6 +7672,7 @@ class WebApi:
                     self._render()
                 except Exception:
                     pass
+        self._mob_last_merge = time.time()
         nt, ng = self._merge_listas(tarefas_in or [], gastos_in or [])
         if novas_msgs or novas_mem or nt or ng:
             self._msg("sys", f"Sincronizei com o celular: {novas_msgs} mensagem(ns), {novas_mem} lembrança(s), "
@@ -8137,6 +8138,9 @@ class WebApi:
         d["modo"] = "TRABALHO" if getattr(self, "work_mode", False) else ("SILÊNCIO" if agora < getattr(self, "quiet_until", 0) else "")
         if agora < getattr(self, "focus_until", 0):
             d["modo"] = f"FOCO · {int((self.focus_until - agora) // 60) + 1} min"
+        ult = max(getattr(self, "_mob_last_sync", 0), getattr(self, "_mob_last_merge", 0))
+        if getattr(self, "_mob_tokens", None):
+            d["cel"] = int((agora - ult) // 60) if ult else -1
         try:
             pend = self._todo_pendentes()
             d["tarefas"] = {"n": len(pend), "prim": (pend[0]["txt"][:30] if pend else "")}
