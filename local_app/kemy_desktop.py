@@ -6298,7 +6298,7 @@ class WebApi:
             pend = [c for c in getattr(self, "convos", []) if c.get("epi") and c.get("upd", 0) > lim
                     and re.search(r"(?i)pendente|falta|ficou de|precisa|depois|amanh", c["epi"])][:3]
             # so faz briefing se ha ALGO util a dizer (ou se pedido)
-            if not force and not agenda and not tarefas and not pend:
+            if not force and not agenda and not tarefas and not pend and not self._todo_pendentes():
                 bf.write_text(hoje, encoding="utf-8")
                 return
             linhas = []
@@ -6307,6 +6307,8 @@ class WebApi:
                 linhas.append(f"- {dt.strftime('%H:%M')} {r.get('text') or r.get('kind', 'lembrete')}")
             for t in tarefas[:3]:
                 linhas.append(f"- tarefa em 2º plano não terminada: {(t.get('prompt') or '')[:60]}")
+            for x in self._todo_pendentes()[:5]:
+                linhas.append(f"- da sua lista de tarefas: {x['txt'][:80]}")
             for c in pend:
                 linhas.append(f"- ficou pendente na conversa '{c.get('title', '')[:30]}': {c['epi'][:160]}")
             skills = [s.get("name", "") for s in (self.skills or []) if s.get("name")][:4]
@@ -7283,6 +7285,105 @@ class WebApi:
             self._actions([("Abrir o vídeo", f"abre https://www.youtube.com/watch?v={vid}")])
         threading.Thread(target=_run, daemon=True).start()
         return True
+
+    # ===================== LISTA DE TAREFAS pessoal (gerenciada por voz/texto) =====================
+    def _todo_load(self) -> list:
+        try:
+            d = json.loads((config_dir() / "kemy_tarefas.json").read_text(encoding="utf-8"))
+            return d if isinstance(d, list) else []
+        except Exception:
+            return []
+
+    def _todo_save(self, itens: list) -> None:
+        try:
+            (config_dir() / "kemy_tarefas.json").write_text(json.dumps(itens[-300:], ensure_ascii=False, indent=1),
+                                                            encoding="utf-8")
+        except Exception:
+            pass
+
+    def _todo_pendentes(self) -> list:
+        return [x for x in self._todo_load() if not x.get("done")]
+
+    def _todo_acha(self, alvo: str, pend: list):
+        """Acha a tarefa por número ('2', 'a segunda') ou pelas palavras ('a da luz')."""
+        ords = {"primeira": 1, "segunda": 2, "terceira": 3, "quarta": 4, "quinta": 5, "ultima": len(pend)}
+        a = self._norm(alvo)
+        m = re.search(r"\b(\d{1,2})\b", a)
+        n = int(m.group(1)) if m else next((v for k, v in ords.items() if re.search(rf"\b{k}\b", a)), 0)
+        if n and 1 <= n <= len(pend):
+            return pend[n - 1]
+        ws = [w for w in a.split() if len(w) > 2 and w not in ("tarefa", "das", "dos", "que", "pra", "para", "com")]
+        if not ws:
+            return None
+        melhor = max(pend, key=lambda x: sum(w in self._norm(x["txt"]) for w in ws), default=None)
+        return melhor if melhor and any(w in self._norm(melhor["txt"]) for w in ws) else None
+
+    def _maybe_todo(self, text: str) -> bool:
+        bruto = (text or "").strip()
+        t = self._norm(bruto)
+        if not t or len(t) > 200:
+            return False
+        trat = self._tratamento()
+        fim = f", {trat}." if trat else "."
+        m = re.match(r"(?i)^\s*(?:kemy,?\s+)?(?:anot[ae]\s+na\s+(?:minha\s+)?lista|(?:adiciona|coloca|p[õo]e|bota)\s+na\s+"
+                     r"(?:minha\s+)?(?:lista|lista de tarefas|minhas tarefas)|nova tarefa|tarefa|to\s*do|preciso fazer)"
+                     r"\s*[:,\-]?\s+(.{2,180})$", bruto)
+        if m:
+            novas = [x.strip(" .") for x in re.split(r"\s*(?:;|\be também\b|\be tamb[ée]m\b)\s*", m.group(1)) if len(x.strip(" .")) > 1]
+            itens = self._todo_load()
+            for n_ in novas[:8]:
+                itens.append({"id": uuid.uuid4().hex[:6], "txt": n_[:160], "done": False, "ts": time.time()})
+            self._todo_save(itens)
+            pend = [x for x in itens if not x.get("done")]
+            self._say_reply(("Anotei: " + "; ".join(novas[:8])) + f". Você tem {len(pend)} pendente(s){fim}")
+            self._actions([("Ver minhas tarefas", "minhas tarefas")])
+            return True
+        if re.fullmatch(r"(?:kemy )?(?:minhas tarefas|(?:ver |mostra )?(?:a |minha )?lista de tarefas|minha lista|"
+                        r"o que (?:eu )?tenho (?:pra|para) fazer(?: hoje)?|minhas pendencias|o que falta fazer|"
+                        r"quais (?:sao )?(?:as )?minhas tarefas)", t):
+            pend = self._todo_pendentes()
+            if not pend:
+                self._say_reply("Sua lista está vazia — nada pendente" + fim)
+                return True
+            linhas = [f"{i}. {x['txt']}" for i, x in enumerate(pend, 1)]
+            self._say_reply((f"Você tem {len(pend)} tarefas:" if len(pend) > 1 else "Você tem 1 tarefa:") + "\n"
+                            + "\n".join(linhas[:20]))
+            self._actions([("Concluir a 1ª", "terminei a tarefa 1")] +
+                          ([("Concluir a 2ª", "terminei a tarefa 2")] if len(pend) > 1 else []) +
+                          [("Limpar as feitas", "limpa as tarefas feitas")])
+            return True
+        if re.fullmatch(r"(?:limpa|apaga|remove)(?: as)? tarefas (?:feitas|concluidas|prontas)", t):
+            itens = self._todo_load()
+            resto = [x for x in itens if not x.get("done")]
+            self._todo_save(resto)
+            self._say_reply(f"Limpei {len(itens) - len(resto)} tarefa(s) concluída(s){fim}")
+            return True
+        m = re.fullmatch(r"(?:kemy )?(?:terminei|conclui|fiz|feito|finalizei|risca|marca como (?:feita|concluida))"
+                         r"(?: a| o)?(?: tarefa)?(?: de| do| da)? (.{1,120})", t)
+        mr = re.fullmatch(r"(?:kemy )?(?:apaga|remove|tira|exclui)(?: a| o)? tarefa(?: de| do| da)? (.{1,120})", t)
+        if m or mr:
+            pend = self._todo_pendentes()
+            if not pend:
+                return False
+            alvo = self._todo_acha((m or mr).group(1), pend)
+            if not alvo:
+                if mr:
+                    self._say_reply("Não achei essa tarefa na lista" + fim)
+                    return True
+                return False   # 'terminei o projeto' sem tarefa parecida: deixa a conversa normal seguir
+            itens = self._todo_load()
+            for x in itens:
+                if x.get("id") == alvo.get("id"):
+                    if mr:
+                        x["_del"] = True
+                    else:
+                        x["done"], x["done_ts"] = True, time.time()
+            self._todo_save([x for x in itens if not x.get("_del")])
+            restam = len(self._todo_pendentes())
+            self._say_reply((f"Tirei “{alvo['txt']}” da lista" if mr else f"Boa! Risquei “{alvo['txt']}”")
+                            + ((f". Falta {restam}" if restam == 1 else f". Faltam {restam}") if restam else ". Lista zerada") + fim)
+            return True
+        return False
 
     # ----- respostas instantâneas (sem IA): rápidas, sem gastar cota -----
     def _maybe_fastdata(self, text: str) -> bool:
@@ -9840,6 +9941,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         self._msg("user", text)
         if self._maybe_confirm_habit(text):   # respondeu à oferta de atalho ("sim/não")
             return
+        if self._maybe_todo(text):   # lista de tarefas: 'tarefa: pagar a luz', 'minhas tarefas', 'terminei a 2'
+            return
         if self._maybe_learn(text):   # "lembre que ...", "de agora em diante ..."
             self._state("idle")
             return
@@ -10898,6 +11001,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             "- 'resume esse vídeo <link do YouTube>' ou 'resume o vídeo que eu copiei'\n\n"
             "**Dia a dia**\n"
             "- 'toca Tim Maia acenda o farol', 'notícias', 'clima', 'dólar', 'bom dia' (resumo do dia)\n"
+            "- Lista de tarefas: 'tarefa: pagar a luz', 'minhas tarefas', 'terminei a 2'\n"
             "- Lembretes, agenda, rotinas ('quando eu disser X, faça Y'), palmas pra me chamar\n"
             "- 'vê minha tela', 'pesquisa profunda: ...', 'pensa bem: ...' (resposta caprichada)\n\n"
             "**Memória**\n"
