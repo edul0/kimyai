@@ -36,6 +36,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -400,6 +403,38 @@ public class MainActivity extends AppCompatActivity {
                     cbHttp(id, 200, "ok");
                 } catch (Exception e) { cbHttp(id, 0, "falhou: " + e.getClass().getSimpleName()); }
             }).start();
+        }
+
+        /** Liga o PC pela rede (Wake-on-LAN): 'pacote mágico' com o MAC do PC, em broadcast na rede de casa. */
+        @JavascriptInterface
+        public boolean wol(String mac) {
+            if (mac == null || !mac.matches("([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}")) return false;
+            new Thread(() -> {
+                try {
+                    String[] p = mac.split("[:-]");
+                    byte[] m = new byte[6];
+                    for (int i = 0; i < 6; i++) m[i] = (byte) Integer.parseInt(p[i], 16);
+                    byte[] pkt = new byte[6 + 16 * 6];
+                    for (int i = 0; i < 6; i++) pkt[i] = (byte) 0xff;
+                    for (int i = 6; i < pkt.length; i += 6) System.arraycopy(m, 0, pkt, i, 6);
+                    try (DatagramSocket ds = new DatagramSocket()) {
+                        ds.setBroadcast(true);
+                        for (String alvo : new String[]{"255.255.255.255"}) {
+                            for (int porta : new int[]{9, 7}) {
+                                for (int k = 0; k < 3; k++)
+                                    ds.send(new DatagramPacket(pkt, pkt.length, InetAddress.getByName(alvo), porta));
+                            }
+                        }
+                        String base = prefs.getString("pc_url", "");
+                        if (!base.isEmpty()) {   // também direto pro último IP conhecido do PC
+                            String host = Uri.parse(base).getHost();
+                            if (host != null && redePrivada(host))
+                                ds.send(new DatagramPacket(pkt, pkt.length, InetAddress.getByName(host), 9));
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }).start();
+            return true;
         }
 
         /** Abre o controle remoto (tela nova, cheia e deitada) do PC pareado. */

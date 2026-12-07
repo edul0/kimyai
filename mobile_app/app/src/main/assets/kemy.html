@@ -102,7 +102,7 @@ var N = window.KemyNative || {
   pc:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   pcPair:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   importKeys:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
-  appVersion:function(){return 0}, checkUpdate:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
+  appVersion:function(){return 0}, wol:function(){return true}, checkUpdate:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   installUpdate:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   pcFrame:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   setKey:function(){}, providers:function(){return "[]"}, pcInfo:function(){return "{}"},
@@ -162,9 +162,15 @@ async function enviar(txt,voz){txt=(txt||"").trim();if(!txt||ocupado)return;porV
   var ml=txt.match(/^\s*(?:lembra|lembre|anota|guarda)\s+que\s+(.{3,200})$/i);
   if(ml){P.mem.push(ml[1]);P.memNovas.push(ml[1]);salva();responde("Guardado. Vou lembrar disso"+(P.trat?", "+P.trat:"")+".");return;}
   if(/^(controlar o pc|controla o pc|abre a tela do pc|tela do pc|controle remoto|acessar o pc)$/.test(n)){abrirRc();return;}
+  if(/^(liga|ligar|acorda|acordar|inicia|iniciar)( o| meu)? (pc|computador)$/.test(n)){
+    if(!P.mac){responde("Ainda não sei o endereço da placa de rede do PC — sincronize com ele uma vez (⚙ › Sincronizar agora).");return;}
+    N.wol(P.mac);responde("Mandei o sinal pra ligar o PC. Se ele estiver configurado (Wake-on-LAN) e você estiver no Wi-Fi de casa, liga em alguns segundos.");
+    setTimeout(function(){sincronizar(false);},45000);return;}
   if(lembrete(txt,n))return;
   if(listas(txt,n))return;
   // pedido pro PC: faz agora se ele estiver online; senão entra na fila
+  if(/^(desliga|desligar|reinicia|reiniciar|suspende|suspender|hiberna|hibernar)( o| meu)? (pc|computador)/.test(n)&&!pcOn){
+    responde("O PC não está acessível agora — e comando de desligar/reiniciar eu não deixo na fila (pra ele não desligar do nada depois).");return;}
   if(PC_RX.test(n)){ if(pcOn){await pedirAoPc(txt);} else {P.fila.push({t:txt,ts:Date.now()});salva();status();
       responde("O PC não está acessível agora — anotei e faço assim que ele estiver online"+(P.trat?", "+P.trat:"")+".");} return;}
   await pensar();}
@@ -278,6 +284,7 @@ async function sincronizar(manual){var info=JSON.parse(N.pcInfo()||"{}");if(!inf
   if(Array.isArray(d.gastos)){var mine=P.gastos.filter(function(g){return !d.gastos.some(function(x){return x.id===g.id;});});
     P.gastos=d.gastos.concat(mine).filter(function(g){return g&&typeof g.valor==="number";}).slice(-1500);}
   P.memNovas=[];if(typeof d.instrucoes==="string")P.instr=d.instrucoes.slice(0,3000);
+  if(typeof d.mac==="string"&&/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(d.mac))P.mac=d.mac;
   if(typeof d.tratamento==="string"&&/^[\p{L} .'-]{1,30}$/u.test(d.tratamento))P.trat=d.tratamento;P.ultSync=Date.now();
   var fila=P.fila.splice(0,1);salva();render();
   if(fila.length){responde("O PC voltou — fazendo o que ficou na fila: “"+fila[0].t+"”");await pedirAoPc(fila[0].t);}

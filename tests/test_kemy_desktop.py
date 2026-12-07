@@ -107,6 +107,18 @@ class TarefasGastosTests(Base):
         self.assertIn("R$ 1.375,90", o.said[-1])
         self.assertIn("Saldo: R$ 624,10", o.said[-1])
 
+    def test_desligar_e_cancelar(self):
+        o = self.o
+        cmds = []
+        o._run_quiet = lambda a: cmds.append(a)
+        with um.patch.object(K.os, "name", "nt"):
+            self.assertTrue(o._maybe_energia("desliga o pc em 5 minutos"))
+            self.assertTrue(o._maybe_energia("cancela o desligamento"))
+            self.assertTrue(o._maybe_energia("reinicia o computador"))
+        self.assertEqual(cmds, [["shutdown", "/s", "/t", "300"], ["shutdown", "/a"], ["shutdown", "/r", "/t", "60"]])
+        self.assertFalse(o._maybe_energia("como desligo o pc da tomada?"))
+        self.assertRegex(o._mac_pc() or "aa:bb:cc:dd:ee:ff", r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
+
     def test_resumo_da_semana(self):
         o = self.o
         o.convos, o._cur = [], (lambda: None)

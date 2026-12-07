@@ -7984,7 +7984,7 @@ class WebApi:
                  for c in self.convos[:30] if c.get("log")]
         lim = time.time() - 70 * 86400   # gastos: só os ~2 últimos meses vão pro celular
         return {"convos": saida, "memories": list(self.memories or [])[-120:],
-                "tarefas": self._todo_load()[-200:],
+                "tarefas": self._todo_load()[-200:], "mac": self._mac_pc(),
                 "gastos": [g for g in self._gastos_load() if g.get("ts", 0) > lim][-800:],
                 "instrucoes": (getattr(self, "instructions", "") or "")[:3000], "tratamento": self._tratamento()}
 
@@ -8008,6 +8008,54 @@ class WebApi:
              "keys": list(getattr(L, "cerebras_keys", []) or [])[:3], "model": (L.cerebras_fast or [""])[0]},
             {"nome": "gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
              "keys": list(getattr(L, "gemini_keys", []) or [])[:3], "model": (L.gemini_models or [""])[0]}]}
+
+    # ===================== LIGAR / DESLIGAR O PC (inclusive pelo celular) =====================
+    def _mac_pc(self) -> str:
+        """MAC da placa de rede (pro celular acordar o PC com Wake-on-LAN)."""
+        n = uuid.getnode()
+        if (n >> 40) & 1:   # MAC aleatório: não serve
+            return ""
+        return ":".join(f"{(n >> s) & 0xff:02x}" for s in range(40, -1, -8))
+
+    def _maybe_energia(self, text: str) -> bool:
+        t = self._norm(text)
+        trat = self._tratamento()
+        fim = f", {trat}." if trat else "."
+        if re.fullmatch(r"(?:kemy )?(?:cancela|cancelar|aborta|para)(?: o)? (?:desligamento|reinicio|desligar)|nao desliga(?: o pc)?", t):
+            if os.name == "nt":
+                self._run_quiet(["shutdown", "/a"])
+            self._energia_ate = 0
+            self._say_reply("Cancelado. O PC continua ligado" + fim)
+            return True
+        m = re.fullmatch(r"(?:kemy )?(desliga|desligar|reinicia|reiniciar|suspende|suspender|hiberna|hibernar|dorme|poe pra dormir)"
+                         r"(?: o)? (?:pc|computador)(?: (?:em|daqui) (\d{1,3}) ?(?:min|minutos))?", t)
+        if not m:
+            return False
+        acao = m.group(1)
+        mins = int(m.group(2)) if m.group(2) else 0
+        seg = max(60, mins * 60)   # sempre dá pelo menos 1 minuto pra cancelar
+        if os.name != "nt":
+            self._say_reply("Isso só funciona no Windows" + fim)
+            return True
+        if acao.startswith(("deslig")):
+            self._run_quiet(["shutdown", "/s", "/t", str(seg)])
+            oque = "Desligando"
+        elif acao.startswith("reinic"):
+            self._run_quiet(["shutdown", "/r", "/t", str(seg)])
+            oque = "Reiniciando"
+        else:
+            oque = "Suspendendo"
+            def _dorme():
+                time.sleep(seg)
+                if getattr(self, "_energia_ate", 0):
+                    import ctypes
+                    ctypes.windll.powrprof.SetSuspendState(0, 1, 0)
+            self._energia_ate = time.time() + seg
+            threading.Thread(target=_dorme, daemon=True).start()
+        self._energia_ate = time.time() + seg
+        self._say_reply(f"{oque} o PC em {seg // 60} minuto(s){fim} Pra desistir: 'cancela o desligamento'.")
+        self._actions([("Cancelar", "cancela o desligamento")])
+        return True
 
     # ===================== CONTROLE REMOTO (estilo AnyDesk): ver e mexer no PC pelo celular/outro PC =====================
     # Desligado por padrão. Liberado no PC ('liberar controle remoto'); só aparelhos pareados; o PC mostra aviso
@@ -11193,6 +11241,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             self._mobile_pin = ""
             self._say_reply("Desconectei todos os celulares. Pra parear de novo: menu › Conexões › Celular.")
             return
+        if self._maybe_energia(text):   # 'desliga o pc' / 'reinicia o pc em 10 min' / 'cancela o desligamento'
+            return
         if self._maybe_remoto(text):   # 'liberar controle remoto' / 'bloquear controle remoto'
             return
         if self._maybe_send_to_phone(text):   # 'manda pro celular' / 'manda o projeto pro celular' / 'manda o arquivo 2 pro celular'
@@ -12257,7 +12307,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             "- Menu › Conexões › Celular: a conversa fica igual no PC e no celular, em tempo real\n"
             "- Pelo celular você pede e eu faço no PC; 'manda pro celular' / 'manda o projeto pro celular'\n"
             "- 'inicia com o windows' — eu abro sozinha quando o PC liga (o celular sempre me acha)\n"
-            "- 'liberar controle remoto' — ver e mexer no PC pelo celular ou outro PC (estilo AnyDesk)\n\n"
+            "- 'liberar controle remoto' — ver e mexer no PC pelo celular ou outro PC (estilo AnyDesk)\n"
+            "- 'desliga/reinicia/suspende o pc' (dá 1 min pra cancelar) — funciona pelo celular também\n\n"
             "**Dia a dia**\n"
             "- 'toca Tim Maia acenda o farol', 'notícias', 'clima', 'dólar', 'bom dia' (resumo do dia)\n"
             "- Lista de tarefas: 'tarefa: pagar a luz', 'minhas tarefas', 'terminei a 2'\n"
