@@ -7879,6 +7879,10 @@ class WebApi:
             self._rc_ativo_ate = 0
             self._js("rcBanner(false,'')")
 
+    def toggle_remoto(self) -> None:
+        """Menu › Conexões › Controle remoto: liga (com confirmação) ou desliga."""
+        self._maybe_remoto("bloquear controle remoto" if self._rc_cfg() else "liberar controle remoto")
+
     def rc_encerrar(self) -> None:
         """Botão 'Encerrar' do aviso vermelho: derruba a sessão e bloqueia até liberar de novo."""
         self._rc_set(False)
