@@ -17139,10 +17139,10 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                         self._msg("sys", f"… {pct}%", store=False)
 
             self._msg("sys", "📦 Baixando… (nao feche o app)", store=False)
-            # Extrai a build nova numa pasta IRMA (mesmo disco -> troca atomica, sem misturar arquivos).
+            # Tudo de temporário fica na pasta TEMP do Windows (nada aparece ao lado da Kemy).
             token = uuid.uuid4().hex[:6]
-            new_dir = EXE_DIR.parent / f"kemy_new_{token}"
-            old_dir = EXE_DIR.parent / f"kemy_old_{token}"
+            new_dir = tmp / "nova"
+            bak_dir = tmp / "copia_seguranca"
             urllib.request.urlretrieve(url, zp, _progress)
             self._msg("sys", "📦 Download concluido. Extraindo…", store=False)
             with zipfile.ZipFile(zp) as zf:
@@ -17164,46 +17164,37 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             except Exception as exc:
                 self._msg("sys", f"A versão nova não passou no autoteste neste PC — continuo na atual. ({str(exc)[:160]})",
                           store=False)
-                shutil.rmtree(str(new_dir), ignore_errors=True)
+                shutil.rmtree(str(tmp), ignore_errors=True)
                 return
-            self._msg("sys", "🔄 Trocando para a versao nova e reiniciando…", store=False)
+            self._msg("sys", "🔄 Atualizando na mesma pasta e reiniciando…", store=False)
             app = str(EXE_DIR)
             exe = str(EXE_DIR / "KemyDesktop.exe")
             pid = os.getpid()
             bat = Path(tempfile.gettempdir()) / f"kemy_update_{token}.bat"
-            # Libera os arquivos ANTES da troca (mata os processos-filho que travam a pasta).
             try:
-                self._kill_children()
+                self._kill_children()   # libera arquivos presos por processos-filho
             except Exception:
                 pass
-            # Troca atomica da pasta. Mata o exe/WebView2 (liberam handles) e TENTA MOVER varias
-            # vezes; so cai no fallback (reabrir a atual) se realmente nao conseguir.
+            # ATUALIZA NA MESMA PASTA: copia de segurança (no TEMP) -> espelha a versão nova por cima
+            # (troca o que mudou e remove arquivos que não existem mais) -> se falhar, restaura a cópia.
+            rc = "/R:6 /W:2 /NFL /NDL /NJH /NJS /NP"
             script = (
                 "@echo off\r\n"
-                "setlocal enabledelayedexpansion\r\n"
                 "timeout /t 2 /nobreak >nul\r\n"
                 f'taskkill /f /pid {pid} >nul 2>&1\r\n'
                 'taskkill /f /im KemyDesktop.exe >nul 2>&1\r\n'
-                'taskkill /f /im msedgewebview2.exe >nul 2>&1\r\n'
                 "timeout /t 2 /nobreak >nul\r\n"
-                "set moved=0\r\n"
-                "for /l %%i in (1,1,8) do (\r\n"
-                "  if !moved!==0 (\r\n"
-                f'    move "{app}" "{old_dir}" >nul 2>&1\r\n'
-                f'    if not exist "{app}" set moved=1\r\n'
-                "    if !moved!==0 timeout /t 2 /nobreak >nul\r\n"
-                "  )\r\n"
-                ")\r\n"
-                "if !moved!==0 goto fallback\r\n"
-                f'move "{new_dir}" "{app}" >nul 2>&1\r\n'
+                f'robocopy "{app}" "{bak_dir}" /MIR {rc} >nul\r\n'
+                "if errorlevel 8 goto reabrir\r\n"
+                f'robocopy "{new_dir}" "{app}" /MIR {rc} /XF avatar.png avatar.gif .env >nul\r\n'
+                "if errorlevel 8 goto restaurar\r\n"
+                "goto reabrir\r\n"
+                ":restaurar\r\n"
+                f'robocopy "{bak_dir}" "{app}" /MIR {rc} >nul\r\n'
+                ":reabrir\r\n"
                 f'start "" "{exe}"\r\n'
-                f'rmdir /s /q "{app}_anterior" >nul 2>&1\r\n'
-                f'move "{old_dir}" "{app}_anterior" >nul 2>&1\r\n'
-                'del "%~f0"\r\n'
-                'goto :eof\r\n'
-                ':fallback\r\n'
-                f'rmdir /s /q "{new_dir}" >nul 2>&1\r\n'
-                f'start "" "{exe}"\r\n'
+                "timeout /t 3 /nobreak >nul\r\n"
+                f'rmdir /s /q "{tmp}" >nul 2>&1\r\n'
                 'del "%~f0"\r\n'
             )
             bat.write_text(script, encoding="utf-8")
