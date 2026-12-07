@@ -18,6 +18,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -335,6 +336,33 @@ public class MainActivity extends AppCompatActivity {
                     h.put("X-Kemy-Token", prefs.getString("pc_token", ""));
                     String[] r = request(method, base + path, h, body, "/m/keys".equals(path) ? 90000 : 25000);
                     cbHttp(id, Integer.parseInt(r[0]), r[1]);
+                } catch (Exception e) { cbHttp(id, 0, ""); }
+            }).start();
+        }
+
+        /** Um quadro da tela do PC (controle remoto) em base64 — a chave do aparelho fica aqui no nativo. */
+        @JavascriptInterface
+        public void pcFrame(String id, int largura, int qualidade) {
+            new Thread(() -> {
+                String base = prefs.getString("pc_url", "");
+                if (base.isEmpty()) { cbHttp(id, 0, ""); return; }
+                try {
+                    URL u = new URL(base + "/rc/frame?w=" + largura + "&q=" + qualidade);
+                    if (!redePrivada(u.getHost())) { cbHttp(id, 0, ""); return; }
+                    HttpURLConnection c = (HttpURLConnection) u.openConnection();
+                    c.setConnectTimeout(8000);
+                    c.setReadTimeout(15000);
+                    c.setRequestProperty("X-Kemy-Token", prefs.getString("pc_token", ""));
+                    int st = c.getResponseCode();
+                    InputStream in = st >= 400 ? c.getErrorStream() : c.getInputStream();
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    if (in != null) {
+                        byte[] buf = new byte[16384];
+                        int n, total = 0;
+                        while ((n = in.read(buf)) > 0 && total < 6_000_000) { out.write(buf, 0, n); total += n; }
+                        in.close();
+                    }
+                    cbHttp(id, st, st == 200 ? Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP) : out.toString("UTF-8"));
                 } catch (Exception e) { cbHttp(id, 0, ""); }
             }).start();
         }

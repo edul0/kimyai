@@ -41,6 +41,14 @@
  .btn.pri{background:linear-gradient(180deg,#a487ff,#8461f5);border:0;color:#fff}
  .tg{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
  .tg input{width:22px;height:22px;accent-color:#9d7bff;flex:none;margin-left:12px}.note{font-size:12px;color:var(--mu);line-height:1.5}
+ #rc{position:fixed;inset:0;background:#08080b;z-index:20;display:none;flex-direction:column}
+ #rc.open{display:flex}
+ #rcw{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none}
+ #rcimg{max-width:100%;max-height:100%;user-select:none}
+ #rcst{position:absolute;top:10px;left:10px;padding:5px 10px;border-radius:999px;background:rgba(0,0,0,.6);font-size:12px;color:#b8b6c4}
+ #rcbar{display:flex;gap:6px;padding:8px;overflow-x:auto;background:#121217;border-top:1px solid var(--line)}
+ #rcbar button{flex:none;height:40px;min-width:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(157,123,255,.3);background:rgba(157,123,255,.08);color:#e6e0ff;font:600 13px inherit}
+ #rckb{position:absolute;left:-1000px;opacity:0}
 </style></head><body>
 <header>
  <button class="ib" onclick="abre('conv')" aria-label="Conversas">☰</button>
@@ -52,6 +60,12 @@
 <form id="f"><button type="button" class="go" id="mic" onclick="ouvir()" aria-label="Falar">🎙</button>
  <input id="t" placeholder="Fala comigo…" autocomplete="off" enterkeyhint="send"><button class="go" aria-label="Enviar">➤</button></form>
 
+
+<div id="rc"><div id="rcw"><img id="rcimg" alt=""></div><div id="rcst">conectando…</div><input id="rckb" autocapitalize="off" autocomplete="off">
+ <div id="rcbar"><button onclick="fecharRc()">✕</button><button onclick="rcTecl()">⌨</button><button onclick="rcK(['enter'])">Enter</button>
+ <button onclick="rcK(['backspace'])">⌫</button><button onclick="rcK(['esc'])">Esc</button><button onclick="rcK(['alt','tab'])">Alt+Tab</button>
+ <button onclick="rcK(['win'])">⊞</button><button onclick="rcK(['ctrl','c'])">Ctrl+C</button><button onclick="rcK(['ctrl','v'])">Ctrl+V</button>
+ <button onclick="rcK(['voldown'])">Vol−</button><button onclick="rcK(['volup'])">Vol+</button><button onclick="rcK(['playpause'])">⏯</button></div></div>
 <div class="sheet" id="conv" onclick="if(event.target===this)fecha()"><div class="panel">
  <h3>Conversas</h3><button class="btn pri" onclick="novaConversa()">+ Nova conversa</button><div id="lista"></div></div></div>
 
@@ -63,6 +77,7 @@
  <div class="row"><input id="pcpin" placeholder="PIN" inputmode="numeric" maxlength="6"><button class="btn pri" style="width:auto;margin:0" onclick="parear()">Parear</button></div>
  <button class="btn" onclick="sincronizar(true)">Sincronizar agora</button>
  <button class="btn" onclick="importarChaves()">Trazer chaves de IA do PC</button>
+ <button class="btn" onclick="fecha();abrirRc()">Controlar o PC (tela ao vivo)</button>
  <h4>Inteligência</h4>
  <div class="note" id="provs">—</div>
  <div class="row"><input id="kg" type="password" autocomplete="off" placeholder="Chave Groq (gsk_…)"></div>
@@ -84,6 +99,7 @@ var N = window.KemyNative || {
   pc:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   pcPair:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   importKeys:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
+  pcFrame:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   setKey:function(){}, providers:function(){return "[]"}, pcInfo:function(){return "{}"},
   listen:function(){}, speak:function(){}, stopSpeak:function(){}, setClap:function(){}, openUrl:function(u){window.open(u)},
   lembrete:function(){return true}
@@ -140,6 +156,7 @@ async function enviar(txt,voz){txt=(txt||"").trim();if(!txt||ocupado)return;porV
   if(voz&&/^(para|parar|chega|tchau|obrigad[oa]|valeu|so isso)$/.test(n)){ultimaFoiVoz=false;responde("Tô aqui se precisar.");ultimaFoiVoz=false;return;}
   var ml=txt.match(/^\s*(?:lembra|lembre|anota|guarda)\s+que\s+(.{3,200})$/i);
   if(ml){P.mem.push(ml[1]);P.memNovas.push(ml[1]);salva();responde("Guardado. Vou lembrar disso"+(P.trat?", "+P.trat:"")+".");return;}
+  if(/^(controlar o pc|controla o pc|abre a tela do pc|tela do pc|controle remoto|acessar o pc)$/.test(n)){abrirRc();return;}
   if(lembrete(txt,n))return;
   if(listas(txt,n))return;
   // pedido pro PC: faz agora se ele estiver online; senão entra na fila
@@ -273,6 +290,35 @@ function infoCfg(){var p=JSON.parse(N.providers()||"[]"),i=JSON.parse(N.pcInfo()
   document.getElementById("pcinfo").textContent=i.url?"Pareado com "+i.url+(P.ultSync?" · última sincronização "+new Date(P.ultSync).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):""):"Não pareado. No PC: ⋯ › Conexões › Celular.";
   if(i.url)document.getElementById("pcurl").value=i.url;
   document.getElementById("clap").checked=!!P.clap;document.getElementById("cont").checked=!!P.continuo;document.getElementById("falar").checked=P.falar!==false;}
+
+
+/* ============ controle remoto do PC dentro do app ============ */
+var rcOn=false,rcImg=null;
+function rcEv(o){chama("pc",["POST","/rc/input",JSON.stringify(o)]);}
+function rcK(k){rcEv({t:"keys",keys:k});}
+function rcTecl(){var k=document.getElementById("rckb");k.value="";k.focus();}
+function fecharRc(){rcOn=false;document.getElementById("rc").classList.remove("open");}
+async function abrirRc(){var i=JSON.parse(N.pcInfo()||"{}");if(!i.url){responde("Pareie com o PC em ⚙ primeiro.");return;}
+  rcOn=true;document.getElementById("rc").classList.add("open");var st=document.getElementById("rcst");rcImg=document.getElementById("rcimg");
+  while(rcOn){var t0=Date.now(),W=Math.min(1600,Math.round(Math.max(screen.width,screen.height)*(window.devicePixelRatio||1)*.6));
+    var r=await chama("pcFrame",[W,50]);
+    if(r.st===200&&r.body){rcImg.src="data:image/jpeg;base64,"+r.body;st.textContent="ao vivo"+(innerHeight>innerWidth?" · vire o celular de lado":"");}
+    else if(r.st===403){st.textContent="bloqueado — no PC diga: liberar controle remoto";await new Promise(function(z){setTimeout(z,2500);});}
+    else{st.textContent="reconectando…";await new Promise(function(z){setTimeout(z,1500);});}
+    var ms=Date.now()-t0;if(ms<150)await new Promise(function(z){setTimeout(z,150-ms);});}}
+(function(){var w=document.getElementById("rcw"),t0=null,moveu=false,seg=null,ultY=null,ult=0;
+  function pos(cx,cy){var r=document.getElementById("rcimg").getBoundingClientRect();return {x:(cx-r.left)/r.width,y:(cy-r.top)/r.height};}
+  w.addEventListener("touchstart",function(e){e.preventDefault();if(e.touches.length===2){ultY=(e.touches[0].clientY+e.touches[1].clientY)/2;return;}
+    var t=e.touches[0];t0={x:t.clientX,y:t.clientY};moveu=false;seg=setTimeout(function(){var p=pos(t0.x,t0.y);rcEv({t:"click",b:"right",x:p.x,y:p.y});t0=null;},550);},{passive:false});
+  w.addEventListener("touchmove",function(e){e.preventDefault();
+    if(e.touches.length===2&&ultY!==null){var y=(e.touches[0].clientY+e.touches[1].clientY)/2;rcEv({t:"scroll",dy:(y-ultY)*6});ultY=y;return;}
+    if(!t0)return;var t=e.touches[0];if(Math.abs(t.clientX-t0.x)+Math.abs(t.clientY-t0.y)>8){moveu=true;clearTimeout(seg);}
+    var n=Date.now();if(n-ult<45)return;ult=n;var p=pos(t.clientX,t.clientY);rcEv({t:"move",x:p.x,y:p.y});},{passive:false});
+  w.addEventListener("touchend",function(e){e.preventDefault();clearTimeout(seg);if(!e.touches.length)ultY=null;
+    if(t0&&!moveu){var p=pos(t0.x,t0.y);rcEv({t:"click",b:"left",x:p.x,y:p.y});}t0=null;},{passive:false});
+  var kb=document.getElementById("rckb");
+  kb.addEventListener("input",function(){if(kb.value){rcEv({t:"text",s:kb.value});kb.value="";}});
+  kb.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();rcK(["enter"]);}else if(e.key==="Backspace"&&!kb.value){e.preventDefault();rcK(["backspace"]);}});})();
 
 /* ============ voz e palmas (nativo) ============ */
 function ouvir(){N.stopSpeak();document.getElementById("mic").classList.add("on");status("ouvindo…");N.listen();}
