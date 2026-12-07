@@ -8381,7 +8381,8 @@ class WebApi:
                       f"2) PIN: **{self._mobile_pin}** (vale 5 minutos, uma vez só)\n\n"
                       "A conversa aparece nos dois em tempo real; o que você pedir pelo celular eu faço aqui no PC "
                       "e te mando os arquivos.\n\n"
-                      "**App Kemy (Android)** — funciona até SEM o PC: no app, ⚙ › cole o endereço e o PIN acima, "
+                      "**App Kemy (Android)** — funciona até SEM o PC. Baixe no celular: "
+                      "github.com/edul0/kimyai/releases/download/mobile-latest/KemyMobile.apk — no app, ⚙ › cole o endereço e o PIN acima, "
                       "depois 'Trazer chaves de IA do PC' (você confirma aqui). Conversas e memórias se juntam "
                       "sempre que o celular estiver no mesmo Wi-Fi; pedidos pro PC ficam na fila até ele aparecer.\n"
                       "Pra desconectar todos: 'desconecta os celulares'.", store=False)

@@ -8,6 +8,9 @@ on:
       - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -34,9 +37,26 @@ jobs:
         working-directory: mobile_app
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
+      - name: Nome amigável do APK
+        run: cp mobile_app/app/build/outputs/apk/debug/app-debug.apk mobile_app/app/build/outputs/apk/debug/KemyMobile.apk
+
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: KemyMobile-apk
           path: mobile_app/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      # Link fixo pro celular baixar (o APK não leva nenhuma chave: elas vêm do seu PC, com sua confirmação)
+      - name: Publicar no link fixo (mobile-latest)
+        if: github.ref == 'refs/heads/claude/happy-sagan-kqbec4'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mobile-latest
+          name: Kemy Mobile (última build)
+          body: |
+            App Android da Kemy. No celular: baixe o KemyMobile.apk e instale (permita "fontes desconhecidas").
+            Funciona sem o PC e sincroniza conversas/memórias quando estiver no mesmo Wi-Fi.
+          files: mobile_app/app/build/outputs/apk/debug/KemyMobile.apk
+          fail_on_unmatched_files: true
+
