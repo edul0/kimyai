@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kemy</title>
+<style>
+ :root{--bg:#0d0d10;--card:#16161b;--line:rgba(255,255,255,.08);--tx:#ececf1;--mu:#8b8a95;--ac:#9d7bff}
+ *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{height:100%;margin:0}
+ body{background:radial-gradient(120% 50% at 50% 0%,rgba(157,123,255,.10),transparent 60%),var(--bg);color:var(--tx);
+   font:15px/1.45 Inter,-apple-system,Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+ header{display:flex;align-items:center;gap:10px;padding:12px 12px 10px;border-bottom:1px solid var(--line)}
+ .ib{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--tx);font-size:18px}
+ .logo{width:36px;height:36px;border-radius:50%;border:1px solid rgba(157,123,255,.45);display:grid;place-items:center;font:500 18px Georgia,serif;color:var(--ac)}
+ .hd{flex:1;min-width:0}.hd b{display:block;font:500 19px Georgia,serif}
+ #st{font-size:12px;color:var(--mu);display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #st i{width:7px;height:7px;border-radius:50%;background:#8b8a95;flex:none}#st.on i{background:#6ee7aa}#st.busy i{background:var(--ac);animation:p 1s infinite}
+ @keyframes p{50%{opacity:.3}}
+ #log{flex:1;overflow:auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px}
+ .m{max-width:86%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
+ .user{align-self:flex-end;background:linear-gradient(180deg,#a487ff,#8461f5);color:#fff;border-bottom-right-radius:5px}
+ .kemy{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:5px}
+ .sys{align-self:center;color:var(--mu);font-size:12.5px;padding:2px 8px;text-align:center}
+ .vazio{margin:auto;text-align:center;color:var(--mu)}.vazio b{display:block;font:400 28px Georgia,serif;color:var(--tx);margin-bottom:6px}
+ .chips{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin-top:14px}
+ .chips button,.acts button{padding:8px 13px;border-radius:999px;border:1px solid rgba(157,123,255,.35);background:rgba(157,123,255,.08);color:#e6e0ff;font:500 13px inherit}
+ form{display:flex;gap:8px;padding:10px 10px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:#0f0f13;align-items:center}
+ #t{flex:1;font-size:16px;border-radius:14px;border:1px solid var(--line);background:#121217;color:var(--tx);padding:12px 14px;outline:none;min-width:0}
+ #t:focus{border-color:rgba(157,123,255,.6)}
+ .go{border:0;border-radius:14px;width:48px;height:46px;font-size:18px;color:#fff;background:linear-gradient(180deg,#a487ff,#8461f5)}
+ #mic.on{background:#e26d6d;animation:p 1s infinite}
+ .sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;z-index:9}
+ .sheet.open{display:block}
+ .panel{position:absolute;top:0;bottom:0;width:86%;max-width:360px;background:#111115;border-right:1px solid var(--line);padding:16px;overflow:auto}
+ .panel.r{right:0;border-right:0;border-left:1px solid var(--line)}
+ .panel h3{font:500 20px Georgia,serif;margin:4px 0 14px}
+ .panel h4{font:600 11px Inter;letter-spacing:.3px;color:var(--mu);margin:18px 0 8px;text-transform:uppercase}
+ .cv{padding:10px 12px;border-radius:10px;margin-bottom:4px;color:#b8b6c4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .cv.on{background:rgba(157,123,255,.14);color:#f1eeff}
+ .row{display:flex;gap:8px;margin-bottom:8px}.row input{flex:1;min-width:0}
+ .panel input{font-size:15px;border-radius:10px;border:1px solid var(--line);background:#0b0b0f;color:var(--tx);padding:10px 12px;width:100%}
+ .btn{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--tx);font:600 14px inherit;margin-bottom:8px}
+ .btn.pri{background:linear-gradient(180deg,#a487ff,#8461f5);border:0;color:#fff}
+ .tg{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+ .tg input{width:auto}.note{font-size:12px;color:var(--mu);line-height:1.5}
+</style></head><body>
+<header>
+ <button class="ib" onclick="abre('conv')" aria-label="Conversas">☰</button>
+ <div class="logo">K</div>
+ <div class="hd"><b>Kemy</b><div id="st"><i></i><span>no celular</span></div></div>
+ <button class="ib" onclick="abre('cfg')" aria-label="Ajustes">⚙</button>
+</header>
+<div id="log"></div>
+<form id="f"><button type="button" class="go" id="mic" onclick="ouvir()" aria-label="Falar">🎙</button>
+ <input id="t" placeholder="Fala comigo…" autocomplete="off" enterkeyhint="send"><button class="go" aria-label="Enviar">➤</button></form>
+
+<div class="sheet" id="conv" onclick="if(event.target===this)fecha()"><div class="panel">
+ <h3>Conversas</h3><button class="btn pri" onclick="novaConversa()">+ Nova conversa</button><div id="lista"></div></div></div>
+
+<div class="sheet" id="cfg" onclick="if(event.target===this)fecha()"><div class="panel r">
+ <h3>Ajustes</h3>
+ <h4>PC (sincronizar)</h4>
+ <div class="note" id="pcinfo">Não pareado. No PC: ⋯ › Conexões › Celular, e use o endereço e o PIN aqui.</div>
+ <div class="row"><input id="pcurl" placeholder="http://192.168.0.10:8800" inputmode="url"></div>
+ <div class="row"><input id="pcpin" placeholder="PIN" inputmode="numeric" maxlength="6"><button class="btn pri" style="width:auto;margin:0" onclick="parear()">Parear</button></div>
+ <button class="btn" onclick="sincronizar(true)">Sincronizar agora</button>
+ <button class="btn" onclick="importarChaves()">Trazer chaves de IA do PC</button>
+ <h4>Inteligência</h4>
+ <div class="note" id="provs">—</div>
+ <div class="row"><input id="kg" placeholder="Chave Groq (gsk_…)"></div>
+ <div class="row"><input id="kgem" placeholder="Chave Gemini (AIza…)"></div>
+ <button class="btn" onclick="salvarChaves()">Salvar chaves</button>
+ <h4>Voz</h4>
+ <label class="tg">Palmas me chamam (com o app aberto)<input type="checkbox" id="clap" onchange="setClap(this.checked)"></label>
+ <label class="tg">Responder falando<input type="checkbox" id="falar" onchange="P.falar=this.checked;salva()"></label>
+ <p class="note">Sem o PC eu converso, toco música e anoto tudo; pedidos pro PC ficam na fila e eu faço quando ele estiver online.</p>
+</div></div>
+
+<script>
+/* ============ ponte nativa (Android) — com dublê pra testar no navegador ============ */
+var N = window.KemyNative || {
+  ai:function(id){setTimeout(function(){kemyAiCb(id,true,"(modo teste) Oi! Estou sem IA aqui no navegador.","teste")},200)},
+  http:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
+  pc:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
+  pcPair:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
+  importKeys:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
+  setKey:function(){}, providers:function(){return "[]"}, pcInfo:function(){return "{}"},
+  listen:function(){}, speak:function(){}, stopSpeak:function(){}, setClap:function(){}, openUrl:function(u){window.open(u)}
+};
+var cbs={}, seqcb=0;
+function chama(fn,args){return new Promise(function(res){var id="c"+(++seqcb);cbs[id]=res;N[fn].apply(N,[id].concat(args));});}
+window.kemyAiCb=function(id,ok,txt,prov){var r=cbs[id];delete cbs[id];if(r)r({ok:ok,txt:txt,prov:prov});};
+window.kemyHttpCb=function(id,st,body){var r=cbs[id];delete cbs[id];if(r)r({st:st,body:body});};
+
+/* ============ estado (fica no celular; sincroniza com o PC depois) ============ */
+var P={convos:[],ativa:null,mem:[],memNovas:[],instr:"",trat:"",falar:true,fila:[],ultSync:0};
+try{Object.assign(P,JSON.parse(localStorage.getItem("kemy_m")||"{}"));}catch(e){}
+function salva(){try{localStorage.setItem("kemy_m",JSON.stringify(P));}catch(e){}}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
+function atual(){var c=P.convos.find(function(x){return x.id===P.ativa;});if(!c){c={id:"m"+uid(),title:"Nova conversa",log:[],upd:Date.now()};P.convos.unshift(c);P.ativa=c.id;}return c;}
+
+/* ============ tela ============ */
+var log=document.getElementById("log");
+function el(t,c){var d=document.createElement(t);if(c)d.className=c;return d;}
+function md(s){var d=el("div");d.textContent=s;return d.innerHTML.replace(/\*\*(.+?)\*\*/g,"<b>$1</b>");}
+function bolha(r,t){var d=el("div","m "+(r==="user"?"user":r==="kemy"?"kemy":"sys"));d.innerHTML=md(t);log.appendChild(d);log.scrollTop=log.scrollHeight;return d;}
+function render(){log.innerHTML="";var c=atual();
+  if(!c.log.length){var v=el("div","vazio");v.innerHTML="<b>"+saudacao()+"</b>Como posso ajudar?";var ch=el("div","chips");
+    [["Tocar música","toca lofi pra estudar"],["Que horas são","que horas são"],["Me ajuda a planejar o dia","me ajuda a planejar meu dia"]].forEach(function(s){
+      var b=el("button");b.textContent=s[0];b.onclick=function(){enviar(s[1]);};ch.appendChild(b);});v.appendChild(ch);log.appendChild(v);}
+  c.log.forEach(function(m){bolha(m.r,m.t);});listaConvs();status();}
+function saudacao(){var h=new Date().getHours();return (h<12?"Bom dia":h<18?"Boa tarde":"Boa noite")+(P.trat?", "+P.trat:"")+".";}
+function listaConvs(){var l=document.getElementById("lista");l.innerHTML="";P.convos.forEach(function(c){var d=el("div","cv"+(c.id===P.ativa?" on":""));
+  d.textContent=c.title||"Conversa";d.onclick=function(){P.ativa=c.id;salva();fecha();render();};l.appendChild(d);});}
+function novaConversa(){P.ativa=null;atual();salva();fecha();render();}
+function abre(id){document.getElementById(id).classList.add("open");if(id==="cfg")infoCfg();}
+function fecha(){document.querySelectorAll(".sheet").forEach(function(s){s.classList.remove("open");});}
+var ocupado=false,pcOn=false;
+function status(txt){var s=document.getElementById("st");s.className=ocupado?"busy":(pcOn?"on":"");
+  s.lastChild.textContent=txt||(ocupado?"pensando…":pcOn?"sincronizada com o PC":(P.fila.length?P.fila.length+" pedido(s) esperando o PC":"no celular"));}
+function add(r,t){var c=atual();c.log.push({r:r,t:t,ts:Date.now()});c.upd=Date.now();if(c.title==="Nova conversa"&&r==="user")c.title=t.slice(0,40);
+  c.log=c.log.slice(-400);salva();var v=log.querySelector(".vazio");if(v)v.remove();bolha(r,t);}
+function acts(itens){var a=el("div","acts");a.style.cssText="display:flex;flex-wrap:wrap;gap:7px";itens.forEach(function(it){var b=el("button");b.textContent=it[0];
+  b.onclick=function(){a.remove();enviar(it[1]);};a.appendChild(b);});log.appendChild(a);log.scrollTop=log.scrollHeight;}
+
+/* ============ cérebro ============ */
+var porVoz=false;
+function responde(t){add("kemy",t);if(porVoz&&P.falar)N.speak(t.replace(/\*\*/g,"").slice(0,600));porVoz=false;}
+function norm(s){return (s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^\w ]+/g," ").replace(/\s+/g," ").trim();}
+var PC_RX=/\b(no pc|no computador|pc,)|^(otimiza|abre|abra|fecha|desliga|bloqueia|tira um print|acha o arquivo|procura o arquivo|agente)\b|\b(meu pc|o pc|computador)\b/;
+async function enviar(txt,voz){txt=(txt||"").trim();if(!txt||ocupado)return;porVoz=!!voz;add("user",txt);var n=norm(txt);
+  // música no próprio celular
+  var mm=n.match(/^(?:toca|toque|coloca|bota|play)\s+(.+?)(?:\s+(?:no|pelo)\s+(?:meu\s+)?celular)?$/);
+  if(mm&&!/\b(no pc|no computador)\b/.test(n)){await tocar(mm[1]);return;}
+  if(/^(que horas sao|que hora e|horas)$/.test(n)){responde("São "+new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+".");return;}
+  if(/^(que dia e hoje|data de hoje|que dia e)$/.test(n)){responde("Hoje é "+new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"})+".");return;}
+  var ml=txt.match(/^\s*(?:lembra|lembre|anota|guarda)\s+que\s+(.{3,200})$/i);
+  if(ml){P.mem.push(ml[1]);P.memNovas.push(ml[1]);salva();responde("Guardado. Vou lembrar disso"+(P.trat?", "+P.trat:"")+".");return;}
+  // pedido pro PC: faz agora se ele estiver online; senão entra na fila
+  if(PC_RX.test(n)){ if(pcOn){await pedirAoPc(txt);} else {P.fila.push({t:txt,ts:Date.now()});salva();status();
+      responde("O PC não está acessível agora — anotei e faço assim que ele estiver online"+(P.trat?", "+P.trat:"")+".");} return;}
+  await pensar();}
+function sistema(){var d=new Date();return "Você é a Kemy, assistente pessoal brasileira, calorosa, direta e inteligente (estilo Jarvis)."+
+  (P.trat?" Chame a pessoa de '"+P.trat+"'.":"")+" Responda em português, curto e natural quando for papo; completo quando pedirem."+
+  " Agora: "+d.toLocaleString("pt-BR")+". Você está no CELULAR (sem acesso ao PC neste momento)."+
+  (P.instr?"\nInstruções da pessoa: "+P.instr:"")+(P.mem.length?"\nO que você sabe dela: - "+P.mem.slice(-60).join("\n- "):"")+
+  (resumoOutras()?"\nConversas anteriores: "+resumoOutras():"");}
+function resumoOutras(){return P.convos.filter(function(c){return c.id!==P.ativa&&c.log.length;}).slice(0,3).map(function(c){
+  return "["+(c.title||"")+"] "+c.log.slice(-2).map(function(m){return m.t.slice(0,120);}).join(" / ");}).join(" | ");}
+async function pensar(){ocupado=true;status();var c=atual();
+  var msgs=[{role:"system",content:sistema()}].concat(c.log.slice(-16).map(function(m){return {role:m.r==="user"?"user":"assistant",content:m.t};}));
+  var r=await chama("ai",[JSON.stringify(msgs),900]);ocupado=false;
+  if(r.ok&&r.txt)responde(r.txt.replace(/<think>[\s\S]*?<\/think>/g,"").trim());
+  else responde("Fiquei sem IA agora "+(r.txt?"("+r.txt.slice(0,120)+")":"")+". Configure as chaves em ⚙ ou traga do PC.");
+  status();}
+async function tocar(q){status("procurando música…");
+  var r=await chama("http",["GET","https://www.youtube.com/results?search_query="+encodeURIComponent(q+" música"),"{}",""]);
+  var m=(r.body||"").match(/"videoId":"([\w-]{11})"/);
+  if(m){N.openUrl("https://music.youtube.com/watch?v="+m[1]);responde("Tocando "+q+" no YouTube Music.");acts([["Outra música","toca outra música parecida com "+q]]);}
+  else{N.openUrl("https://music.youtube.com/search?q="+encodeURIComponent(q));responde("Abri a busca de "+q+" no YouTube Music.");}
+  status();}
+
+/* ============ PC: pedidos, fila e sincronização ============ */
+async function pedirAoPc(txt){ocupado=true;status("fazendo no PC…");
+  var r=await chama("pc",["POST","/ask",JSON.stringify({text:txt})]);ocupado=false;
+  if(r.st!==200){P.fila.push({t:txt,ts:Date.now()});salva();responde("Não consegui falar com o PC agora — coloquei na fila.");status();return;}
+  var d={};try{d=JSON.parse(r.body);}catch(e){}
+  if(d.error){responde(d.error);status();return;}
+  responde("Mandei pro PC. A resposta chega aqui quando eu sincronizar.");setTimeout(function(){sincronizar(false);},6000);status();}
+async function sincronizar(manual){var info=JSON.parse(N.pcInfo()||"{}");if(!info.url){pcOn=false;status();if(manual)responde("Pareie com o PC em ⚙ primeiro.");return;}
+  var corpo={convos:P.convos.map(function(c){return {id:c.id,title:c.title,log:c.log.slice(-200).map(function(m){return {r:m.r,t:m.t};})};}),memories:P.memNovas};
+  var r=await chama("pc",["POST","/m/sync",JSON.stringify(corpo)]);
+  if(r.st!==200){pcOn=false;status();if(manual)responde(r.st===401?"O PC desconectou este celular — pareie de novo em ⚙.":"PC fora do alcance agora (mesmo Wi-Fi?).");return;}
+  pcOn=true;var d={};try{d=JSON.parse(r.body);}catch(e){return;}
+  (d.convos||[]).forEach(function(pc){var c=P.convos.find(function(x){return x.id===pc.id;});
+    if(!c){P.convos.push({id:pc.id,title:pc.title,log:(pc.log||[]).map(function(m){return {r:m.r,t:m.t,ts:0};}),upd:0});return;}
+    var vistos={};c.log.forEach(function(m){vistos[m.r+"\u0001"+m.t]=1;});
+    (pc.log||[]).forEach(function(m){if(!vistos[m.r+"\u0001"+m.t]){c.log.push({r:m.r,t:m.t,ts:Date.now()});vistos[m.r+"\u0001"+m.t]=1;}});});
+  if(d.memories)P.mem=Array.from(new Set(d.memories.concat(P.mem))).slice(-200);
+  P.memNovas=[];if(d.instrucoes!==undefined)P.instr=d.instrucoes;if(d.tratamento)P.trat=d.tratamento;P.ultSync=Date.now();
+  var fila=P.fila.splice(0,1);salva();render();
+  if(fila.length){responde("O PC voltou — fazendo o que ficou na fila: “"+fila[0].t+"”");await pedirAoPc(fila[0].t);}
+  else if(manual)responde("Sincronizado com o PC.");}
+async function parear(){var u=document.getElementById("pcurl").value.trim(),pin=document.getElementById("pcpin").value.trim();
+  if(!/^https?:\/\//.test(u))u="http://"+u;var r=await chama("pcPair",[u,pin]);var d={};try{d=JSON.parse(r.body);}catch(e){}
+  if(d.token){fecha();responde("Pareado com o PC! Vou sincronizar conversas e memórias.");sincronizar(true);}
+  else alert(d.error||"Não consegui parear (mesmo Wi-Fi? PIN novo?)");infoCfg();}
+async function importarChaves(){var r=await chama("importKeys",[]);var d={};try{d=JSON.parse(r.body);}catch(e){}
+  alert(d.ok?"Chaves recebidas: "+d.ok.join(", ")+". Agora funciono sem o PC.":(d.error||"Não consegui (confirme no PC)."));infoCfg();}
+function salvarChaves(){var g=document.getElementById("kg").value.trim(),m=document.getElementById("kgem").value.trim();
+  if(g)N.setKey("groq",g);if(m)N.setKey("gemini",m);document.getElementById("kg").value=document.getElementById("kgem").value="";infoCfg();}
+function infoCfg(){var p=JSON.parse(N.providers()||"[]"),i=JSON.parse(N.pcInfo()||"{}");
+  document.getElementById("provs").textContent=p.length?"IAs prontas: "+p.join(", "):"Nenhuma IA configurada ainda — traga do PC ou cole uma chave grátis.";
+  document.getElementById("pcinfo").textContent=i.url?"Pareado com "+i.url+(P.ultSync?" · última sincronização "+new Date(P.ultSync).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):""):"Não pareado. No PC: ⋯ › Conexões › Celular.";
+  if(i.url)document.getElementById("pcurl").value=i.url;
+  document.getElementById("clap").checked=!!P.clap;document.getElementById("falar").checked=P.falar!==false;}
+
+/* ============ voz e palmas (nativo) ============ */
+function ouvir(){N.stopSpeak();document.getElementById("mic").classList.add("on");status("ouvindo…");N.listen();}
+window.onVoice=function(t){document.getElementById("mic").classList.remove("on");status();if(t)enviar(t,true);};
+window.onVoiceErr=function(){document.getElementById("mic").classList.remove("on");status("não entendi — toque no 🎙 de novo");};
+window.onClap=function(){ if(!ocupado)ouvir(); };
+function setClap(on){P.clap=on;salva();N.setClap(!!on);}
+
+document.getElementById("f").addEventListener("submit",function(e){e.preventDefault();var i=document.getElementById("t");enviar(i.value);i.value="";});
+render();if(P.clap)N.setClap(true);sincronizar(false);setInterval(function(){sincronizar(false);},60000);
+</script></body></html>

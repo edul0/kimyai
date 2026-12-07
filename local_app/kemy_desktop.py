@@ -5601,7 +5601,8 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado", "auth": True})
                 if u.path == "/m/keys":
-                    return self._send(200, api.mobile_keys())
+                    ua = re.sub(r"[^\w ./;()-]", "", self.headers.get("User-Agent", ""))[:80]
+                    return self._send(200, api.mobile_keys(f"{self.client_address[0]} · {ua}"))
                 return self._send(200, api.mobile_merge(body.get("convos") or [], body.get("memories") or []))
             if u.path == "/ask":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
@@ -7634,12 +7635,17 @@ class WebApi:
         return {"convos": saida, "memories": list(self.memories or [])[-120:],
                 "instrucoes": (getattr(self, "instructions", "") or "")[:3000], "tratamento": self._tratamento()}
 
-    def mobile_keys(self) -> dict:
-        """Chaves de IA pro celular funcionar sozinho — SÓ com confirmação na tela do PC."""
+    def mobile_keys(self, quem: str = "") -> dict:
+        """Chaves de IA pro celular funcionar sozinho — SÓ com confirmação na tela do PC (1 pedido a cada 10 min)."""
+        if time.time() - getattr(self, "_mob_keys_ts", 0) < 600:
+            return {"error": "Já pediram as chaves há pouco. Tente de novo em alguns minutos."}
+        self._mob_keys_ts = time.time()
         if not self._confirma("Enviar chaves de IA pro celular?",
-                              "O celular pareado pediu suas chaves de IA (Groq, Cerebras, Gemini) pra funcionar "
-                              "sem o PC.\n\nElas vão pela sua rede Wi-Fi e ficam guardadas só no app do celular.\n\n"
-                              "OK = enviar."):
+                              f"Pedido de: {quem or 'celular pareado'}\n\n"
+                              "Esse aparelho quer suas chaves de IA (Groq, Cerebras, Gemini) pra funcionar sem o PC. "
+                              "Elas vão pela rede Wi-Fi (sem criptografia — faça isso só no Wi-Fi de casa) e ficam "
+                              "guardadas só no app.\n\nSe não reconhece o aparelho, clique Cancelar e diga "
+                              "'desconecta os celulares'.\n\nOK = enviar."):
             return {"error": "Você recusou no PC."}
         L = self.llm
         return {"providers": [

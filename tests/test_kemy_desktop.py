@@ -330,7 +330,9 @@ class SyncCelularTests(Base):
         o._confirma = lambda t, x: False
         self.assertIn("error", o.mobile_keys())
         o._confirma = lambda t, x: True
-        prov = {p["nome"]: p for p in o.mobile_keys()["providers"]}
+        self.assertIn("error", o.mobile_keys(), "segundo pedido em menos de 10 min é recusado")
+        o._mob_keys_ts = 0
+        prov = {p["nome"]: p for p in o.mobile_keys("192.168.0.5 · Android")["providers"]}
         self.assertEqual(prov["groq"]["keys"], ["gsk_x"])
         self.assertTrue(all(p["url"].startswith("https://") for p in prov.values()))
 
