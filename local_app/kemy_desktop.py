@@ -5416,6 +5416,15 @@ CONECTORES_PADRAO = [
 ]
 
 
+class _SemRedirecionar(urllib.request.HTTPRedirectHandler):
+    """Conector não pode redirecionar: o token iria junto pra outro endereço (ou sem https)."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirecionamento recusado (segurança)", headers, fp)
+
+
+_ABRIR_SEM_REDIRECT = urllib.request.build_opener(_SemRedirecionar)
+
+
 class MCPClient:
     """Cliente MCP mínimo (transporte HTTP 'streamable'): initialize -> tools/list -> tools/call.
     Aceita resposta JSON ou SSE. Só HTTPS. Saída das ferramentas é DADO, nunca ordem."""
@@ -5438,7 +5447,7 @@ class MCPClient:
         if self.sessao:
             h["Mcp-Session-Id"] = self.sessao
         req = urllib.request.Request(self.url, data=json.dumps(payload).encode("utf-8"), headers=h, method="POST")
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+        with _ABRIR_SEM_REDIRECT.open(req, timeout=self.timeout) as r:
             sid = r.headers.get("Mcp-Session-Id") or r.headers.get("mcp-session-id")
             if sid:
                 self.sessao = sid
