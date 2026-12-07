@@ -259,9 +259,15 @@ async function acompanharPc(seq){   // mostra AO VIVO o que o PC vai respondendo
     (d.events||[]).forEach(function(e){
       if(e.k==="msg"&&e.r==="kemy"&&e.t){add("kemy",e.t);viuResposta=true;if(ultimaFoiVoz&&P.falar)N.speak(e.t.replace(/\*\*/g,"").slice(0,600));}
       else if(e.k==="msg"&&e.r==="sys"&&e.t)bolha("sys",e.t);
-      else if(e.k==="file")bolha("sys","Arquivo pronto no PC: "+e.name+" (abra pelo navegador do celular pra baixar)");});
+      else if(e.k==="file")bolha("sys","Arquivo pronto no PC: "+e.name+" (abra pelo navegador do celular pra baixar)");
+      else if(e.k==="acts"&&e.itens)actsPc(e.itens);});
     status(d.busy?"trabalhando no PC…":"");if(viuResposta&&!d.busy)break;}
   status();}
+function actsPc(itens){   // botões vindos do PC: o comando vai PRO PC (ex.: Pausar / Parar a Kemy no PC)
+  var a=el("div","acts");a.style.cssText="display:flex;flex-wrap:wrap;gap:7px";
+  itens.forEach(function(it){var b=el("button");b.textContent=it[0];
+    b.onclick=function(){a.remove();if(it[1]==="controlar o pc"){abrirRc();return;}add("user",it[1]);pedirAoPc(it[1]);};a.appendChild(b);});
+  log.appendChild(a);log.scrollTop=log.scrollHeight;}
 async function pedirAoPc(txt){ocupado=true;status("fazendo no PC…");
   var r0=await chama("pc",["GET","/sync?since=0",""]);var seq0=0;try{seq0=JSON.parse(r0.body).seq||0;}catch(e){}
   var r=await chama("pc",["POST","/ask",JSON.stringify({text:txt})]);ocupado=false;

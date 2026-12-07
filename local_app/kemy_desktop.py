@@ -10056,6 +10056,51 @@ class WebApi:
                   "ou jogue o mouse pro canto superior-esquerdo da tela.")
         threading.Thread(target=self._cu_loop, args=(goal, learn, learn_name), daemon=True).start()
 
+    def cu_pausar(self) -> None:
+        if getattr(self, "_cu_running", False):
+            self._cu_pause = True
+            self._js("cuBanner('pausado','')")
+            self._say_reply("Pausei. Diga 'continua' quando quiser.")
+            self._actions([("Continuar", "continua"), ("Parar", "para de usar o pc")])
+
+    def cu_continuar(self) -> None:
+        if getattr(self, "_cu_running", False):
+            self._cu_pause = False
+            self._js("cuBanner('ativo','')")
+            self._say_reply("Continuando.")
+            self._actions([("Pausar", "pausa"), ("Parar", "para de usar o pc")])
+
+    def _maybe_cu_controle(self, text: str) -> bool:
+        """Enquanto ela usa o PC sozinha: 'pausa' / 'continua' / 'para' falam com ela (não com a música)."""
+        if not getattr(self, "_cu_running", False):
+            return False
+        t = self._norm(text)
+        if re.fullmatch(r"(?:kemy )?(?:pausa|pausar|espera|segura|calma)(?: ai)?", t):
+            self.cu_pausar(); return True
+        if re.fullmatch(r"(?:kemy )?(?:continua|continuar|segue|pode seguir|vai|volta)", t):
+            self.cu_continuar(); return True
+        if re.fullmatch(r"(?:kemy )?(?:para|parar|chega|cancela|stop|para de usar o pc|sai do pc)", t):
+            self._cu_pause = False
+            self.stop_computer(); return True
+        return False
+
+    def _maybe_assistir(self, text: str) -> bool:
+        """'abre a netflix e coloca scott pilgrim' -> ela mesma faz no PC (você vê e pode pausar)."""
+        t = (text or "").strip()
+        m = re.search(r"(?i)\b(?:coloca|coloque|bota|bote|p[õo]e|toca|passa|assistir|abre|abra|quero ver)\b.*\b(netflix|prime video|"
+                      r"amazon prime|disney\+?|disney plus|max|hbo max|globoplay|youtube)\b|\b(netflix|prime video|disney\+?|"
+                      r"globoplay|max)\b.*\b(coloca|bota|p[õo]e|passa|assistir|ver)\b", t)
+        if not m or len(t) > 160:
+            return False
+        servico = (m.group(1) or m.group(2) or "").lower()
+        if servico == "youtube" and not re.search(r"(?i)\b(filme|s[ée]rie|epis[óo]dio|assistir)\b", t):
+            return False   # 'toca X no youtube' continua indo pro tocador de música
+        self.computer_use(f"{t}. Abra o {servico} no navegador e coloque o conteúdo pedido pra tocar (play).")
+        if getattr(self, "_cu_running", False):
+            self._actions([("Pausar", "pausa"), ("Parar", "para de usar o pc")]
+                          + ([("Ver ao vivo", "controlar o pc")] if self._rc_cfg() else []), delay=0.6)
+        return True
+
     def stop_computer(self) -> None:
         if getattr(self, "_cu_running", False):
             self._cu_stop = True
@@ -10135,8 +10180,16 @@ class WebApi:
             'right_click|type|key|scroll|open_url|wait|done\",\"el\":0,\"x\":500,\"y\":500,\"text\":\"...\",'
             '\"keys\":[\"enter\"],\"amount\":-400,\"url\":\"https://...\"}\n'
             "click_el usa 'el' (numero do elemento). type digita; key aperta teclas (ex.: enter, ctrl+a). "
-            "open_url abre site no navegador. done=true quando o objetivo estiver cumprido.")
+            "open_url abre site no navegador. done=true quando o objetivo estiver cumprido.\n"
+            "ATALHOS (use open_url primeiro, é bem mais rápido): Netflix: https://www.netflix.com/search?q=TITULO ; "
+            "YouTube: https://www.youtube.com/results?search_query=TITULO ; Prime Video: "
+            "https://www.primevideo.com/search?phrase=TITULO ; Disney+: https://www.disneyplus.com/search?q=TITULO ; "
+            "Max: https://play.max.com/search?q=TITULO . Depois clique no título certo e no botão de assistir/play. "
+            "Se aparecer 'Quem está assistindo?', escolha o primeiro perfil.")
+        self._js(f"cuBanner('ativo',{json.dumps(goal[:80])})")
         for step in range(max_steps):
+            while getattr(self, "_cu_pause", False) and not self._cu_stop:   # pausado: espera você continuar
+                time.sleep(0.3)
             if self._cu_stop:
                 break
             try:
@@ -10232,6 +10285,8 @@ class WebApi:
                 pass
             time.sleep(0.7)
         self._cu_running = False
+        self._cu_pause = False
+        self._js("cuBanner('','')")
         self._state("idle")
         # autoverificacao: confere se cumpriu o objetivo
         veredito = ""
@@ -11222,6 +11277,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         self._msg("user", text)
         if self._maybe_confirm_habit(text):   # respondeu à oferta de atalho ("sim/não")
             return
+        if self._maybe_cu_controle(text):   # Kemy usando o PC: pausa/continua/para falam com ela
+            return
         if self._maybe_todo(text):   # lista de tarefas: 'tarefa: pagar a luz', 'minhas tarefas', 'terminei a 2'
             return
         if self._maybe_focus(text):   # 'modo foco 25 min com música' / 'sai do foco'
@@ -11242,6 +11299,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             self._say_reply("Desconectei todos os celulares. Pra parear de novo: menu › Conexões › Celular.")
             return
         if self._maybe_energia(text):   # 'desliga o pc' / 'reinicia o pc em 10 min' / 'cancela o desligamento'
+            return
+        if self._maybe_assistir(text):   # 'abre a netflix e coloca scott pilgrim' (ela faz sozinha no PC)
             return
         if self._maybe_remoto(text):   # 'liberar controle remoto' / 'bloquear controle remoto'
             return
@@ -12308,7 +12367,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             "- Pelo celular você pede e eu faço no PC; 'manda pro celular' / 'manda o projeto pro celular'\n"
             "- 'inicia com o windows' — eu abro sozinha quando o PC liga (o celular sempre me acha)\n"
             "- 'liberar controle remoto' — ver e mexer no PC pelo celular ou outro PC (estilo AnyDesk)\n"
-            "- 'desliga/reinicia/suspende o pc' (dá 1 min pra cancelar) — funciona pelo celular também\n\n"
+            "- 'desliga/reinicia/suspende o pc' (dá 1 min pra cancelar) — funciona pelo celular também\n"
+            "- 'abre a netflix e coloca scott pilgrim' — eu faço sozinha no PC; 'pausa' / 'continua' / 'para'\n\n"
             "**Dia a dia**\n"
             "- 'toca Tim Maia acenda o farol', 'notícias', 'clima', 'dólar', 'bom dia' (resumo do dia)\n"
             "- Lista de tarefas: 'tarefa: pagar a luz', 'minhas tarefas', 'terminei a 2'\n"

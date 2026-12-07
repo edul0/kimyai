@@ -1050,6 +1050,14 @@
   /* barra lateral: logo da Kemy */
   .sd-logo{background:url("assets/kemy-logo.png") center/cover no-repeat!important;border:0!important;box-shadow:0 0 14px rgba(157,123,255,.35)!important}
   .sd-logo::after{content:none!important}
+
+  .cuban{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);z-index:150;display:none;align-items:center;gap:10px;
+    padding:10px 12px 10px 16px;border-radius:14px;background:rgba(18,18,23,.94);border:1px solid rgba(157,123,255,.45);
+    box-shadow:0 14px 40px rgba(0,0,0,.5);font:600 13px Inter,system-ui,sans-serif;color:#ece9f6;max-width:min(90vw,640px)}
+  .cuban .cutx{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cuban .cudot{width:9px;height:9px;border-radius:50%;background:#9d7bff;animation:jvBreath 1s ease-in-out infinite;flex:none}
+  .cuban button{border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:#fff;border-radius:9px;padding:6px 12px;font:700 12px inherit;cursor:pointer;flex:none}
+  .cuban .cus{background:#b42318;border-color:transparent}
 </style>
 </head>
 <body class="idle">
@@ -2380,6 +2388,17 @@
     b.querySelector('.rctx').textContent='Controle remoto ativo — '+(quem||'aparelho pareado');
     b.style.display=on?'flex':'none'; clearTimeout(_rcT);
     if(on) _rcT=setTimeout(function(){ b.style.display='none'; },15000); }
+  // ===== KEMY USANDO O PC SOZINHA: painel com Pausar / Parar =====
+  function cuBanner(estado,meta){ var b=document.getElementById('cuBan');
+    if(!b){ b=document.createElement('div'); b.id='cuBan'; b.className='cuban';
+      b.innerHTML='<span class="cudot"></span><span class="cutx"></span><button class="cup"></button><button class="cus">Parar</button>';
+      b.querySelector('.cus').onclick=function(){ api('stop_computer'); };
+      b.querySelector('.cup').onclick=function(){ api(b.dataset.est==='pausado'?'cu_continuar':'cu_pausar'); };
+      document.body.appendChild(b); }
+    if(!estado){ b.style.display='none'; return; }
+    b.dataset.est=estado; if(meta) b.dataset.meta=meta;
+    b.querySelector('.cutx').textContent=(estado==='pausado'?'Pausado — ':'Kemy está usando o PC — ')+(b.dataset.meta||'');
+    b.querySelector('.cup').textContent=estado==='pausado'?'Continuar':'Pausar'; b.style.display='flex'; }
   // ===== JARVIS HUD: relógio (1s) + painéis (5s) =====
   (function(){
     var $=function(id){return document.getElementById(id)};
