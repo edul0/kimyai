@@ -107,6 +107,22 @@ class TarefasGastosTests(Base):
         self.assertIn("R$ 1.375,90", o.said[-1])
         self.assertIn("Saldo: R$ 624,10", o.said[-1])
 
+    def test_resumo_da_semana(self):
+        o = self.o
+        o.convos, o._cur = [], (lambda: None)
+        o._maybe_todo("tarefa: pagar a luz; ligar pro dentista")
+        o._maybe_todo("fiz a da luz")
+        o._maybe_gastos("gastei 100 no mercado")
+        itens = o._gastos_load()
+        itens.append({"id": "x", "ts": time.time() - 10 * 86400, "valor": 50.0, "tipo": "gasto", "desc": "antigo", "cat": "Outros"})
+        o._gastos_save(itens)
+        self.assertTrue(o._maybe_semana("como foi minha semana"))
+        r = o.said[-1]
+        self.assertIn("1 concluída(s)", r)
+        self.assertIn("R$ 100,00 (+100% vs semana anterior)", r)
+        self.assertIn("ligar pro dentista", r)
+        self.assertFalse(o._maybe_semana("como foi a reunião da semana"))
+
     def test_modo_foco(self):
         timers = []
 

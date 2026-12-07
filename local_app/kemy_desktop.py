@@ -7907,6 +7907,48 @@ class WebApi:
                 return True
         return False
 
+    # ===================== RESUMO DA SEMANA (sem IA, com os seus dados) =====================
+    def _maybe_semana(self, text: str) -> bool:
+        t = self._norm(text)
+        if not re.fullmatch(r"(?:kemy )?(?:como foi (?:a )?minha semana|resumo da (?:minha )?semana|minha semana|"
+                            r"relatorio da semana|balanco da semana)", t):
+            return False
+        agora = time.time()
+        ini = agora - 7 * 86400
+        ant = agora - 14 * 86400
+        tar = self._todo_load()
+        feitas = [x for x in tar if x.get("done") and x.get("done_ts", 0) >= ini]
+        criadas = [x for x in tar if x.get("ts", 0) >= ini]
+        pend = [x for x in tar if not x.get("done")]
+        gas = [g for g in self._gastos_load() if g.get("tipo") == "gasto"]
+        g_sem = sum(g["valor"] for g in gas if g["ts"] >= ini)
+        g_ant = sum(g["valor"] for g in gas if ant <= g["ts"] < ini)
+        por_cat = {}
+        for g in gas:
+            if g["ts"] >= ini:
+                por_cat[g["cat"]] = por_cat.get(g["cat"], 0) + g["valor"]
+        convs = [c for c in self.convos if c.get("upd", 0) >= ini or (c.get("log") and c is self._cur())]
+        trat = self._tratamento()
+        L = [f"**Sua semana{(', ' + trat) if trat else ''}**"]
+        L.append(f"- Tarefas: {len(feitas)} concluída(s), {len(criadas)} nova(s), {len(pend)} pendente(s)")
+        if feitas:
+            L.append("  Feitas: " + "; ".join(x["txt"] for x in feitas[:5]))
+        if g_sem or g_ant:
+            var = ""
+            if g_ant:
+                d = 100 * (g_sem - g_ant) / g_ant
+                var = f" ({'+' if d >= 0 else ''}{d:.0f}% vs semana anterior)"
+            L.append(f"- Gastos: {self._brl(g_sem)}{var}")
+            if por_cat:
+                top = sorted(por_cat.items(), key=lambda kv: -kv[1])[:3]
+                L.append("  Onde mais: " + ", ".join(f"{c} {self._brl(v)}" for c, v in top))
+        L.append(f"- Conversas ativas: {len(convs)}")
+        if pend:
+            L.append(f"\nPra próxima semana, o que está esperando: " + "; ".join(x["txt"] for x in pend[:4]))
+        self._say_reply("\n".join(L))
+        self._actions([("Minhas tarefas", "minhas tarefas"), ("Gastos do mês", "quanto gastei esse mês")])
+        return True
+
     # ===================== MODO FOCO (pomodoro) =====================
     def _maybe_focus(self, text: str) -> bool:
         t = self._norm(text)
@@ -10638,6 +10680,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             return
         if self._maybe_focus(text):   # 'modo foco 25 min com música' / 'sai do foco'
             return
+        if self._maybe_semana(text):   # 'como foi minha semana' / 'resumo da semana'
+            return
         if self._maybe_gastos(text):   # 'gastei 45 no mercado' / 'quanto gastei esse mês' / 'exporta meus gastos'
             return
         if self._maybe_util(text):   # senha forte, print da tela, cara ou coroa, dado, sorteio, 'escolhe entre A ou B'
@@ -11719,6 +11763,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             "- 'modo foco 25 minutos com música' — fico quieta e te aviso quando acabar\n"
             "- 'gera uma senha forte', 'tira um print', 'cara ou coroa', 'sorteia de 1 a 50', 'escolhe entre pizza ou sushi'\n"
             "- Gastos: 'gastei 45 no mercado', 'recebi 2000 de salário', 'quanto gastei esse mês', 'exporta meus gastos'\n"
+            "- 'como foi minha semana' — tarefas, gastos (vs semana anterior) e o que ficou pendente\n"
             "- Lembretes, agenda, rotinas ('quando eu disser X, faça Y'), palmas pra me chamar\n"
             "- 'vê minha tela', 'pesquisa profunda: ...', 'pensa bem: ...' (resposta caprichada)\n\n"
             "**Memória**\n"
