@@ -5603,7 +5603,8 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 if u.path == "/m/keys":
                     ua = re.sub(r"[^\w ./;()-]", "", self.headers.get("User-Agent", ""))[:80]
                     return self._send(200, api.mobile_keys(f"{self.client_address[0]} · {ua}"))
-                return self._send(200, api.mobile_merge(body.get("convos") or [], body.get("memories") or []))
+                return self._send(200, api.mobile_merge(body.get("convos") or [], body.get("memories") or [],
+                                                        body.get("tarefas") or [], body.get("gastos") or []))
             if u.path == "/ask":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "Celular não pareado. Digite o PIN de novo.", "auth": True})
@@ -7589,7 +7590,51 @@ class WebApi:
         return True
 
     # ===================== KEMY NO CELULAR (independente): sincronizar conversas, memória e chaves =====================
-    def mobile_merge(self, convos_in: list, mems_in: list) -> dict:
+    def _merge_listas(self, tarefas_in: list, gastos_in: list) -> tuple:
+        """Tarefas e gastos feitos no celular entram nas listas do PC (por id, sem duplicar)."""
+        idrx = re.compile(r"^[\w-]{4,40}$")
+        tar = self._todo_load()
+        por_id = {x.get("id"): x for x in tar}
+        nt = 0
+        for x in (tarefas_in or [])[:500]:
+            if not isinstance(x, dict) or not idrx.match(str(x.get("id", ""))) or not str(x.get("txt", "")).strip():
+                continue
+            if x["id"] in por_id:
+                if x.get("done") and not por_id[x["id"]].get("done"):
+                    por_id[x["id"]]["done"], por_id[x["id"]]["done_ts"] = True, float(x.get("done_ts") or time.time())
+                    nt += 1
+            else:
+                novo = {"id": x["id"], "txt": str(x["txt"])[:160], "done": bool(x.get("done")),
+                        "ts": float(x.get("ts") or time.time())}
+                tar.append(novo)
+                por_id[x["id"]] = novo
+                nt += 1
+        if nt:
+            self._todo_save(tar)
+        gas = self._gastos_load()
+        ids = {x.get("id") for x in gas}
+        ng = 0
+        for x in (gastos_in or [])[:2000]:
+            try:
+                if not isinstance(x, dict) or not idrx.match(str(x.get("id", ""))) or x["id"] in ids:
+                    continue
+                v = float(x.get("valor"))
+                if not 0 < v < 10_000_000:
+                    continue
+                tipo = "entrada" if x.get("tipo") == "entrada" else "gasto"
+                desc = str(x.get("desc") or "sem descrição")[:80]
+                gas.append({"id": x["id"], "ts": float(x.get("ts") or time.time()), "valor": round(v, 2), "tipo": tipo,
+                            "desc": desc, "cat": "Entrada" if tipo == "entrada" else self._categoria(desc)})
+                ids.add(x["id"])
+                ng += 1
+            except Exception:
+                continue
+        if ng:
+            gas.sort(key=lambda g: g.get("ts", 0))
+            self._gastos_save(gas)
+        return nt, ng
+
+    def mobile_merge(self, convos_in: list, mems_in: list, tarefas_in: list = None, gastos_in: list = None) -> dict:
         """Junta o que o celular fez SEM o PC (conversas e memórias) e devolve o estado do PC pro celular."""
         lock = self.__dict__.setdefault("_merge_lock", threading.Lock())
         novas_msgs = 0
@@ -7627,12 +7672,17 @@ class WebApi:
                     self._render()
                 except Exception:
                     pass
-        if novas_msgs or novas_mem:
-            self._msg("sys", f"Sincronizei com o celular: {novas_msgs} mensagem(ns), {novas_mem} lembrança(s) novas.", store=False)
+        nt, ng = self._merge_listas(tarefas_in or [], gastos_in or [])
+        if novas_msgs or novas_mem or nt or ng:
+            self._msg("sys", f"Sincronizei com o celular: {novas_msgs} mensagem(ns), {novas_mem} lembrança(s), "
+                      f"{nt} tarefa(s), {ng} gasto(s).", store=False)
         saida = [{"id": c.get("id"), "title": c.get("title") or "Conversa",
                   "log": [{"r": m.get("r"), "t": m.get("t")} for m in (c.get("log") or [])[-120:]]}
                  for c in self.convos[:30] if c.get("log")]
+        lim = time.time() - 70 * 86400   # gastos: só os ~2 últimos meses vão pro celular
         return {"convos": saida, "memories": list(self.memories or [])[-120:],
+                "tarefas": self._todo_load()[-200:],
+                "gastos": [g for g in self._gastos_load() if g.get("ts", 0) > lim][-800:],
                 "instrucoes": (getattr(self, "instructions", "") or "")[:3000], "tratamento": self._tratamento()}
 
     def mobile_keys(self, quem: str = "") -> dict:

@@ -323,6 +323,26 @@ class SyncCelularTests(Base):
         self.assertEqual(o.memories.count("gosta de café"), 1)
         self.assertEqual({c["id"] for c in r["convos"]}, {"pc1", "cel9"})
 
+    def test_tarefas_e_gastos_do_celular(self):
+        o = self.o
+        o.convos, o.memories, o.workspace_root, o.instructions = [], [], self.cfg, ""
+        o._save_convos = lambda: None
+        o._render = lambda: None
+        o._maybe_todo("tarefa: pagar a luz")
+        tid = o._todo_load()[0]["id"]
+        r = o.mobile_merge([], [], [{"id": tid, "txt": "pagar a luz", "done": True},
+                                    {"id": "cel-t1", "txt": "comprar pão"}, {"id": "../x", "txt": "mal"}],
+                           [{"id": "cel-g1", "valor": 20, "desc": "ônibus"}, {"id": "cel-g1", "valor": 20, "desc": "ônibus"},
+                            {"id": "cel-g2", "valor": -5, "desc": "negativo"}])
+        tar = {x["txt"]: x for x in o._todo_load()}
+        self.assertTrue(tar["pagar a luz"]["done"])
+        self.assertIn("comprar pão", tar)
+        self.assertNotIn("mal", tar)
+        gas = o._gastos_load()
+        self.assertEqual([(g["valor"], g["cat"]) for g in gas], [(20.0, "Transporte")])
+        self.assertEqual(len(r["gastos"]), 1)
+        self.assertEqual(len(r["tarefas"]), 2)
+
     def test_chaves_so_com_confirmacao_no_pc(self):
         o = self.o
         o.llm = um.Mock(groq_keys=["gsk_x"], cerebras_keys=[], gemini_keys=["AIza"], groq_fast=["m1"],
