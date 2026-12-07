@@ -245,6 +245,60 @@ class AgenteCicloTests(Base):
         self.assertEqual(roteiro, [])
 
 
+class CelularTests(Base):
+    def test_celular_sincroniza_executa_e_recebe_arquivo(self):
+        import threading
+        import urllib.error
+        import urllib.request
+        o = novo_app(self.cfg)
+        o._msg = API._msg.__get__(o)          # usa o _msg real (alimenta o feed)
+        o._actions = API._actions.__get__(o)
+        o._js = lambda c: None
+        o.convos = [{"id": "a", "title": "Projeto", "log": [{"r": "kemy", "t": "Olá!"}]}]
+        o.active_id = "a"
+        o._save_convos = lambda: None
+        arq = self.cfg / "print.png"
+        arq.write_bytes(b"x" * 500)
+
+        def pc_executa(txt):
+            o._msg("user", txt)
+            o._msg("kemy", "Feito no PC.")
+            o._deliver(arq)
+        o.send_text = pc_executa
+        o._mobile_pin, o._mob_tokens = "246810", set()
+        port = K.start_mobile_server(o, 18850)
+        base = f"http://127.0.0.1:{port}"
+
+        def req(path, data=None, tok=None):
+            r = urllib.request.Request(base + path, data=json.dumps(data).encode() if data is not None else None,
+                                       headers={"Content-Type": "application/json", **({"X-Kemy-Token": tok} if tok else {})})
+            try:
+                with urllib.request.urlopen(r, timeout=30) as resp:
+                    return resp.status, resp.read()
+            except urllib.error.HTTPError as e:
+                return e.code, e.read()
+        self.assertEqual(req("/sync?since=0")[0], 401)
+        self.assertIn("error", json.loads(req("/pair", {"pin": "000000"})[1]))
+        tok = json.loads(req("/pair", {"pin": "246810"})[1])["token"]
+        d = json.loads(req("/sync?since=0", tok=tok)[1])
+        self.assertEqual([e["t"] for e in d["events"]], ["Olá!"])
+        res = {}
+        th = threading.Thread(target=lambda: res.update(json.loads(req(f"/sync?since={d['seq']}", tok=tok)[1])))
+        th.start()
+        time.sleep(0.3)
+        self.assertTrue(json.loads(req("/ask", {"text": "tira um print"}, tok=tok)[1])["ok"])
+        th.join(timeout=25)
+        time.sleep(0.4)
+        self.assertTrue(res["events"], "long-poll deveria responder assim que o PC fala")
+        evs = o.feed_since(d["seq"])
+        self.assertIn("Feito no PC.", [e.get("t") for e in evs])
+        f = next(e for e in evs if e["k"] == "file")
+        st, dados = req(f"/file?id={f['id']}&t={tok}")
+        self.assertEqual((st, len(dados)), (200, 500))
+        self.assertEqual(req(f"/file?id=../../etc/passwd&t={tok}")[0], 404)
+        self.assertEqual(req(f"/file?id={f['id']}&t=errado")[0], 401)
+
+
 class VozTests(unittest.TestCase):
     def test_proxima_frase_gerada_enquanto_a_atual_toca(self):
         import queue

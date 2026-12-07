@@ -5386,67 +5386,117 @@ def lan_ip() -> str:
 
 
 MOBILE_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#0a0c10"><title>Kemy</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0d10"><title>Kemy</title>
 <link rel="manifest" href="/manifest.json">
 <style>
- *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
- body{margin:0;height:100vh;display:flex;flex-direction:column;background:#0a0c10;color:#eafff9;
-   font-family:-apple-system,Segoe UI,Roboto,sans-serif}
- header{padding:14px 16px;font-weight:800;border-bottom:1px solid #1b2330;display:flex;align-items:center;gap:8px}
- .dot{width:9px;height:9px;border-radius:50%;background:#3ce7c8;box-shadow:0 0 8px #3ce7c8}
- #log{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
- .m{max-width:84%;padding:10px 13px;border-radius:14px;line-height:1.4;white-space:pre-wrap;word-wrap:break-word}
- .u{align-self:flex-end;background:#1d6fe0;color:#fff;border-bottom-right-radius:4px}
- .k{align-self:flex-start;background:#141a24;border:1px solid #1b2330;border-bottom-left-radius:4px}
- .sys{align-self:center;color:#8aa;font-size:13px}
- form{display:flex;gap:8px;padding:10px;border-top:1px solid #1b2330;background:#0c0f14}
- input,button{font-size:16px;border-radius:12px;border:1px solid #26303f;background:#10151c;color:#eafff9;padding:12px}
- #t{flex:1} button{background:#1d6fe0;color:#fff;font-weight:700;border:none;min-width:64px}
- #pin{position:fixed;inset:0;background:#0a0c10;display:flex;flex-direction:column;align-items:center;
-   justify-content:center;gap:14px;padding:24px;text-align:center}
+ :root{--bg:#0d0d10;--card:#16161b;--line:rgba(255,255,255,.08);--tx:#ececf1;--mu:#8b8a95;--ac:#9d7bff}
+ *{box-sizing:border-box}html,body{height:100%;margin:0}
+ body{background:radial-gradient(120% 50% at 50% 0%,rgba(157,123,255,.10),transparent 60%),var(--bg);color:var(--tx);
+   font:15px/1.45 Inter,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column}
+ header{display:flex;align-items:center;gap:12px;padding:14px 16px calc(12px) 16px;padding-top:max(14px,env(safe-area-inset-top));
+   border-bottom:1px solid var(--line)}
+ .logo{width:34px;height:34px;border-radius:50%;border:1px solid rgba(157,123,255,.45);display:grid;place-items:center;
+   font:500 18px Georgia,serif;color:var(--ac)}
+ header b{display:block;font:500 19px Georgia,serif;letter-spacing:.3px}
+ #st{font-size:12px;color:var(--mu);display:flex;align-items:center;gap:6px}
+ #st i{width:7px;height:7px;border-radius:50%;background:#6ee7aa}
+ #st.off i{background:#e26d6d}#st.busy i{background:var(--ac);animation:p 1s infinite}
+ @keyframes p{50%{opacity:.3}}
+ #log{flex:1;overflow:auto;padding:16px 14px;display:flex;flex-direction:column;gap:10px}
+ .m{max-width:86%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
+ .user{align-self:flex-end;background:linear-gradient(180deg,#a487ff,#8461f5);color:#fff;border-bottom-right-radius:5px}
+ .kemy{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:5px}
+ .sys{align-self:center;color:var(--mu);font-size:12.5px;padding:2px 8px}
+ .acts{display:flex;flex-wrap:wrap;gap:7px;align-self:flex-start}
+ .acts button{padding:8px 13px;border-radius:999px;border:1px solid rgba(157,123,255,.35);background:rgba(157,123,255,.08);
+   color:#e6e0ff;font:500 13px inherit}
+ .file{align-self:flex-start;display:flex;align-items:center;gap:12px;padding:11px 13px;border-radius:14px;background:var(--card);
+   border:1px solid rgba(157,123,255,.35);color:var(--tx);text-decoration:none;max-width:86%}
+ .file span{font-size:24px}.file b{display:block;font-weight:600;word-break:break-all}.file small{color:var(--mu)}
+ form{display:flex;gap:8px;padding:10px 10px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:#0f0f13}
+ input{flex:1;font-size:16px;border-radius:14px;border:1px solid var(--line);background:#121217;color:var(--tx);padding:12px 14px;outline:none}
+ input:focus{border-color:rgba(157,123,255,.6)}
+ form button{border:0;border-radius:14px;min-width:56px;font-size:18px;color:#fff;background:linear-gradient(180deg,#a487ff,#8461f5)}
+ #pin{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;
+   gap:14px;padding:24px;text-align:center}
+ #pin h2{font:500 26px Georgia,serif;margin:0}#pin p{color:var(--mu);margin:0}
+ #pin input{flex:none;width:200px;text-align:center;font-size:26px;letter-spacing:8px}
+ #pin button{padding:12px 28px;border:0;border-radius:14px;color:#fff;font-weight:600;background:linear-gradient(180deg,#a487ff,#8461f5)}
+ #perr{color:#e26d6d;min-height:20px;font-size:13px}
 </style></head><body>
-<header><span class="dot"></span> Kemy</header>
+<header><div class="logo">K</div><div><b>Kemy</b><div id="st"><i></i><span>conectando…</span></div></div></header>
 <div id="log"></div>
-<form id="f"><input id="t" placeholder="Fala comigo…" autocomplete="off"><button>➤</button></form>
-<div id="pin"><h2>Conectar à Kemy</h2><p>Digite o PIN que aparece no app do PC.</p>
- <input id="pinv" inputmode="numeric" placeholder="PIN" style="font-size:22px;text-align:center;width:160px">
- <button onclick="setpin()">Entrar</button></div>
+<form id="f"><input id="t" placeholder="Peça algo pro seu PC…" autocomplete="off" enterkeyhint="send"><button>➤</button></form>
+<div id="pin"><div class="logo" style="width:56px;height:56px;font-size:28px">K</div><h2>Conectar à Kemy</h2>
+ <p>Digite o PIN de 6 dígitos que aparece no PC.</p>
+ <input id="pinv" inputmode="numeric" maxlength="6" placeholder="••••••"><button onclick="pair()">Entrar</button><div id="perr"></div></div>
 <script>
- var PIN=localStorage.getItem("kemy_pin")||"";
- function add(t,c){var d=document.createElement("div");d.className="m "+c;d.textContent=t;
-   var l=document.getElementById("log");l.appendChild(d);l.scrollTop=l.scrollHeight;return d;}
- function setpin(){PIN=document.getElementById("pinv").value.trim();localStorage.setItem("kemy_pin",PIN);
-   document.getElementById("pin").style.display="none";add("Conectado! Pode falar 😊","sys");}
- if(PIN)document.getElementById("pin").style.display="none";
- document.getElementById("f").addEventListener("submit",function(e){e.preventDefault();
-   var i=document.getElementById("t");var txt=i.value.trim();if(!txt)return;i.value="";add(txt,"u");
-   var k=add("…","k");var box=document.getElementById("log").lastChild;
-   fetch("/ask",{method:"POST",headers:{"Content-Type":"application/json"},
-     body:JSON.stringify({text:txt,pin:PIN})}).then(function(r){return r.json();}).then(function(d){
-     if(d.error){box.textContent="⚠ "+d.error; if(d.error.indexOf("PIN")>=0){document.getElementById("pin").style.display="flex";}}
-     else box.textContent=d.reply||"(sem resposta)";
-     document.getElementById("log").scrollTop=9e9;
-   }).catch(function(){box.textContent="⚠ sem conexão com o PC";});
- });
+ var TOK=localStorage.getItem("kemy_tok")||"", SEQ=0, log=document.getElementById("log");
+ function el(t,c){var d=document.createElement(t);if(c)d.className=c;return d;}
+ function md(s){var d=el("div");d.textContent=s;return d.innerHTML.replace(/\\*\\*(.+?)\\*\\*/g,"<b>$1</b>").replace(/`([^`]+)`/g,"<code>$1</code>");}
+ function fim(){log.scrollTop=log.scrollHeight;}
+ function st(cls,txt){var s=document.getElementById("st");s.className=cls;s.lastChild.textContent=txt;}
+ function render(e){
+   if(e.k==="msg"){var d=el("div","m "+(e.r==="user"?"user":e.r==="kemy"?"kemy":"sys"));d.innerHTML=md(e.t);log.appendChild(d);}
+   else if(e.k==="acts"){var old=log.querySelector(".acts");if(old)old.remove();var a=el("div","acts");
+     e.itens.forEach(function(it){var b=el("button");b.textContent=it[0];b.onclick=function(){a.remove();send(it[1]);};a.appendChild(b);});log.appendChild(a);}
+   else if(e.k==="file"){var f=el("a","file");f.href="/file?id="+encodeURIComponent(e.id)+"&t="+encodeURIComponent(TOK);
+     f.setAttribute("download",e.name);var kb=e.size>1048576?(e.size/1048576).toFixed(1)+" MB":Math.max(1,Math.round(e.size/1024))+" KB";
+     f.innerHTML="<span>⬇</span><div><b></b><small>"+kb+" · toque pra baixar</small></div>";f.querySelector("b").textContent=e.name;log.appendChild(f);}
+   fim();}
+ function pair(){var p=document.getElementById("pinv").value.trim();
+   fetch("/pair",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:p})})
+   .then(function(r){return r.json();}).then(function(d){ if(d.token){TOK=d.token;localStorage.setItem("kemy_tok",TOK);
+     document.getElementById("pin").style.display="none";SEQ=0;log.innerHTML="";loop();} else document.getElementById("perr").textContent=d.error||"PIN incorreto";})
+   .catch(function(){document.getElementById("perr").textContent="Sem conexão com o PC";});}
+ function send(txt){ if(!txt)return; st("busy","enviando…");
+   fetch("/ask",{method:"POST",headers:{"Content-Type":"application/json","X-Kemy-Token":TOK},body:JSON.stringify({text:txt})})
+   .then(function(r){return r.json();}).then(function(d){ if(d.error){render({k:"msg",r:"sys",t:d.error}); if(d.auth)relogin();}})
+   .catch(function(){render({k:"msg",r:"sys",t:"sem conexão com o PC"});});}
+ function relogin(){localStorage.removeItem("kemy_tok");TOK="";document.getElementById("pin").style.display="flex";}
+ var rodando=false;
+ function loop(){ if(rodando||!TOK)return; rodando=true;
+   (function pull(){ fetch("/sync?since="+SEQ,{headers:{"X-Kemy-Token":TOK}}).then(function(r){
+       if(r.status===401){rodando=false;relogin();throw 0;} return r.json();})
+     .then(function(d){ (d.events||[]).forEach(render); SEQ=d.seq||SEQ;
+       st(d.busy?"busy":"",d.busy?"trabalhando no PC…":"online · "+(d.title||"conversa"));
+       setTimeout(pull,50);})
+     .catch(function(e){ if(e===0)return; st("off","sem conexão — tentando de novo"); setTimeout(pull,2500);});
+   })(); }
+ document.getElementById("f").addEventListener("submit",function(e){e.preventDefault();var i=document.getElementById("t");send(i.value.trim());i.value="";});
+ if(TOK){document.getElementById("pin").style.display="none";loop();}
 </script></body></html>"""
 
 
 def start_mobile_server(api, port: int = 8800) -> int | None:
-    """Sobe um servidor na REDE LOCAL (0.0.0.0) pro celular conversar com a Kemy.
-    Protegido por PIN (ela controla o PC, entao nao pode ser aberto)."""
+    """Sobe um servidor na REDE LOCAL (0.0.0.0): o celular vê a conversa do PC em TEMPO REAL, pede coisas
+    que a Kemy executa NO PC e recebe os arquivos. Pareamento por PIN de 6 dígitos (com bloqueio por
+    tentativas) -> cada aparelho ganha uma chave secreta; arquivos só por id registrado (nunca caminho)."""
+    import secrets
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlparse
+
+    falhas = {}   # ip -> [tentativas, bloqueado_ate]
+
+    def token_ok(tok: str) -> bool:
+        return bool(tok) and any(secrets.compare_digest(tok, t) for t in list(getattr(api, "_mob_tokens", set())))
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             return
 
-        def _send(self, code, body, ctype):
+        def _send(self, code, body, ctype="application/json", extra=None):
+            if isinstance(body, (dict, list)):
+                body = json.dumps(body, ensure_ascii=False)
             if isinstance(body, str):
                 body = body.encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             try:
@@ -5454,33 +5504,89 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
             except Exception:
                 pass
 
+        def _json(self):
+            try:
+                n = min(int(self.headers.get("Content-Length", 0)), 65536)
+                return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            except Exception:
+                return {}
+
         def do_GET(self):
-            path = self.path.split("?")[0]
-            if path == "/manifest.json":
-                self._send(200, json.dumps({"name": "Kemy", "short_name": "Kemy", "display": "standalone",
-                           "background_color": "#0a0c10", "theme_color": "#0a0c10", "start_url": "/"}),
-                           "application/json")
-            else:
-                self._send(200, MOBILE_PAGE, "text/html; charset=utf-8")
+            u = urlparse(self.path)
+            q = parse_qs(u.query)
+            if u.path == "/manifest.json":
+                return self._send(200, {"name": "Kemy", "short_name": "Kemy", "display": "standalone",
+                                        "background_color": "#0d0d10", "theme_color": "#0d0d10", "start_url": "/"})
+            if u.path == "/sync":
+                if not token_ok(self.headers.get("X-Kemy-Token", "")):
+                    return self._send(401, {"error": "não pareado"})
+                api._mob_last_sync = time.time()
+                try:
+                    since = int((q.get("since") or ["0"])[0])
+                except ValueError:
+                    since = 0
+                it = api._cur() or {}
+                if since <= 0:   # 1ª carga: a conversa atual do PC
+                    hist = [{"k": "msg", "r": e.get("r"), "t": e.get("t", "")} for e in (it.get("log") or [])[-60:]]
+                    return self._send(200, {"events": hist, "seq": getattr(api, "_feed_seq", 0),
+                                            "busy": bool(api.busy), "title": it.get("title", "")})
+                fim = time.time() + 20   # long-poll: responde assim que algo acontecer no PC
+                evs = api.feed_since(since)
+                while not evs and time.time() < fim:
+                    time.sleep(0.25)
+                    evs = api.feed_since(since)
+                return self._send(200, {"events": evs, "seq": max([since] + [e["seq"] for e in evs]),
+                                        "busy": bool(api.busy), "title": it.get("title", "")})
+            if u.path == "/file":
+                if not token_ok((q.get("t") or [""])[0]):
+                    return self._send(401, {"error": "não pareado"})
+                p = getattr(api, "_mob_files", {}).get((q.get("id") or [""])[0])
+                if not p or not os.path.isfile(p) or os.path.getsize(p) > 300 * 1024 * 1024:
+                    return self._send(404, {"error": "arquivo indisponível"})
+                nome = re.sub(r'[^\w .()\-]+', "_", os.path.basename(p))[:120] or "arquivo"
+                with open(p, "rb") as fh:
+                    dados = fh.read()
+                return self._send(200, dados, "application/octet-stream",
+                                  {"Content-Disposition": f'attachment; filename="{nome}"'})
+            return self._send(200, MOBILE_PAGE, "text/html; charset=utf-8")
 
         def do_POST(self):
-            try:
-                n = int(self.headers.get("Content-Length", 0))
-                body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
-            except Exception:
-                body = {}
-            if str(body.get("pin", "")) != str(getattr(api, "_mobile_pin", "")):
-                self._send(200, json.dumps({"error": "PIN incorreto"}), "application/json")
-                return
-            txt = (body.get("text") or "").strip()
-            if not txt:
-                self._send(200, json.dumps({"reply": ""}), "application/json")
-                return
-            try:
-                reply = api.mobile_ask(txt)
-            except Exception as e:
-                reply = f"Falhei: {e}"
-            self._send(200, json.dumps({"reply": reply}), "application/json")
+            u = urlparse(self.path)
+            ip = self.client_address[0]
+            body = self._json()
+            if u.path == "/pair":
+                n, ate = falhas.get(ip, [0, 0])
+                if time.time() < ate:
+                    return self._send(429, {"error": f"Muitas tentativas. Aguarde {int(ate - time.time()) // 60 + 1} min."})
+                pin = str(getattr(api, "_mobile_pin", ""))
+                if pin and secrets.compare_digest(str(body.get("pin", "")), pin):
+                    falhas.pop(ip, None)
+                    tok = secrets.token_urlsafe(32)
+                    api._mob_tokens = set(getattr(api, "_mob_tokens", set())) | {tok}
+                    api._save_mob_tokens()
+                    api._msg("sys", "Celular conectado.", store=False)
+                    return self._send(200, {"token": tok})
+                n += 1
+                falhas[ip] = [n, time.time() + 300 if n >= 5 else 0]
+                return self._send(200, {"error": "PIN incorreto" + (" — bloqueado por 5 min" if n >= 5 else "")})
+            if u.path == "/ask":
+                if not token_ok(self.headers.get("X-Kemy-Token", "")):
+                    return self._send(401, {"error": "Celular não pareado. Digite o PIN de novo.", "auth": True})
+                txt = str(body.get("text") or "").strip()[:4000]
+                if not txt:
+                    return self._send(200, {"ok": True})
+                if api.busy:
+                    return self._send(200, {"error": "Estou terminando outra tarefa no PC — já te respondo."})
+
+                def _run():
+                    api._from_mobile = True
+                    try:
+                        api.send_text(txt)
+                    finally:
+                        api._from_mobile = False
+                threading.Thread(target=_run, daemon=True).start()
+                return self._send(200, {"ok": True})
+            return self._send(404, {"error": "?"})
 
     for p in (port, port + 1, port + 2, 0):
         try:
@@ -5821,6 +5927,12 @@ class WebApi:
         self._mobile_port = None
         self._mobile_pin = ""
         self._mobile_lock = threading.Lock()
+        self._load_mob_tokens()
+        if self._mob_tokens:   # celular já pareado: servidor volta sozinho (sem PIN ativo até você pedir)
+            try:
+                self._mobile_port = start_mobile_server(self, 8800)
+            except Exception:
+                self._mobile_port = None
         self._cloud_pushed_hash = ""
         self._cloud_remote_ts = None
         self.wake_on = False        # wake word "Ei Kemy" (escuta hands-free)
@@ -5964,6 +6076,8 @@ class WebApi:
             text = strip_reasoning(text)   # rede final: raciocínio interno NUNCA chega à tela
         text = strip_emojis(text)   # UI limpa/sobria, sem emojis
         self._js(f"addMsg({json.dumps(role)},{json.dumps(text)},{json.dumps(save)})")
+        if not (role == "kemy" and not store):
+            self._feed({"k": "msg", "r": role, "t": text})
         if store and role in ("user", "kemy"):
             it = self._cur()
             if it is not None:
@@ -6805,10 +6919,14 @@ class WebApi:
         if not itens:
             return
         js = "kemyActions(" + json.dumps(itens, ensure_ascii=False) + ")"
-        if delay:   # resposta ainda vai aparecer: botões entram logo DEPOIS dela
-            threading.Timer(delay, lambda: self._js(js)).start()
-        else:
+
+        def _go():
             self._js(js)
+            self._feed({"k": "acts", "itens": itens})
+        if delay:   # resposta ainda vai aparecer: botões entram logo DEPOIS dela
+            threading.Timer(delay, _go).start()
+        else:
+            _go()
 
     # ===================== OTIMIZAR O PC (diagnóstico + faxina com confirmação) =====================
     _PROTEGIDOS = {"system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe",
@@ -7178,6 +7296,9 @@ class WebApi:
             linhas = [f"{i}. **{Path(p).name}** — {Path(p).parent}" for i, p in enumerate(achados, 1)]
             self._say_reply(f"Achei {len(achados)}" + (" (mais recentes primeiro)" if len(achados) > 1 else "")
                             + ":\n" + "\n".join(linhas))
+            if getattr(self, "_from_mobile", False):
+                for p_ in achados[:3]:
+                    self._deliver(p_)
             acts = [("Abrir o 1º", "abrir arquivo 1"), ("Mostrar na pasta", "mostrar na pasta 1")]
             if len(achados) > 1:
                 acts.append(("Abrir o 2º", "abrir arquivo 2"))
@@ -7389,6 +7510,8 @@ class WebApi:
                                 x["desc"], f"{x['valor']:.2f}".replace(".", ",")])
             self._found_files = [str(arq)]
             self._say_reply(f"Planilha salva em Documentos: “{arq.name}” ({len(itens)} lançamentos){fim}")
+            if getattr(self, "_from_mobile", False):
+                self._deliver(arq)
             self._actions([("Abrir planilha", "abrir arquivo 1"), ("Mostrar na pasta", "mostrar na pasta 1")])
             return True
         mq = re.fullmatch(r"(?:quanto (?:eu )?(?:gastei|ja gastei)|meus gastos|resumo (?:dos |de )?(?:meus )?gastos|"
@@ -7430,6 +7553,83 @@ class WebApi:
         self._actions([("Exportar planilha", "exporta meus gastos"), ("Mês passado", "quanto gastei no mês passado")])
         return True
 
+    # ===================== CELULAR SINCRONIZADO (tempo real) + ENTREGA DE ARQUIVOS =====================
+    def _feed(self, ev: dict) -> None:
+        """Tudo que aparece no chat do PC entra aqui; o celular busca por /sync (long-poll ~instantâneo)."""
+        lock = self.__dict__.setdefault("_feed_lock", threading.Lock())
+        with lock:
+            self._feed_seq = getattr(self, "_feed_seq", 0) + 1
+            ev = dict(ev, seq=self._feed_seq, ts=time.time())
+            fila = self.__dict__.setdefault("_feed_list", [])
+            fila.append(ev)
+            if len(fila) > 400:
+                del fila[:len(fila) - 400]
+
+    def feed_since(self, since: int) -> list:
+        with self.__dict__.setdefault("_feed_lock", threading.Lock()):
+            return [e for e in self.__dict__.get("_feed_list", []) if e["seq"] > since]
+
+    def _mobile_ativo(self) -> bool:
+        return time.time() - getattr(self, "_mob_last_sync", 0) < 90
+
+    def _deliver(self, path, nome: str = "") -> bool:
+        """Entrega um arquivo no celular: registra (só ids registrados podem ser baixados) e avisa no feed."""
+        import secrets
+        try:
+            p = Path(path)
+            if not p.is_file():
+                return False
+            fid = secrets.token_urlsafe(12)
+            self.__dict__.setdefault("_mob_files", {})[fid] = str(p)
+            self._feed({"k": "file", "id": fid, "name": (nome or p.name)[:120], "size": p.stat().st_size})
+            return True
+        except Exception:
+            return False
+
+    def _zip_projeto(self, base: Path):
+        import zipfile
+        if not base.is_dir():
+            return None
+        destino = Path(tempfile.gettempdir()) / f"{base.name}-{datetime.datetime.now():%Y%m%d-%H%M}.zip"
+        total = 0
+        with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as z:
+            for p in base.rglob("*"):
+                if not p.is_file() or any(x in p.parts for x in ("node_modules", ".git", "venv", ".venv", "__pycache__")):
+                    continue
+                total += p.stat().st_size
+                if total > 150 * 1024 * 1024:
+                    break
+                z.write(p, p.relative_to(base))
+        return destino
+
+    def _maybe_send_to_phone(self, text: str) -> bool:
+        t = self._norm(text)
+        m = re.fullmatch(r"(?:kemy )?(?:manda|mande|envia|envie|passa|joga)\w*(?: isso| esse| essa| este| o| a| os| as)?"
+                         r"(?: (arquivo|print|planilha|projeto|site|sistema|app|arquivos))?(?: (\d))?"
+                         r" (?:pro|para o|pra o|no|pro meu|para o meu|no meu) celular", t)
+        if not m:
+            return False
+        trat = self._tratamento()
+        fim = f", {trat}." if trat else "."
+        if not getattr(self, "_mob_tokens", None):
+            self._say_reply("Nenhum celular conectado ainda. No menu: Conexões › Celular" + fim)
+            return True
+        tipo, num = m.group(1) or "", m.group(2)
+        achados = list(getattr(self, "_found_files", []) or [])
+        if tipo in ("projeto", "site", "sistema", "app") or not achados:
+            it = self._cur()
+            base = Path(it["project"]) if it else None
+            z = self._zip_projeto(base) if base else None
+            if z and self._deliver(z):
+                self._say_reply(f"Mandei o projeto pro celular ({z.name}){fim}")
+            else:
+                self._say_reply("Não tem projeto nem arquivo recente pra mandar" + fim)
+            return True
+        sel = [achados[int(num) - 1]] if num and 0 < int(num) <= len(achados) else achados[:6]
+        n = sum(self._deliver(p) for p in sel)
+        self._say_reply(f"Mandei {n} arquivo(s) pro celular{fim}" if n else "Não consegui mandar" + fim)
+        return True
+
     # ===================== UTILIDADES INSTANTÂNEAS (sem IA) =====================
     def _maybe_util(self, text: str) -> bool:
         import secrets
@@ -7467,6 +7667,8 @@ class WebApi:
                 ImageGrab.grab().save(arq)
                 self._found_files = [str(arq)]
                 self._say_reply(f"Print salvo em Imagens › Kemy prints{fim}")
+                if getattr(self, "_from_mobile", False):
+                    self._deliver(arq)
                 self._actions([("Abrir o print", "abrir arquivo 1"), ("Mostrar na pasta", "mostrar na pasta 1")])
             except Exception:
                 self._say_reply("Não consegui capturar a tela agora" + fim)
@@ -7995,22 +8197,37 @@ class WebApi:
             self._state("idle")
 
     # ===================== JARVIS: acesso pelo celular =====================
+    def _save_mob_tokens(self) -> None:
+        try:
+            (config_dir() / "kemy_mobile.json").write_text(json.dumps({"tokens": sorted(getattr(self, "_mob_tokens", set()))}),
+                                                           encoding="utf-8")
+        except Exception:
+            pass
+
+    def _load_mob_tokens(self) -> None:
+        try:
+            self._mob_tokens = set(json.loads((config_dir() / "kemy_mobile.json").read_text(encoding="utf-8")).get("tokens") or [])
+        except Exception:
+            self._mob_tokens = set()
+
     def connect_mobile(self) -> None:
-        """Liga (1x) o servidor mobile e mostra o link + PIN pra parear o celular."""
+        """Liga o servidor do celular e mostra link + PIN (6 dígitos) pra parear. Aparelho pareado fica salvo."""
+        import secrets
         try:
             if not self._mobile_port:
-                import random
-                self._mobile_pin = f"{random.randint(0, 9999):04d}"
+                self._load_mob_tokens()
                 self._mobile_port = start_mobile_server(self, 8800)
+            self._mobile_pin = f"{secrets.randbelow(1_000_000):06d}"   # PIN novo a cada vez que você abre isso
             if not self._mobile_port:
                 self._msg("sys", "Não consegui abrir o servidor do celular (porta ocupada?).", store=False)
                 return
             url = f"http://{lan_ip()}:{self._mobile_port}"
-            self._msg("kemy", "📱 Pra usar no celular (mesma rede Wi-Fi):\n"
+            self._msg("kemy", "**Celular sincronizado com o PC** (mesma rede Wi-Fi):\n"
                       f"1) Abra no navegador do celular: {url}\n"
-                      f"2) Digite o PIN: {self._mobile_pin}\n"
-                      "Dica: no Chrome do Android, menu → 'Adicionar à tela inicial' vira um app.",
-                      store=False)
+                      f"2) PIN: **{self._mobile_pin}**\n\n"
+                      "A conversa aparece nos dois em tempo real; o que você pedir pelo celular eu faço aqui no PC "
+                      "e te mando os arquivos. Dica: no Chrome, menu › 'Adicionar à tela inicial' vira um app.\n"
+                      "Pra desconectar todos: 'desconecta os celulares'.", store=False)
         except Exception as e:
             self._msg("sys", f"Falha ao ligar o modo celular: {e}", store=False)
 
@@ -10213,6 +10430,14 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             return
         if self._maybe_util(text):   # senha forte, print da tela, cara ou coroa, dado, sorteio, 'escolhe entre A ou B'
             return
+        if re.fullmatch(r"(?i)\s*(?:desconecta|desconectar|desliga|remove|esquece)(?:r)?(?: os| todos os| o)? celular(?:es)?\s*", text or ""):
+            self._mob_tokens = set()
+            self._save_mob_tokens()
+            self._mobile_pin = ""
+            self._say_reply("Desconectei todos os celulares. Pra parear de novo: menu › Conexões › Celular.")
+            return
+        if self._maybe_send_to_phone(text):   # 'manda pro celular' / 'manda o projeto pro celular' / 'manda o arquivo 2 pro celular'
+            return
         if self._maybe_learn(text):   # "lembre que ...", "de agora em diante ..."
             self._state("idle")
             return
@@ -11269,6 +11494,9 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             "- 'resume / traduz / corrige / explica / responde o que eu copiei' (já devolvo copiado)\n"
             "- 'lê em voz alta o que eu copiei'\n"
             "- 'resume esse vídeo <link do YouTube>' ou 'resume o vídeo que eu copiei'\n\n"
+            "**Celular**\n"
+            "- Menu › Conexões › Celular: a conversa fica igual no PC e no celular, em tempo real\n"
+            "- Pelo celular você pede e eu faço no PC; 'manda pro celular' / 'manda o projeto pro celular'\n\n"
             "**Dia a dia**\n"
             "- 'toca Tim Maia acenda o farol', 'notícias', 'clima', 'dólar', 'bom dia' (resumo do dia)\n"
             "- Lista de tarefas: 'tarefa: pagar a luz', 'minhas tarefas', 'terminei a 2'\n"
@@ -11823,13 +12051,16 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             it = self._cur()
             if it is not None and chat:
                 it.setdefault("log", []).append({"r": "kemy", "t": chat})
+                self._feed({"k": "msg", "r": "kemy", "t": chat})
                 it["log"] = it["log"][-300:]
                 self._save_convos()
         else:
             self._msg("kemy", chat or "Feito.", save)
         if save:   # entregou arquivos: próximos passos a um clique
             self._actions([("Ver funcionando", "mostra o preview"), ("Publicar", "publica o site"),
-                           ("Melhorar o visual", "deixa o visual mais profissional, sem quebrar nada")], delay=0.4)
+                           ("Melhorar o visual", "deixa o visual mais profissional, sem quebrar nada")]
+                          + ([("Mandar pro celular", "manda o projeto pro celular")] if getattr(self, "_mob_tokens", None) else []),
+                          delay=0.4)
         threading.Thread(target=self._maybe_summarize_convo, daemon=True).start()  # resume conversa longa
         threading.Thread(target=self._maybe_episode, daemon=True).start()   # memória entre conversas
         if getattr(self, "_spoke_stream", False):   # já foi falando enquanto escrevia (streaming)
