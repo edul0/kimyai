@@ -7430,6 +7430,77 @@ class WebApi:
         self._actions([("Exportar planilha", "exporta meus gastos"), ("Mês passado", "quanto gastei no mês passado")])
         return True
 
+    # ===================== UTILIDADES INSTANTÂNEAS (sem IA) =====================
+    def _maybe_util(self, text: str) -> bool:
+        import secrets
+        import string
+        t = self._norm(text)
+        if not t or len(t) > 140:
+            return False
+        trat = self._tratamento()
+        fim = f", {trat}." if trat else "."
+        rnd = secrets.SystemRandom()
+        # senha forte: nunca falada em voz alta nem salva no histórico
+        m = re.fullmatch(r"(?:kemy )?(?:gera|gere|cria|crie|me da|faz|faca|inventa)\w*(?: uma| um)? (?:senha|password)"
+                         r"(?: forte| segura| aleatoria)*(?: (?:de|com) (\d{1,2})(?: caracteres| digitos| letras)?)?(?: forte| segura)?", t)
+        if m:
+            n = max(8, min(64, int(m.group(1) or 18)))
+            simb = "!@#$%&*-_+=?"
+            grupos = [string.ascii_lowercase, string.ascii_uppercase, string.digits, simb]
+            pw = [secrets.choice(g) for g in grupos] + [secrets.choice("".join(grupos)) for _ in range(n - 4)]
+            rnd.shuffle(pw)
+            pw = "".join(pw)
+            copiou = self._clip_set(pw)
+            self._msg("kemy", f"Senha de {n} caracteres{(' (já copiada — Ctrl+V)' if copiou else '')}:\n\n`{pw}`\n\n"
+                      "_Não falei em voz alta e não salvei no histórico._", store=False)
+            self._state("idle")
+            return True
+        # print da tela
+        if re.fullmatch(r"(?:kemy )?(?:tira|tire|bate|faz|faca|salva)\w*(?: um| uma| o| a)? (?:print|captura|screenshot)"
+                        r"(?: da tela| de tela)?|printa a tela|print da tela", t):
+            try:
+                from PIL import ImageGrab
+                pasta = Path.home() / "Pictures"
+                pasta = (pasta if pasta.is_dir() else Path.home()) / "Kemy prints"
+                pasta.mkdir(parents=True, exist_ok=True)
+                arq = pasta / ("print " + datetime.datetime.now().strftime("%Y-%m-%d %H-%M-%S") + ".png")
+                ImageGrab.grab().save(arq)
+                self._found_files = [str(arq)]
+                self._say_reply(f"Print salvo em Imagens › Kemy prints{fim}")
+                self._actions([("Abrir o print", "abrir arquivo 1"), ("Mostrar na pasta", "mostrar na pasta 1")])
+            except Exception:
+                self._say_reply("Não consegui capturar a tela agora" + fim)
+            return True
+        # sorteios
+        if re.fullmatch(r"(?:joga|jogue|tira|faz)\w* (?:uma )?(?:cara ou coroa|moeda)|cara ou coroa", t):
+            self._say_reply(rnd.choice(["Deu cara!", "Deu coroa!"]))
+            self._actions([("De novo", "cara ou coroa")])
+            return True
+        m = re.fullmatch(r"(?:joga|jogue|rola|role|tira)\w*(?: um| o)? dado(?: de (\d{1,3})(?: lados| faces)?)?", t)
+        if m:
+            lados = max(2, min(1000, int(m.group(1) or 6)))
+            self._say_reply(f"Deu {rnd.randint(1, lados)}" + (f" (dado de {lados})" if lados != 6 else "") + ".")
+            self._actions([("De novo", t)])
+            return True
+        m = re.fullmatch(r"(?:sorteia|sorteie|escolhe|escolha|gera|gere|me da|pensa em)\w*(?: um)? numero(?: aleatorio)?"
+                         r"(?: (?:de|entre) (-?\d{1,9}) (?:a|e|ate) (-?\d{1,9}))?", t)
+        if m:
+            a, b = int(m.group(1) or 1), int(m.group(2) or 100)
+            a, b = min(a, b), max(a, b)
+            self._say_reply(f"Saiu o {rnd.randint(a, b)} (de {a} a {b}).")
+            self._actions([("De novo", t)])
+            return True
+        bruto = (text or "").strip().rstrip("?.!")
+        m = re.match(r"(?i)^\s*(?:kemy,?\s+)?(?:escolhe|escolha|sorteia|sorteie|decide|decida)(?:\s+pra\s+mim)?\s+(?:entre\s+)?(.+)$", bruto)
+        if m and re.search(r"(?i),|\bou\b|\be\b", m.group(1)):
+            ops = [o.strip(" .:;-") for o in re.split(r"(?i)\s*,\s*|\s+ou\s+|\s+e\s+", m.group(1).strip(" :")) if o.strip(" .:;-")]
+            if (2 <= len(ops) <= 20 and all(len(o.split()) <= 4 for o in ops)
+                    and not re.search(r"(?i)\b(melhor|pior|recomend|deveria|projeto|vale a pena|por que|porque|qual)\b", bruto)):
+                self._say_reply(f"Vai de {rnd.choice(ops)}!")
+                self._actions([("Sorteia de novo", bruto)])
+                return True
+        return False
+
     # ===================== MODO FOCO (pomodoro) =====================
     def _maybe_focus(self, text: str) -> bool:
         t = self._norm(text)
@@ -10140,6 +10211,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             return
         if self._maybe_gastos(text):   # 'gastei 45 no mercado' / 'quanto gastei esse mês' / 'exporta meus gastos'
             return
+        if self._maybe_util(text):   # senha forte, print da tela, cara ou coroa, dado, sorteio, 'escolhe entre A ou B'
+            return
         if self._maybe_learn(text):   # "lembre que ...", "de agora em diante ..."
             self._state("idle")
             return
@@ -11200,6 +11273,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             "- 'toca Tim Maia acenda o farol', 'notícias', 'clima', 'dólar', 'bom dia' (resumo do dia)\n"
             "- Lista de tarefas: 'tarefa: pagar a luz', 'minhas tarefas', 'terminei a 2'\n"
             "- 'modo foco 25 minutos com música' — fico quieta e te aviso quando acabar\n"
+            "- 'gera uma senha forte', 'tira um print', 'cara ou coroa', 'sorteia de 1 a 50', 'escolhe entre pizza ou sushi'\n"
             "- Gastos: 'gastei 45 no mercado', 'recebi 2000 de salário', 'quanto gastei esse mês', 'exporta meus gastos'\n"
             "- Lembretes, agenda, rotinas ('quando eu disser X, faça Y'), palmas pra me chamar\n"
             "- 'vê minha tela', 'pesquisa profunda: ...', 'pensa bem: ...' (resposta caprichada)\n\n"
