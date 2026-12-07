@@ -91,7 +91,7 @@ window.kemyAiCb=function(id,ok,txt,prov){var r=cbs[id];delete cbs[id];if(r)r({ok
 window.kemyHttpCb=function(id,st,body){var r=cbs[id];delete cbs[id];if(r)r({st:st,body:body});};
 
 /* ============ estado (fica no celular; sincroniza com o PC depois) ============ */
-var P={convos:[],ativa:null,mem:[],memNovas:[],instr:"",trat:"",falar:true,fila:[],ultSync:0};
+var P={convos:[],ativa:null,mem:[],memNovas:[],instr:"",trat:"",falar:true,fila:[],ultSync:0,tarefas:[],gastos:[]};
 try{Object.assign(P,JSON.parse(localStorage.getItem("kemy_m")||"{}"));}catch(e){}
 if(typeof P.trat!=="string"||!/^[\p{L} .'-]{0,30}$/u.test(P.trat))P.trat="";
 function salva(){try{localStorage.setItem("kemy_m",JSON.stringify(P));}catch(e){}}
@@ -136,6 +136,7 @@ async function enviar(txt,voz){txt=(txt||"").trim();if(!txt||ocupado)return;porV
   if(/^(que dia e hoje|data de hoje|que dia e)$/.test(n)){responde("Hoje é "+new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"})+".");return;}
   var ml=txt.match(/^\s*(?:lembra|lembre|anota|guarda)\s+que\s+(.{3,200})$/i);
   if(ml){P.mem.push(ml[1]);P.memNovas.push(ml[1]);salva();responde("Guardado. Vou lembrar disso"+(P.trat?", "+P.trat:"")+".");return;}
+  if(listas(txt,n))return;
   // pedido pro PC: faz agora se ele estiver online; senão entra na fila
   if(PC_RX.test(n)){ if(pcOn){await pedirAoPc(txt);} else {P.fila.push({t:txt,ts:Date.now()});salva();status();
       responde("O PC não está acessível agora — anotei e faço assim que ele estiver online"+(P.trat?", "+P.trat:"")+".");} return;}
@@ -160,6 +161,45 @@ async function tocar(q){status("procurando música…");
   else{N.openUrl("https://music.youtube.com/search?q="+encodeURIComponent(q));responde("Abri a busca de "+q+" no YouTube Music.");}
   status();}
 
+
+/* ============ tarefas e gastos (funcionam sem o PC; vão juntos na sincronização) ============ */
+var CATS=[["Mercado",/mercado|feira|padaria|acougue|hortifruti/],["Alimentação",/ifood|restaurante|lanche|pizza|hamburg|almoco|jantar|cafe|bar|marmita/],
+  ["Transporte",/uber|99|taxi|onibus|metro|gasolina|combust|posto|estacion|pedagio|passagem/],["Contas",/luz|energia|agua|internet|aluguel|condominio|gas|telefone|conta|boleto|fatura/],
+  ["Saúde",/farmacia|remedio|medico|consulta|dentista|exame|academia/],["Compras",/roupa|camis|calca|tenis|sapato|celular|fone|shopping|presente|amazon|shopee/],
+  ["Lazer",/cinema|show|jogo|steam|netflix|spotify|assinatura|viagem|ingresso/]];
+function brl(v){return "R$ "+v.toFixed(2).replace(".",",").replace(/\B(?=(\d{3})+(?!\d))/g,".");}
+function valor(t){var m=t.match(/(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(mil)?/);if(!m)return null;var n=m[1];
+  if(n.indexOf(",")>=0)n=n.replace(/\./g,"").replace(",",".");else if(/^\d{1,3}(\.\d{3})+$/.test(n))n=n.replace(/\./g,"");var v=parseFloat(n);return m[2]?v*1000:v;}
+function listas(txt,n){
+  var m=txt.match(/^\s*(?:tarefa|nova tarefa|coloca na (?:minha )?lista|anota na (?:minha )?lista)\s*[:,\-]?\s+(.{2,160})$/i);
+  if(m){m[1].split(/\s*;\s*/).forEach(function(x){if(x.trim())P.tarefas.push({id:"m"+uid(),txt:x.trim(),done:false,ts:Date.now()/1000});});
+    salva();var p=P.tarefas.filter(function(x){return !x.done;}).length;responde("Anotei. Você tem "+p+" pendente(s).");return true;}
+  if(/^(minhas tarefas|minha lista|o que (eu )?tenho (pra|para) fazer( hoje)?|lista de tarefas)$/.test(n)){
+    var pend=P.tarefas.filter(function(x){return !x.done;});
+    responde(pend.length?"Suas tarefas:\n"+pend.map(function(x,i){return (i+1)+". "+x.txt;}).join("\n"):"Nada pendente na lista.");
+    if(pend.length)acts([["Concluir a 1ª","terminei a tarefa 1"]]);return true;}
+  m=n.match(/^(?:terminei|conclui|fiz|feito|risca)(?: a| o)?(?: tarefa)?(?: de| do| da)? (.+)$/);
+  if(m){var pend2=P.tarefas.filter(function(x){return !x.done;});var alvo=null,num=m[1].match(/\b(\d{1,2})\b/);
+    if(num&&pend2[+num[1]-1])alvo=pend2[+num[1]-1];
+    else{var ws=m[1].split(" ").filter(function(w){return w.length>2;});alvo=pend2.find(function(x){return ws.some(function(w){return norm(x.txt).indexOf(w)>=0;});});}
+    if(alvo){alvo.done=true;alvo.done_ts=Date.now()/1000;salva();responde("Boa! Risquei “"+alvo.txt+"”.");return true;}}
+  m=txt.match(/^\s*(gastei|paguei|comprei|recebi|ganhei)\s+(.{1,140})$/i);
+  if(m&&/\d/.test(m[2])){var por=m[2].match(/\bpor\s+(?:r\$\s*)?([\d.,]+\s*(?:mil)?)/i);var v=valor(por?por[1]:m[2]);
+    if(v&&v>0){var ent=/^(recebi|ganhei)$/i.test(m[1]);
+      var desc=m[2].replace(/(r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(mil)?\s*(reais|real|conto|pila)?/gi," ").replace(/\s+/g," ").trim()
+        .replace(/^(no|na|em|com|de|do|da|por|pra|para|o|a)\s+/i,"").replace(/\s+(por|de|a|no|na|em)$/i,"")||"sem descrição";
+      var cat=ent?"Entrada":((CATS.find(function(c){return c[1].test(norm(desc));})||["Outros"])[0]);
+      P.gastos.push({id:"m"+uid(),ts:Date.now()/1000,valor:Math.round(v*100)/100,tipo:ent?"entrada":"gasto",desc:desc.slice(0,80),cat:cat});salva();
+      var mes=new Date().toISOString().slice(0,7),tot=P.gastos.filter(function(g){return g.tipo==="gasto"&&new Date(g.ts*1000).toISOString().slice(0,7)===mes;}).reduce(function(a,g){return a+g.valor;},0);
+      responde(ent?"Anotei a entrada de "+brl(v)+".":"Anotei "+brl(v)+" em "+cat+". No mês: "+brl(tot)+".");return true;}}
+  if(/^(quanto (eu )?gastei|meus gastos|resumo dos gastos)( (esse|este|nesse) mes)?$/.test(n)){
+    var mes2=new Date().toISOString().slice(0,7),gs=P.gastos.filter(function(g){return new Date(g.ts*1000).toISOString().slice(0,7)===mes2;});
+    var tot2=0,porc={},ent2=0;gs.forEach(function(g){if(g.tipo==="gasto"){tot2+=g.valor;porc[g.cat]=(porc[g.cat]||0)+g.valor;}else ent2+=g.valor;});
+    if(!gs.length){responde("Nenhum gasto anotado neste mês.");return true;}
+    responde("**Gastos neste mês: "+brl(tot2)+"**\n"+Object.keys(porc).sort(function(a,b){return porc[b]-porc[a];}).map(function(c){return "- "+c+": "+brl(porc[c]);}).join("\n")+
+      (ent2?"\nEntradas: "+brl(ent2)+" · Saldo: "+brl(ent2-tot2):""));return true;}
+  return false;}
+
 /* ============ PC: pedidos, fila e sincronização ============ */
 async function pedirAoPc(txt){ocupado=true;status("fazendo no PC…");
   var r=await chama("pc",["POST","/ask",JSON.stringify({text:txt})]);ocupado=false;
@@ -168,7 +208,8 @@ async function pedirAoPc(txt){ocupado=true;status("fazendo no PC…");
   if(d.error){responde(d.error);status();return;}
   responde("Mandei pro PC. A resposta chega aqui quando eu sincronizar.");setTimeout(function(){sincronizar(false);},6000);status();}
 async function sincronizar(manual){var info=JSON.parse(N.pcInfo()||"{}");if(!info.url){pcOn=false;status();if(manual)responde("Pareie com o PC em ⚙ primeiro.");return;}
-  var corpo={convos:P.convos.map(function(c){return {id:c.id,title:c.title,log:c.log.slice(-200).map(function(m){return {r:m.r,t:m.t};})};}),memories:P.memNovas};
+  var corpo={convos:P.convos.map(function(c){return {id:c.id,title:c.title,log:c.log.slice(-200).map(function(m){return {r:m.r,t:m.t};})};}),memories:P.memNovas,
+    tarefas:P.tarefas,gastos:P.gastos};
   var r=await chama("pc",["POST","/m/sync",JSON.stringify(corpo)]);
   if(r.st!==200){pcOn=false;status();if(manual)responde(r.st===401?"O PC desconectou este celular — pareie de novo em ⚙.":"PC fora do alcance agora (mesmo Wi-Fi?).");return;}
   pcOn=true;var d={};try{d=JSON.parse(r.body);}catch(e){return;}
@@ -177,6 +218,9 @@ async function sincronizar(manual){var info=JSON.parse(N.pcInfo()||"{}");if(!inf
     var vistos={};c.log.forEach(function(m){vistos[m.r+"\u0001"+m.t]=1;});
     (pc.log||[]).forEach(function(m){if(!vistos[m.r+"\u0001"+m.t]){c.log.push({r:m.r,t:m.t,ts:Date.now()});vistos[m.r+"\u0001"+m.t]=1;}});});
   if(d.memories)P.mem=Array.from(new Set(d.memories.concat(P.mem))).slice(-200);
+  if(Array.isArray(d.tarefas))P.tarefas=d.tarefas.filter(function(x){return x&&x.id&&x.txt;}).slice(-300);
+  if(Array.isArray(d.gastos)){var mine=P.gastos.filter(function(g){return !d.gastos.some(function(x){return x.id===g.id;});});
+    P.gastos=d.gastos.concat(mine).filter(function(g){return g&&typeof g.valor==="number";}).slice(-1500);}
   P.memNovas=[];if(typeof d.instrucoes==="string")P.instr=d.instrucoes.slice(0,3000);
   if(typeof d.tratamento==="string"&&/^[\p{L} .'-]{1,30}$/u.test(d.tratamento))P.trat=d.tratamento;P.ultSync=Date.now();
   var fila=P.fila.splice(0,1);salva();render();

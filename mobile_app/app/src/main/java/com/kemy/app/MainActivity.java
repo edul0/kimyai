@@ -57,7 +57,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        prefs = getSharedPreferences("kemy", Context.MODE_PRIVATE);
+        prefs = abrirCofre();
         try {
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED) {
@@ -91,6 +91,18 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         web.loadUrl("file:///android_asset/kemy.html");
+    }
+
+    /** Chaves de IA e chave do PC ficam CRIPTOGRAFADAS (Android Keystore). Se o aparelho não suportar, cai no normal. */
+    private SharedPreferences abrirCofre() {
+        try {
+            String mestre = androidx.security.crypto.MasterKeys.getOrCreate(androidx.security.crypto.MasterKeys.AES256_GCM_SPEC);
+            return androidx.security.crypto.EncryptedSharedPreferences.create("kemy_cofre", mestre, this,
+                    androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+        } catch (Exception e) {
+            return getSharedPreferences("kemy", Context.MODE_PRIVATE);
+        }
     }
 
     @Override
