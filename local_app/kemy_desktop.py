@@ -5503,6 +5503,40 @@ class MCPClient:
         return ("[ERRO DA FERRAMENTA] " if r.get("isError") else "") + txt
 
 
+# --------------------------------------------------------------------------- #
+# HABILIDADES: pacotes de instrução que entram sozinhos quando o pedido combina
+# --------------------------------------------------------------------------- #
+HABILIDADES_PADRAO = {
+    "design-profissional": {
+        "quando": r"\b(site|landing|p[aá]gina|app|interface|ui|layout|dashboard|tela|design|visual|portf[oó]lio|loja)\b",
+        "texto": ("DESIGN PROFISSIONAL (sem cara de IA): 1 cor de destaque + neutros; escala de espaçamento consistente "
+                  "(4/8/12/16/24/32/48); tipografia com no máx. 2 fontes e hierarquia clara; textos reais e específicos "
+                  "(nada de 'Lorem ipsum' ou 'Soluções inovadoras'); ícones em SVG, nunca emoji como ícone; contraste AA; "
+                  "estados de hover/foco/vazio/erro; responsivo de 360px a 1440px; uma seção por ideia; "
+                  "botões com verbo claro; sem gradiente roxo genérico em tudo; imagens com alt.")},
+    "revisao-de-codigo": {
+        "quando": r"\b(revis\w+|review|bug|erro|consert\w+|corrig\w+|refator\w+|otimiz\w+ o c[oó]digo)\b",
+        "texto": ("REVISÃO DE CÓDIGO: antes de entregar, confira: o pedido foi atendido por completo; nomes e funções "
+                  "existentes não foram quebrados; casos de borda (vazio, nulo, erro de rede); sem código morto; "
+                  "mensagens de erro úteis; mudanças mínimas e cirúrgicas. Diga em 1 linha o que mudou e onde.")},
+    "seguranca": {
+        "quando": r"\b(login|senha|cadastro|api|backend|servidor|banco|sql|token|upload|pagamento|seguran[çc]a|auth)\b",
+        "texto": ("SEGURANÇA: nunca coloque chave/segredo no código (use variável de ambiente); valide toda entrada; "
+                  "SQL só com parâmetros; escape HTML (anti-XSS); senha com hash forte (bcrypt/argon2); upload com "
+                  "limite de tamanho e tipo; CORS restrito; erros sem vazar detalhes internos; rate limit em login.")},
+    "texto-claro": {
+        "quando": r"\b(escrev\w+|texto|email|e-mail|mensagem|post|legenda|resumo|carta|curr[ií]culo|artigo|redac)\w*\b",
+        "texto": ("TEXTO CLARO: comece pelo ponto principal; frases curtas; uma ideia por parágrafo; palavras simples "
+                  "em vez de jargão; tom adequado a quem vai ler; nada de enrolação nem clichês; termine com o próximo "
+                  "passo quando fizer sentido.")},
+    "planilhas": {
+        "quando": r"\b(planilha|excel|sheets|f[oó]rmula|tabela din[aâ]mica|procv|xlsx|csv)\b",
+        "texto": ("PLANILHAS: use fórmulas em vez de valores fixos; cabeçalho na 1ª linha; uma informação por coluna; "
+                  "formatos certos (moeda, data, %); explique cada fórmula em 1 linha; prefira PROCX/ÍNDICE+CORRESP "
+                  "a PROCV; valide dados com listas quando houver opções fixas.")},
+}
+
+
 MOBILE_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0d0d10"><title>Kemy</title>
@@ -7140,6 +7174,63 @@ class WebApi:
                 return "O usuário NÃO permitiu abrir isso. Não tente de novo; siga sem."
             return self._open_exec(plan)
         return f"Ferramenta '{nome}' não existe. Use só as da lista."
+
+    # ===================== HABILIDADES (instruções que entram sozinhas) =====================
+    def _habilidades(self) -> dict:
+        """Padrão + as suas (config/habilidades/*.md: 1ª linha 'quando: palavra1, palavra2'; o resto é a instrução)."""
+        hab = {k: dict(v) for k, v in HABILIDADES_PADRAO.items()}
+        try:
+            d = config_dir() / "habilidades"
+            for f in sorted(d.glob("*.md"))[:40]:
+                txt = f.read_text(encoding="utf-8")[:4000]
+                m = re.match(r"(?is)\s*quando\s*:\s*(.+?)\n(.*)", txt)
+                if m:
+                    pal = [re.escape(w.strip().lower()) for w in m.group(1).split(",") if w.strip()]
+                    if pal:
+                        hab[f.stem] = {"quando": r"\b(" + "|".join(pal) + r")\w*", "texto": m.group(2).strip()}
+        except Exception:
+            pass
+        try:
+            off = set(json.loads((config_dir() / "kemy_habilidades_off.json").read_text(encoding="utf-8")))
+        except Exception:
+            off = set()
+        return {k: v for k, v in hab.items() if k not in off}
+
+    def _habilidades_prefix(self, text: str) -> str:
+        t = (text or "").lower()
+        usadas = [v["texto"] for k, v in self._habilidades().items() if re.search(v["quando"], t, re.I)][:3]
+        return ("\n\n=== HABILIDADES ATIVAS PRA ESTE PEDIDO ===\n" + "\n".join("- " + u for u in usadas)) if usadas else ""
+
+    def _maybe_habilidades(self, text: str) -> bool:
+        t = self._norm(text)
+        if re.fullmatch(r"(?:kemy )?(?:minhas |suas |quais (?:sao )?(?:as )?(?:suas )?|mostra (?:as )?)?habilidades", t):
+            L = ["**Habilidades** (entram sozinhas quando o pedido combina):"]
+            for k, v in self._habilidades().items():
+                L.append(f"- **{k}** — " + v["texto"][:90].split(":")[0].lower())
+            L.append("\nCriar a sua: 'cria habilidade NOME quando PALAVRAS: instruções'. Desligar: 'desliga a habilidade NOME'.")
+            self._say_reply("\n".join(L))
+            return True
+        m = re.match(r"(?is)^\s*(?:kemy,?\s+)?cri[ae]r?\s+(?:uma\s+)?habilidade\s+([\w-]{2,30})\s+quando\s+(.{2,120}?)\s*:\s*(.{10,3000})$", text or "")
+        if m:
+            d = config_dir() / "habilidades"
+            d.mkdir(parents=True, exist_ok=True)
+            nome = re.sub(r"[^\w-]", "", m.group(1).lower())
+            (d / f"{nome}.md").write_text(f"quando: {m.group(2).strip()}\n{m.group(3).strip()}\n", encoding="utf-8")
+            self._say_reply(f"Habilidade '{nome}' criada. Ela entra sozinha quando você falar de: {m.group(2).strip()}.")
+            return True
+        m = re.fullmatch(r"(?:kemy )?(desliga|liga|ativa|desativa)r? a habilidade ([\w-]{2,30})", t)
+        if m:
+            p = config_dir() / "kemy_habilidades_off.json"
+            try:
+                off = set(json.loads(p.read_text(encoding="utf-8")))
+            except Exception:
+                off = set()
+            nome = m.group(2)
+            (off.add if m.group(1).startswith(("desl", "desat")) else off.discard)(nome)
+            p.write_text(json.dumps(sorted(off)), encoding="utf-8")
+            self._say_reply(f"Habilidade '{nome}' {'desligada' if nome in off else 'ligada'}.")
+            return True
+        return False
 
     # ===================== CONECTORES (MCP) =====================
     def _con_cfg(self) -> list:
@@ -11525,6 +11616,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         self._msg("user", text)
         if self._maybe_confirm_habit(text):   # respondeu à oferta de atalho ("sim/não")
             return
+        if self._maybe_habilidades(text):   # 'minhas habilidades' / 'cria habilidade X quando Y: ...'
+            return
         if self._maybe_conectores(text):   # 'meus conectores' / 'liga o conector github' / 'adiciona conector X https://...'
             return
         if self._maybe_cu_controle(text):   # Kemy usando o PC: pausa/continua/para falam com ela
@@ -12631,7 +12724,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             "**Memória**\n"
             "- Lembro de você e das conversas anteriores; 'o que você sabe de mim'\n"
             "- 'ia local' — uso uma IA no seu PC, grátis e sem limite, se você tiver o Ollama\n"
-            "- 'meus conectores' — Context7 (docs de bibliotecas), DeepWiki (repositórios), GitHub e os que você adicionar\n")
+            "- 'meus conectores' — Context7 (docs de bibliotecas), DeepWiki (repositórios), GitHub e os que você adicionar\n"
+            "- 'minhas habilidades' — design profissional, revisão de código, segurança, texto claro, planilhas + as suas\n")
         self._msg("kemy", txt)
         self._state("idle")
 
@@ -13225,6 +13319,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         mem = (self._memoria_prefix("") if papo else
                self._memoria_prefix(text) + self._knowledge_prefix(text))   # RAG: memoria + conhecimento relevantes
         mem += self._cerebro_prefix(text)   # CÉREBRO: lições que ela mesma aprendeu (a torna única)
+        mem += self._habilidades_prefix(text)   # HABILIDADES: instruções de especialista que combinam com o pedido
         mem += self._summary_prefix()   # resumo da conversa longa (não perde o fio)
         mem += self._episodes_prefix()  # o que rolou nas conversas anteriores (memória de verdade)
         quem = (f"\n[Quem esta falando agora: {self._current_speaker}. Trate essa pessoa pelo nome.]"
@@ -14549,7 +14644,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             mapa = code_map(base) or ""
         except Exception:
             pass
-        sysp = (self._memoria_prefix(tarefa) + SYSTEM_PROMPT + "\n\n=== MODO AGENTE EM CICLO ===\n"
+        sysp = (self._memoria_prefix(tarefa) + SYSTEM_PROMPT + self._habilidades_prefix(tarefa) + "\n\n=== MODO AGENTE EM CICLO ===\n"
                 "Você trabalha como uma engenheira sênior num projeto REAL no PC do usuário. A cada turno faça UMA "
                 "coisa e espere o resultado (observação). Escreva 1-2 linhas do que vai fazer e por quê, e então:\n"
                 "(a) UMA ação em JSON num bloco ```json:\n"

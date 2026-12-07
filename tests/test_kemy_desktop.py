@@ -426,6 +426,18 @@ class SyncCelularTests(Base):
 
 
 class ConectoresTests(Base):
+    def test_habilidades(self):
+        o = self.o
+        self.assertIn("DESIGN PROFISSIONAL", o._habilidades_prefix("cria um site de padaria"))
+        self.assertIn("SEGURANÇA", o._habilidades_prefix("faz a tela de login com senha"))
+        self.assertEqual(o._habilidades_prefix("oi tudo bem"), "")
+        self.assertTrue(o._maybe_habilidades("cria habilidade receitas quando receita, cozinhar: sempre liste ingredientes antes do modo de preparo"))
+        self.assertIn("liste ingredientes", o._habilidades_prefix("me passa uma receita de bolo"))
+        self.assertTrue(o._maybe_habilidades("desliga a habilidade receitas"))
+        self.assertEqual(o._habilidades_prefix("me passa uma receita de bolo"), "")
+        self.assertTrue(o._maybe_habilidades("minhas habilidades"))
+        self.assertIn("design-profissional", o.said[-1])
+
     def test_mcp_leitura_direto_escrita_pede_permissao(self):
         import threading
         from http.server import BaseHTTPRequestHandler, HTTPServer
