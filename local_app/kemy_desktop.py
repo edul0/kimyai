@@ -5706,9 +5706,9 @@ class KemyRTC:
 
         h264.H264Encoder._encode_frame = _encode_frame
 
-    def oferta(self, sdp: str, tipo: str, largura: int, valido=lambda: True, timeout: float = 15):
+    def oferta(self, sdp: str, tipo: str, largura: int, valido=lambda: True, quem: str = "vídeo", timeout: float = 15):
         import asyncio
-        return asyncio.run_coroutine_threadsafe(self._oferta(sdp, tipo, largura, valido), self.loop).result(timeout)
+        return asyncio.run_coroutine_threadsafe(self._oferta(sdp, tipo, largura, valido, quem), self.loop).result(timeout)
 
     @staticmethod
     def _so_h264(sdp: str) -> str:
@@ -5739,7 +5739,7 @@ class KemyRTC:
             out.append(l)
         return "\r\n".join(out)
 
-    async def _oferta(self, sdp, tipo, largura, valido):
+    async def _oferta(self, sdp, tipo, largura, valido, quem="vídeo"):
         sdp = self._so_h264(sdp)
         import asyncio
         import fractions
@@ -5766,6 +5766,9 @@ class KemyRTC:
                     fr = fr.reformat(width=alvo - alvo % 2, height=int(h * alvo / w) // 2 * 2)
                 fr.pts, fr.time_base = pts, tb
                 api._rc_pedido_ts = time.time()
+                if time.time() - getattr(self, "_aviso_ts", 0) > 2:   # só assistindo também mantém o aviso vermelho no PC
+                    self._aviso_ts = time.time()
+                    api._rc_sinal(quem)
                 return fr
 
         pc = RTCPeerConnection()
@@ -6302,7 +6305,8 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                         api._rtc = KemyRTC(api)
                     tok = self.headers.get("X-Kemy-Token", "")
                     resp = api._rtc.oferta(str(body.get("sdp", ""))[:20000], str(body.get("type", "offer")),
-                                           int(body.get("w") or 1920), valido=lambda: token_ok(tok))
+                                           int(body.get("w") or 1920), valido=lambda: token_ok(tok),
+                                           quem=f"{self.client_address[0]} · vídeo")
                     api._rc_sinal(self.client_address[0] + " · vídeo")
                     return self._send(200, resp)
                 except ImportError:

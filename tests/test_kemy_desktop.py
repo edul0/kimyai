@@ -521,6 +521,9 @@ class VideoRemotoTests(Base):
             a[:, :, 2] = (n[0] * 9) % 255
             return 1280, 720, a.tobytes(), "bgra"
         o._rc_capturar_bruto = bruto
+        avisos = []
+        real_sinal = API._rc_sinal.__get__(o)
+        o._rc_sinal = lambda quem: (avisos.append(quem), real_sinal(quem))
         o.rc_cursor_norm = lambda: (0.5, 0.5)
         ev = []
         o.rc_input = lambda e: (ev.append(e), True)[1]
@@ -577,6 +580,7 @@ class VideoRemotoTests(Base):
         self.assertGreaterEqual(res["quadros"], 10)
         self.assertEqual(res["tam"], (1280, 720))
         self.assertEqual(ev, [{"t": "click", "b": "left"}])
+        self.assertTrue(any("vídeo" in a for a in avisos), "só assistir também tem que acender o aviso no PC")
 
 
 class VozTests(unittest.TestCase):
