@@ -71,6 +71,7 @@
  <h4>Voz</h4>
  <label class="tg">Palmas me chamam (com o app aberto)<input type="checkbox" id="clap" onchange="setClap(this.checked)"></label>
  <label class="tg">Responder falando<input type="checkbox" id="falar" onchange="P.falar=this.checked;salva()"></label>
+ <label class="tg">Conversa contínua (volto a ouvir depois de falar)<input type="checkbox" id="cont" onchange="P.continuo=this.checked;salva()"></label>
  <p class="note">Sem o PC eu converso, toco música e anoto tudo; pedidos pro PC ficam na fila e eu faço quando ele estiver online.</p>
 </div></div>
 
@@ -126,7 +127,7 @@ function acts(itens){var a=el("div","acts");a.style.cssText="display:flex;flex-w
 
 /* ============ cérebro ============ */
 var porVoz=false;
-function responde(t){add("kemy",t);if(porVoz&&P.falar)N.speak(t.replace(/\*\*/g,"").slice(0,600));porVoz=false;}
+function responde(t){add("kemy",t);ultimaFoiVoz=porVoz;if(porVoz&&P.falar)N.speak(t.replace(/\*\*/g,"").slice(0,600));porVoz=false;}
 function norm(s){return (s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^\w ]+/g," ").replace(/\s+/g," ").trim();}
 var PC_RX=/\b(no pc|no computador|pc,)|^(otimiza|abre|abra|fecha|desliga|bloqueia|tira um print|acha o arquivo|procura o arquivo|agente)\b|\b(meu pc|o pc|computador)\b/;
 async function enviar(txt,voz){txt=(txt||"").trim();if(!txt||ocupado)return;porVoz=!!voz;add("user",txt);var n=norm(txt);
@@ -135,6 +136,7 @@ async function enviar(txt,voz){txt=(txt||"").trim();if(!txt||ocupado)return;porV
   if(mm&&!/\b(no pc|no computador)\b/.test(n)){await tocar(mm[1]);return;}
   if(/^(que horas sao|que hora e|horas)$/.test(n)){responde("São "+new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+".");return;}
   if(/^(que dia e hoje|data de hoje|que dia e)$/.test(n)){responde("Hoje é "+new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"})+".");return;}
+  if(voz&&/^(para|parar|chega|tchau|obrigad[oa]|valeu|so isso)$/.test(n)){ultimaFoiVoz=false;responde("Tô aqui se precisar.");ultimaFoiVoz=false;return;}
   var ml=txt.match(/^\s*(?:lembra|lembre|anota|guarda)\s+que\s+(.{3,200})$/i);
   if(ml){P.mem.push(ml[1]);P.memNovas.push(ml[1]);salva();responde("Guardado. Vou lembrar disso"+(P.trat?", "+P.trat:"")+".");return;}
   if(lembrete(txt,n))return;
@@ -258,13 +260,15 @@ function infoCfg(){var p=JSON.parse(N.providers()||"[]"),i=JSON.parse(N.pcInfo()
   document.getElementById("provs").textContent=p.length?"IAs prontas: "+p.join(", "):"Nenhuma IA configurada ainda — traga do PC ou cole uma chave grátis.";
   document.getElementById("pcinfo").textContent=i.url?"Pareado com "+i.url+(P.ultSync?" · última sincronização "+new Date(P.ultSync).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):""):"Não pareado. No PC: ⋯ › Conexões › Celular.";
   if(i.url)document.getElementById("pcurl").value=i.url;
-  document.getElementById("clap").checked=!!P.clap;document.getElementById("falar").checked=P.falar!==false;}
+  document.getElementById("clap").checked=!!P.clap;document.getElementById("cont").checked=!!P.continuo;document.getElementById("falar").checked=P.falar!==false;}
 
 /* ============ voz e palmas (nativo) ============ */
 function ouvir(){N.stopSpeak();document.getElementById("mic").classList.add("on");status("ouvindo…");N.listen();}
 window.onVoice=function(t){document.getElementById("mic").classList.remove("on");status();if(t)enviar(t,true);};
 window.onVoiceErr=function(){document.getElementById("mic").classList.remove("on");status("não entendi — toque no 🎙 de novo");};
 window.onClap=function(){ if(!ocupado)ouvir(); };
+var ultimaFoiVoz=false;
+window.onSpeakDone=function(){ if(P.continuo&&ultimaFoiVoz&&!ocupado)setTimeout(ouvir,350); };
 function setClap(on){P.clap=on;salva();N.setClap(!!on);}
 
 document.getElementById("f").addEventListener("submit",function(e){e.preventDefault();var i=document.getElementById("t");enviar(i.value);i.value="";});
