@@ -425,6 +425,50 @@ class SyncCelularTests(Base):
         self.assertTrue(all(p["url"].startswith("https://") for p in prov.values()))
 
 
+class ConectoresTests(Base):
+    def test_mcp_leitura_direto_escrita_pede_permissao(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        TOOLS = [{"name": "resolve-library-id", "description": "Busca documentação de biblioteca",
+                  "inputSchema": {"properties": {"libraryName": {}}}},
+                 {"name": "create_issue", "description": "Cria issue", "inputSchema": {"properties": {"title": {}}}}]
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                m = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if "id" not in m:
+                    self.send_response(202)
+                    self.end_headers()
+                    return
+                res = ({"tools": TOOLS} if m["method"] == "tools/list" else
+                       {"content": [{"type": "text", "text": "doc ok"}]} if m["method"] == "tools/call" else {"capabilities": {}})
+                out = ("data: " + json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": res}) + "\n\n").encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        c = K.MCPClient("https://exemplo/mcp")
+        c.url = f"http://127.0.0.1:{srv.server_address[1]}/"
+        with self.assertRaises(ValueError):
+            K.MCPClient("http://inseguro/mcp")
+        o = self.o
+        o.env_vars = {}
+        o._mcp = lambda cfg: c
+        pedidos = []
+        o._perm_ok = lambda key, desc, tier, lembrar=True: (pedidos.append(key), False)[1]
+        self.assertTrue(o._mcp_catalogo("documentação do react no context7"))
+        self.assertIn("doc ok", o._mcp_usar("mcp:context7.resolve-library-id", {"libraryName": "react"}))
+        self.assertEqual(o._mcp_usar("mcp:context7.create_issue", {"title": "x"}), "NEGADO pelo usuário.")
+        self.assertEqual(pedidos, ["mcp:context7.create_issue"])
+        srv.shutdown()
+
+
 class VozTests(unittest.TestCase):
     def test_proxima_frase_gerada_enquanto_a_atual_toca(self):
         import queue

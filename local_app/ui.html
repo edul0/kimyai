@@ -1389,6 +1389,8 @@
       ["CLOUDFLARE_ACCOUNT_ID","Cloudflare — Account ID (painel, barra lateral)"],
       ["KEMY_OLLAMA_MODEL","IA local (Ollama) — modelo preferido, ex.: qwen2.5:7b (vazio = escolhe sozinha)"],
       ["KEMY_LOCAL_FIRST","IA local primeiro — 1 = usa a do PC antes das online (privacidade/offline)"]]},
+    {id:"conectores",t:"Conectores",d:"Ferramentas externas (MCP). Context7 e DeepWiki já vêm ligados; diga 'meus conectores'", f:[
+      ["GITHUB_MCP_TOKEN","GitHub — token (github.com/settings/tokens) pra ligar o conector do GitHub"]]},
     {id:"deploy",t:"Publicação",d:"Banco de dados e hospedagem dos sites que ela cria", f:[
       ["SUPABASE_URL","Supabase URL (https://xxxx.supabase.co)"],
       ["SUPABASE_ANON_KEY","Supabase anon key"],
@@ -1412,7 +1414,9 @@
   var SET_IC={voce:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',ia:'<path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/>',
     deploy:'<path d="M12 2v13"/><path d="M6 8l6-6 6 6"/><path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/>',voz:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/>',
     disp:'<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/>',fiscal:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/>',
-    mc:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 8h3v3H8zM13 13h3v3h-3z"/>'};
+    mc:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 8h3v3H8zM13 13h3v3h-3z"/>',
+    conectores:'<path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0z"/><path d="M12 16v5"/>',
+    remoto:'<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>'};
   function _setTab(id){ document.querySelectorAll('#settingsModal .stm-sec').forEach(function(x){ x.hidden=x.getAttribute('data-sec')!==id; });
     document.querySelectorAll('#setNav button').forEach(function(x){ x.classList.toggle('on',x.getAttribute('data-sec')===id); });
     var g=SET_GROUPS.filter(function(x){return x.id===id;})[0];
