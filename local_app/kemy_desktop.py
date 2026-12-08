@@ -965,6 +965,41 @@ def explicar_falha_update(res: str) -> str:
     return "motivo desconhecido"
 
 
+def limite_textura_l2d(n_texturas: int) -> int:
+    """Tamanho máx. das texturas do avatar: com muitas texturas, 1024px já sobra pro tamanho na tela."""
+    return 1024 if n_texturas > 8 else 2048
+
+
+def arquivos_do_modelo_live2d(m: Path) -> list:
+    """Todos os arquivos que um .model3.json referencia (e que existem dentro da pasta do modelo)."""
+    try:
+        d = json.loads(m.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return []
+    base = m.parent.resolve()
+    refs = [m.name]
+
+    def junta(v):
+        if isinstance(v, str):
+            refs.append(v)
+        elif isinstance(v, list):
+            for x in v:
+                junta(x)
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                if k in ("File", "Sound") or isinstance(x, (list, dict)):
+                    junta(x)
+                elif isinstance(x, str) and k in ("Moc", "Physics", "Pose", "DisplayInfo", "UserData"):
+                    refs.append(x)
+    junta(d.get("FileReferences") or {})
+    out = []
+    for r in dict.fromkeys(refs):
+        f = (m.parent / r).resolve()
+        if (base in f.parents or f == base) and f.is_file() and f not in out:
+            out.append(f)
+    return [Path(str(m.parent / f.relative_to(base))) for f in out]
+
+
 def modelo_live2d_valido(m: Path) -> bool:
     """O .model3.json tem o .moc3 e as texturas ao lado? (só o json sozinho não serve)"""
     try:
@@ -12543,18 +12578,24 @@ class WebApi:
             pass
 
     def _instalar_pasta_l2d(self, src: Path) -> str:
-        """Copia a pasta do modelo pra %APPDATA%\\Kemy\\live2d e marca como o avatar padrão. Devolve o nome ou ''."""
+        """Copia o modelo pra %APPDATA%\\Kemy\\live2d e marca como avatar padrão. Devolve o nome ou ''.
+        Copia SÓ os arquivos que o .model3.json usa (moc, texturas, física, movimentos...), então PSDs,
+        zips e outras sobras da pasta baixada não entram."""
         pasta = src.parent
-        arqs = [f for f in pasta.rglob("*") if f.is_file()]
-        if len(arqs) > 3000 or sum(f.stat().st_size for f in arqs) > 300 * 1024 * 1024:
+        arqs = arquivos_do_modelo_live2d(src)
+        if not arqs or sum(f.stat().st_size for f in arqs) > 1024 * 1024 * 1024:
             return ""
         nome = re.sub(r"[^\w.-]+", "_", pasta.name).strip("._")[:40] or "modelo"
         dest = config_dir() / "live2d" / nome
         if dest.exists():
             shutil.rmtree(dest)
-        shutil.copytree(pasta, dest)
+        for f in arqs:
+            alvo = dest / f.relative_to(pasta)
+            alvo.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, alvo)
         self._l2d_pref().write_text(f"{nome}/{src.name}", encoding="utf-8")
-        self._shrink_l2d_textures(dest)
+        # 4096px é exagero pra um avatar: muitas texturas (ex.: Miku, 17) -> 1024px; poucas -> 2048px
+        self._shrink_l2d_textures(dest, limite_textura_l2d(len(list(dest.rglob("*.png")))))
         return nome
 
     def _modelo_do_usuario(self) -> bool:
@@ -12573,8 +12614,10 @@ class WebApi:
             m = procurar_modelo_live2d()
             if m and self._instalar_pasta_l2d(m):
                 self._l2d_auto_novo = True
-        except Exception:
-            pass
+            elif m:
+                self._msg("sys", f"Achei o modelo em {m.parent}, mas não consegui instalar (grande demais).", store=False)
+        except Exception as exc:
+            self._msg("sys", f"Achei um modelo Live2D no PC mas não consegui instalar: {exc}", store=False)
 
     def _avatar_padrao_boot(self) -> None:
         self._auto_modelo_padrao()
@@ -12643,9 +12686,9 @@ class WebApi:
                 shutil.rmtree(dest)
             shutil.copytree(pasta, dest)
             self._l2d_pref().write_text(f"{nome}/{src.name}", encoding="utf-8")
-            reduzidas = self._shrink_l2d_textures(dest)
+            reduzidas = self._shrink_l2d_textures(dest, limite_textura_l2d(len(list(dest.rglob("*.png")))))
             if reduzidas:
-                self._msg("sys", f"Otimizei {reduzidas} textura(s) pra 2048px (mais leve e rápido).", store=False)
+                self._msg("sys", f"Otimizei {reduzidas} textura(s) pra {limite_textura_l2d(len(list(dest.rglob('*.png'))))}px (mais leve e rápido).", store=False)
         except Exception as exc:
             self._msg("sys", f"Falha ao copiar o modelo: {exc}", store=False)
             return

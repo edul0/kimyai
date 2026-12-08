@@ -926,15 +926,36 @@ class AtualizacaoTests(Base):
         so_json = self.cfg / "pc" / "Solto"; so_json.mkdir(parents=True)
         (so_json / "RetrynowMiku.model3.json").write_text('{"FileReferences":{"Moc":"x.moc3"}}', encoding="utf-8")
         fazer("Outro", "Haru")
-        miku = fazer("Downloads/RetrynowMiku", "RetrynowMiku")
+        miku = fazer("Downloads/New1007-RetrynowMiku", "RetrynowMiku")
+        (miku.parent / "lixo.psd").write_bytes(b"x" * 10)
+        (miku.parent / "RetrynowMiku.physics3.json").write_text("{}", encoding="utf-8")
+        d = json.loads(miku.read_text(encoding="utf-8")); d["FileReferences"]["Physics"] = "RetrynowMiku.physics3.json"
+        miku.write_text(json.dumps(d), encoding="utf-8")
         self.assertFalse(K.modelo_live2d_valido(so_json / "RetrynowMiku.model3.json"))   # só o json não serve
         self.assertEqual(K.procurar_modelo_live2d(raizes=[self.cfg / "pc"]), miku)
         with um.patch.object(K, "procurar_modelo_live2d", lambda: miku):
             self.o._auto_modelo_padrao()
         self.assertTrue(self.o._modelo_do_usuario())
-        self.assertTrue((self.cfg / "live2d" / "RetrynowMiku" / "RetrynowMiku.moc3").is_file())
+        inst = self.cfg / "live2d" / "New1007-RetrynowMiku"
+        self.assertTrue((inst / "RetrynowMiku.moc3").is_file())
+        self.assertTrue((inst / "tex" / "t.png").is_file())
+        self.assertTrue((inst / "RetrynowMiku.physics3.json").is_file())
+        self.assertFalse((inst / "lixo.psd").exists())          # só o que o modelo usa
         self.assertEqual((self.cfg / "kemy_l2d_model.txt").read_text(encoding="utf-8"),
-                         "RetrynowMiku/RetrynowMiku.model3.json")
+                         "New1007-RetrynowMiku/RetrynowMiku.model3.json")
+
+    def test_textura_live2d_reduzida(self):
+        self.assertEqual(K.limite_textura_l2d(17), 1024)
+        self.assertEqual(K.limite_textura_l2d(3), 2048)
+        try:
+            from PIL import Image
+        except Exception:
+            self.skipTest("sem PIL")
+        d = self.cfg / "m"; d.mkdir()
+        Image.new("RGBA", (4096, 4096)).save(d / "t.png")
+        self.assertEqual(API._shrink_l2d_textures(d, 1024), 1)
+        with Image.open(d / "t.png") as im:
+            self.assertEqual(im.size, (1024, 1024))
 
     def test_modelo_live2d_zipado(self):
         import zipfile
