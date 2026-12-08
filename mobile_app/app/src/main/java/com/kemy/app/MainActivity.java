@@ -504,7 +504,8 @@ public class MainActivity extends AppCompatActivity {
                 if (redes.isEmpty()) { cbHttp(id, 0, ""); return; }
                 // desafio: manda só um número aleatório + um apelido da chave (hash). A chave NUNCA sai do celular;
                 // só aceita o endereço de quem devolver HMAC(chave, número) certinho.
-                final String kid, nonce, esperado;
+                final String kid, nonce;
+                final javax.crypto.spec.SecretKeySpec chaveHmac;
                 try {
                     java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
                     byte[] hk = md.digest(("kemy-kid-v1|" + tok).getBytes(StandardCharsets.UTF_8));
@@ -514,12 +515,7 @@ public class MainActivity extends AppCompatActivity {
                     byte[] rnd = new byte[24];
                     new java.security.SecureRandom().nextBytes(rnd);
                     nonce = Base64.encodeToString(rnd, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
-                    javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
-                    mac.init(new javax.crypto.spec.SecretKeySpec(tok.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-                    byte[] h = mac.doFinal(("kemy-eco|" + nonce).getBytes(StandardCharsets.UTF_8));
-                    StringBuilder sh = new StringBuilder();
-                    for (byte x : h) sh.append(String.format("%02x", x));
-                    esperado = sh.toString();
+                    chaveHmac = new javax.crypto.spec.SecretKeySpec(tok.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
                 } catch (Exception e) { cbHttp(id, 0, ""); return; }
                 java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(48);
                 java.util.concurrent.atomic.AtomicReference<String> achou = new java.util.concurrent.atomic.AtomicReference<>("");
@@ -541,7 +537,16 @@ public class MainActivity extends AppCompatActivity {
                                 int lidos;
                                 try (InputStream in = c.getInputStream()) { lidos = in.read(buf); }
                                 String h = lidos > 0 ? new JSONObject(new String(buf, 0, lidos, StandardCharsets.UTF_8)).optString("h", "") : "";
-                                if (java.security.MessageDigest.isEqual(h.getBytes(StandardCharsets.UTF_8), esperado.getBytes(StandardCharsets.UTF_8)))
+                                // o PC assina o endereço onde a conexão chegou: tem que ser EXATAMENTE o que perguntamos
+                                URL ub = new URL(base);
+                                javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+                                mac.init(chaveHmac);
+                                byte[] hb = mac.doFinal(("kemy-eco|" + nonce + "|" + ub.getHost() + ":" + ub.getPort())
+                                        .getBytes(StandardCharsets.UTF_8));
+                                StringBuilder sh = new StringBuilder();
+                                for (byte x : hb) sh.append(String.format("%02x", x));
+                                if (java.security.MessageDigest.isEqual(h.getBytes(StandardCharsets.UTF_8),
+                                        sh.toString().getBytes(StandardCharsets.UTF_8)))
                                     achou.compareAndSet("", base);
                             }
                             c.disconnect();

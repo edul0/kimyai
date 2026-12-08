@@ -6686,10 +6686,12 @@ def relay_kid(tok: str) -> str:
     return hashlib.sha256(("kemy-kid-v1|" + tok).encode()).hexdigest()[:12]
 
 
-def relay_eco(tok: str, nonce: str) -> str:
-    """Prova de que este PC conhece a chave do celular, sem revelar a chave (HMAC-SHA256)."""
+def relay_eco(tok: str, nonce: str, onde: str) -> str:
+    """Prova de que ESTE PC, NESTE endereço (ip:porta onde a conexão chegou), conhece a chave do celular —
+    sem revelar a chave (HMAC-SHA256). Assinar o endereço impede outra máquina de repassar o desafio pro PC
+    e se passar por ele."""
     import hmac
-    return hmac.new(tok.encode(), ("kemy-eco|" + nonce).encode(), hashlib.sha256).hexdigest()
+    return hmac.new(tok.encode(), f"kemy-eco|{nonce}|{onde}".encode(), hashlib.sha256).hexdigest()
 
 
 def relay_topico() -> str:
@@ -6774,9 +6776,17 @@ def relay_disponivel() -> bool:
         return False
 
 
+def relay_liberado() -> bool:
+    """Controle pela internet é OPT-IN: só liga quando você diz 'libera o controle pela internet'."""
+    try:
+        return bool(json.loads((config_dir() / "kemy_remoto.json").read_text(encoding="utf-8")).get("internet"))
+    except Exception:
+        return False
+
+
 def relay_ativo(api) -> bool:
     try:
-        return bool(api._rc_cfg()) and bool(getattr(api, "_mob_tokens", None)) and \
+        return bool(api._rc_cfg()) and relay_liberado() and bool(getattr(api, "_mob_tokens", None)) and \
             os.environ.get("KEMY_RC_INTERNET", "1") != "0"
     except Exception:
         return False
@@ -7000,11 +7010,13 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 tok = next((t for t in list(getattr(api, "_mob_tokens", set())) if relay_kid(t) == k), None)
                 if not tok:
                     return self._send(404, {"error": "?"})
-                return self._send(200, {"h": relay_eco(tok, nonce)})
+                ip, porta = self.connection.getsockname()[:2]   # endereço REAL onde chegou (não confia em cabeçalho)
+                return self._send(200, {"h": relay_eco(tok, nonce, f"{ip}:{porta}")})
             if u.path == "/m/relay":   # o celular guarda a caixa de entrada do PC pra conectar pela internet
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado"})
-                return self._send(200, {"topico": relay_topico(), "host": RELAY_HOST} if relay_disponivel() else {})
+                return self._send(200, {"topico": relay_topico(), "host": RELAY_HOST}
+                                  if relay_disponivel() and relay_liberado() else {})
             if u.path == "/sync":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado"})
@@ -9701,7 +9713,9 @@ class WebApi:
 
     def _rc_set(self, on: bool) -> None:
         try:
-            (config_dir() / "kemy_remoto.json").write_text(json.dumps({"liberado": bool(on)}), encoding="utf-8")
+            (config_dir() / "kemy_remoto.json").write_text(json.dumps({"liberado": bool(on),
+                                                                      "internet": bool(on) and relay_liberado()}),
+                                                          encoding="utf-8")
         except Exception:
             pass
         if not on:
@@ -10283,6 +10297,42 @@ class WebApi:
         t = self._norm(text)
         trat = self._tratamento()
         fim = f", {trat}." if trat else "."
+        if re.fullmatch(r"(?:kemy )?(?:libera|liberar|ativa|ativar|liga|ligar|permite|permitir)(?: o)? (?:controle|acesso)"
+                        r"(?: remoto)? (?:pela|por|na) internet", t):
+            if not relay_disponivel():
+                self._say_reply("Essa versão não tem o módulo de vídeo, então não dá pra controlar pela internet" + fim)
+                return True
+            if not self._confirma("Liberar controle pela internet?",
+                                  "Seus aparelhos PAREADOS vão poder ver e mexer neste PC de QUALQUER lugar, não só no "
+                                  "mesmo Wi-Fi.\n\nA conexão é combinada por mensagens cifradas (ntfy.sh, grátis) e o "
+                                  "vídeo vai direto PC↔celular. Pra desligar: 'bloqueia o controle pela internet'.\n\n"
+                                  "OK = liberar."):
+                self._say_reply("Ok, continua só no Wi-Fi de casa" + fim)
+                return True
+            self._rc_set(True)
+            try:
+                f = config_dir() / "kemy_remoto.json"
+                d = json.loads(f.read_text(encoding="utf-8"))
+                d["internet"] = True
+                f.write_text(json.dumps(d), encoding="utf-8")
+            except Exception:
+                pass
+            if not self._mobile_port:
+                self.connect_mobile()
+            self._say_reply("Controle pela internet liberado" + fim + " Abra o app da Kemy no celular uma vez no "
+                            "Wi-Fi de casa pra ele aprender o caminho; depois funciona de qualquer lugar.")
+            return True
+        if re.fullmatch(r"(?:kemy )?(?:bloqueia|bloquear|desativa|desativar|desliga|desligar|tira)(?: o)? (?:controle|acesso)"
+                        r"(?: remoto)? (?:pela|por|na) internet", t):
+            try:
+                f = config_dir() / "kemy_remoto.json"
+                d = json.loads(f.read_text(encoding="utf-8"))
+                d["internet"] = False
+                f.write_text(json.dumps(d), encoding="utf-8")
+            except Exception:
+                pass
+            self._say_reply("Controle pela internet bloqueado; só no Wi-Fi de casa agora" + fim)
+            return True
         if re.fullmatch(r"(?:kemy )?(?:libera|liberar|ativa|ativar|liga|ligar|permite|permitir)(?: o)? (?:controle|acesso) remoto", t):
             if not self._confirma("Liberar controle remoto?",
                                   "Aparelhos PAREADOS (celular/outro PC) vão poder VER a tela e MEXER no mouse e teclado "

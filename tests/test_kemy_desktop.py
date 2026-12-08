@@ -1050,10 +1050,34 @@ class InternetRemotoTests(Base):
         nonce = "abcdefghijklmnop1234"
         url = f"http://127.0.0.1:{port}/m/eco?k={K.relay_kid('tokSecreto')}&n={nonce}"
         h = json.loads(urllib.request.urlopen(url, timeout=5).read())["h"]
-        self.assertEqual(h, hmac.new(b"tokSecreto", ("kemy-eco|" + nonce).encode(), hashlib.sha256).hexdigest())
+        self.assertEqual(h, hmac.new(b"tokSecreto", f"kemy-eco|{nonce}|127.0.0.1:{port}".encode(),
+                                     hashlib.sha256).hexdigest())   # assina o endereço onde chegou
+        self.assertNotEqual(h, K.relay_eco("tokSecreto", nonce, f"192.168.0.66:{port}"))   # impostor repassando
         self.assertNotIn("tokSecreto", h)
         with self.assertRaises(urllib.error.HTTPError):   # apelido de chave que não é deste PC
             urllib.request.urlopen(f"http://127.0.0.1:{port}/m/eco?k=000000000000&n={nonce}", timeout=5)
+
+    def test_internet_desligada_por_padrao_e_liga_por_comando(self):
+        o = self.o
+        o._mobile_port = 1
+        o._mob_tokens = {"tokX"}
+        o._rc_set(True)
+        self.assertFalse(K.relay_liberado())
+        self.assertFalse(K.relay_ativo(o))                      # só Wi-Fi até você liberar
+        o._confirma = lambda *a: True
+        with um.patch.object(K, "relay_disponivel", lambda: True), \
+                um.patch.dict(K.os.environ, {"KEMY_RC_INTERNET": "1"}):
+            self.assertTrue(o._maybe_remoto("libera o controle pela internet"))
+            self.assertTrue(K.relay_liberado())
+            self.assertTrue(K.relay_ativo(o))
+            o._rc_set(False)                                    # bloquear o remoto desliga a internet junto
+            self.assertFalse(K.relay_liberado())
+            o._rc_set(True)
+            self.assertFalse(K.relay_liberado())
+            o._maybe_remoto("libera o controle pela internet")
+            self.assertTrue(o._maybe_remoto("bloqueia o controle pela internet"))
+            self.assertFalse(K.relay_liberado())
+            self.assertTrue(o._rc_cfg())                        # Wi-Fi continua liberado
 
     def test_pagina_do_app_igual_a_do_pc(self):
         import importlib.util
