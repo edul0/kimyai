@@ -5930,6 +5930,9 @@ class KemyRTC:
                         if a != adm:
                             adm = a
                             ch.send(json.dumps({"admin": a}))
+                        clip = await asyncio.get_running_loop().run_in_executor(None, api.rc_clip_novo)
+                        if clip:   # copiou algo no PC: aparece no celular pra copiar de lá
+                            ch.send(json.dumps({"clip": clip}))
                     await asyncio.sleep(0.016)
 
             @ch.on("open")
@@ -6068,7 +6071,10 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  #adm{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:none;align-items:center;gap:8px;max-width:92vw;
    padding:6px 6px 6px 12px;border-radius:999px;background:rgba(40,22,30,.9);border:1px solid rgba(255,140,140,.35);font-size:12px;color:#f3d9de;z-index:6;
    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
- #adm button{border:0;border-radius:999px;padding:6px 11px;background:#8461f5;color:#fff;font:600 12px inherit}
+ #clipt{position:fixed;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 42px);transform:translateX(-50%);display:none;align-items:center;gap:8px;
+   max-width:92vw;padding:6px 6px 6px 12px;border-radius:999px;background:rgba(18,18,23,.9);border:1px solid rgba(157,123,255,.35);font-size:12px;color:#d9d6e4;z-index:6}
+ #clipt span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55vw}
+ #clipt button,#adm button{border:0;border-radius:999px;padding:6px 11px;background:#8461f5;color:#fff;font:600 12px inherit}
 </style></head><body>
 <img id="tela" alt=""><video id="vid" autoplay playsinline muted disablepictureinpicture></video><div id="toque"></div>
 <svg id="cur" viewBox="0 0 18 26"><path d="M1 1v19l4.6-4.2 3.2 7.4 3.1-1.3-3.2-7.3H15z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>
@@ -6088,7 +6094,7 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 </div>
 <div id="puxa"></div><div id="bola" title="Menu"></div>
 <input id="kb" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
-<div id="msg"></div><div id="adm"><span id="admt"></span><button id="admb">Virar admin</button></div>
+<div id="msg"></div><div id="clipt"><span id="clips"></span><button id="clipb">Copiar</button></div><div id="adm"><span id="admt"></span><button id="admb">Virar admin</button></div>
 <script>
 var TOK=localStorage.getItem("kemy_tok")||"",tela=document.getElementById("tela"),toq=document.getElementById("toque"),st=document.getElementById("st");
 var ehToque=matchMedia("(pointer:coarse)").matches,modo=ehToque?"pad":"direto",hd=true,dirProx=false;
@@ -6127,6 +6133,12 @@ function puxar(){ if(!rodando)return;
     im.onerror=function(){URL.revokeObjectURL(u);setTimeout(puxar,200);};im.src=u;})
   .catch(function(e){if(e===0)return;status("reconectando…",false);setTimeout(puxar,800);});}
 function WV(){return hd?1920:1280;}
+var CLIP_PC="",clipTimer=0;
+function copiaNoCel(t){var a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.cssText="position:fixed;opacity:0";
+  document.body.appendChild(a);a.select();var ok=false;try{ok=document.execCommand("copy");}catch(x){}a.remove();
+  if(!ok&&navigator.clipboard)navigator.clipboard.writeText(t).catch(function(){});vibra();}
+function clipDoPC(t){CLIP_PC=t;$("clips").textContent="PC copiou: "+t.replace(/\\s+/g," ").slice(0,80);$("clipt").style.display="flex";
+  clearTimeout(clipTimer);clipTimer=setTimeout(function(){$("clipt").style.display="none";},7000);}
 function mostraAdmin(a){var b=$("adm");if(!a){b.style.display="none";return;}
   $("admt").textContent=a==="precisa"?"Janela de administrador: o Windows bloqueia o controle":"Janela de administrador bloqueada. No PC, diga uma vez: liberar admin pelo celular";
   $("admb").style.display=a==="precisa"?"":"none";b.style.display="flex";}
@@ -6143,7 +6155,8 @@ async function tentarVideo(){ if(!window.RTCPeerConnection)return false;
     dc.onmessage=function(m){var d;try{d=JSON.parse(m.data);}catch(x){return;}
       if(d.c&&!movendo){CUR.x=d.c[0];CUR.y=d.c[1];desenhaCursor();}
       if(d.encoder){encoder=d.encoder;}
-      if("admin" in d)mostraAdmin(d.admin);};
+      if("admin" in d)mostraAdmin(d.admin);
+      if(d.clip)clipDoPC(d.clip);};
     pc.ontrack=function(e){ms.addTrack(e.track);if(vid.srcObject!==ms)vid.srcObject=ms;
       try{e.receiver.playoutDelayHint=0;}catch(x){} try{e.receiver.jitterBufferTarget=0;}catch(x){}
       vid.play().catch(function(){});};
@@ -6277,6 +6290,10 @@ var g=$("gaveta"),mm=document.createElement("div");mm.className="mods";
 g.appendChild(mm);
 ATALHOS.forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+(a[1]?"<span>"+a[1]+"</span>":"");
   b.onclick=function(){k(a[2]);};g.appendChild(b);});
+[["Colar no PC","texto do celular",function(){var t=prompt("Cole aqui o texto pra mandar pro PC:");if(t)ev({t:"clip",s:t,colar:true});}],
+ ["Copiar do PC","o que copiou lá",function(){if(CLIP_PC)copiaNoCel(CLIP_PC);else alert("Copie algo no PC primeiro (Ctrl+C).");}]
+].forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+"<span>"+a[1]+"</span>";b.onclick=a[2];g.appendChild(b);});
+$("clipb").onclick=function(){copiaNoCel(CLIP_PC);$("clipt").style.display="none";};
 $("batal").onclick=function(){g.classList.toggle("aberta");this.classList.toggle("on",g.classList.contains("aberta"));mostraDock(true);};
 toq.addEventListener("touchstart",function(){if(g.classList.contains("aberta")){g.classList.remove("aberta");$("batal").classList.remove("on");}},{passive:true});
 if(!ehToque){$("bmodo").style.display="none";$("dica").style.display="none";}
@@ -8330,6 +8347,60 @@ class WebApi:
         except Exception:
             return False
 
+    @staticmethod
+    def _clip_seq() -> int:
+        """Muda toda vez que algo é copiado no PC (custo zero: dá pra checar várias vezes por segundo)."""
+        try:
+            import ctypes
+            return int(ctypes.windll.user32.GetClipboardSequenceNumber())
+        except Exception:
+            return 0
+
+    @staticmethod
+    def _clip_texto_rapido() -> str:
+        """Texto da área de transferência via API do Windows (sem abrir PowerShell)."""
+        import ctypes
+        u, k = ctypes.windll.user32, ctypes.windll.kernel32
+        u.GetClipboardData.restype = ctypes.c_void_p
+        k.GlobalLock.restype, k.GlobalLock.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+        k.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        for _ in range(5):
+            if u.OpenClipboard(None):
+                break
+            time.sleep(0.02)
+        else:
+            return ""
+        try:
+            h = u.GetClipboardData(13)   # CF_UNICODETEXT
+            if not h:
+                return ""
+            p = k.GlobalLock(h)
+            try:
+                return ctypes.wstring_at(p) if p else ""
+            finally:
+                k.GlobalUnlock(h)
+        finally:
+            u.CloseClipboard()
+
+    def rc_clip_novo(self):
+        """Texto copiado no PC desde a última olhada (None se nada mudou)."""
+        if os.name != "nt":
+            return None
+        seq = self._clip_seq()
+        if seq == getattr(self, "_rc_clip_seq", None):
+            return None
+        primeira = not hasattr(self, "_rc_clip_seq")
+        self._rc_clip_seq = seq
+        if primeira:
+            return None
+        try:
+            t = self._clip_texto_rapido()
+        except Exception:
+            return None
+        if not t or t == getattr(self, "_rc_clip_do_celular", None):
+            return None
+        return t[:20000]
+
     def _maybe_clipboard(self, text: str) -> bool:
         t = self._norm(text)
         if not t or len(t) > 120 or not re.search(r"\b(copiei|copiado|copiada|area de transferencia|clipboard|"
@@ -9484,6 +9555,14 @@ class WebApi:
                 u.keybd_event(vk, 0, 0x0001 if vk in self._RC_EXT else 0, 0)
             for vk in reversed(vks):
                 u.keybd_event(vk, 0, (0x0001 if vk in self._RC_EXT else 0) | 0x0002, 0)
+        elif t == "clip":   # celular mandou texto pra área de transferência do PC (e cola, se pediu)
+            txt = str(ev.get("s", ""))[:20000]
+            if not txt or not self._clip_set(txt):
+                return False
+            self._rc_clip_do_celular = txt   # não devolve pro celular o que veio dele
+            self._rc_clip_seq = self._clip_seq()
+            if ev.get("colar"):
+                return self.rc_input({"t": "keys", "keys": ["ctrl", "v"]})
         elif t == "text":
             from ctypes import wintypes
 

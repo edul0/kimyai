@@ -565,6 +565,26 @@ class RemotoEntradaTests(Base):
         self.assertEqual(feitos[1], {"t": "click", "b": "left"})
         self.assertIn("admin", feitos)
 
+    def test_area_de_transferencia_compartilhada(self):
+        o = novo_app(self.cfg)
+        setado, teclas = [], []
+        o._clip_set = lambda t: (setado.append(t), True)[1]
+        o._clip_seq = lambda: 7
+        real = API.rc_input.__get__(o)
+        with um.patch.object(K.os, "name", "nt"), um.patch.dict("sys.modules", {"ctypes": um.MagicMock()}):
+            o.rc_input = lambda e: teclas.append(e) or True if e.get("t") == "keys" else real(e)
+            self.assertTrue(real({"t": "clip", "s": "link do celular", "colar": True}))
+            self.assertEqual(setado, ["link do celular"])
+            self.assertEqual(teclas, [{"t": "keys", "keys": ["ctrl", "v"]}])
+            # o que veio do celular não volta pra ele; cópia nova no PC volta
+            o._clip_texto_rapido = lambda: "link do celular"
+            self.assertIsNone(o.rc_clip_novo())
+            o._clip_seq = lambda: 8
+            self.assertIsNone(o.rc_clip_novo())
+            o._clip_seq, o._clip_texto_rapido = (lambda: 9), (lambda: "copiei no PC")
+            self.assertEqual(o.rc_clip_novo(), "copiei no PC")
+            self.assertIsNone(o.rc_clip_novo(), "mesma cópia não repete")
+
     def test_aviso_de_janela_admin(self):
         o = novo_app(self.cfg)
         o._eh_admin = lambda: False
