@@ -2249,8 +2249,13 @@
         if(window._l2dFit) window._l2dFit(); }
     }catch(e){} }, 90);
   };
+  // integridade (SRI): esta janela tem acesso à API do PC, então script da CDN só roda se for exatamente o esperado
+  var _SRI={"https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js":"sha384-98eYPI3XO3wKMBW5IUYk3WpffOsMLc+0WSK+ZMutD8S5R6e4E7hKIqFKcdHBLOMB",
+    "https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js":"sha384-MeKqhuhBpq1ZqqshjOzqDOQJ/00BuDVdnNeYgPKul9hmgROzmT17WkmUeFJ9Jlrb",
+    "https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js":"sha384-x73Ez+8Lf2UpkuWDPMvQ/T8scXzifx3geDffp4EdBI2/r/z+NlTxlHA5xySHOP7n"};
   function _loadScript(src){ return new Promise(function(res,rej){
     var s=document.createElement('script'); s.src=src; s.async=true; s.onload=res; s.onerror=rej;
+    if(_SRI[src]){ s.integrity=_SRI[src]; s.crossOrigin='anonymous'; }
     document.head.appendChild(s); }); }
   function toggleLive2D(){
     try{

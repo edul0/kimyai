@@ -532,11 +532,16 @@ function modoVoz(on){ vozOn=!!on; var v=document.getElementById("voz"); v.classL
   if(vozOn){ document.getElementById("vzLeg").textContent="Pode falar, tô te ouvindo."; document.getElementById("vzVc").textContent="";
     vzCarrega(); setTimeout(vzAjusta,50); ouvirVoz(); }
   else { try{N.stopSpeak();}catch(e){} _falandoK=false; document.getElementById("mic").classList.remove("on"); status(); } }
-function _vzScript(src){ return new Promise(function(ok,erro){ var s=document.createElement("script"); s.src=src; s.onload=ok; s.onerror=erro; document.head.appendChild(s); }); }
+// Segurança: esta página tem a ponte nativa (controla o PC). Por isso o motor do avatar vem DE DENTRO do APK;
+// só o núcleo da Live2D (licença própria, não vai no repositório) vem da CDN — e com checagem de integridade:
+// se o arquivo mudar, ele não roda e o modo voz segue sem avatar.
+var VZ_CORE_SRI="sha384-MeKqhuhBpq1ZqqshjOzqDOQJ/00BuDVdnNeYgPKul9hmgROzmT17WkmUeFJ9Jlrb";
+function _vzScript(src,sri){ return new Promise(function(ok,erro){ var s=document.createElement("script"); s.src=src;
+  if(sri){ s.integrity=sri; s.crossOrigin="anonymous"; } s.onload=ok; s.onerror=erro; document.head.appendChild(s); }); }
 function vzCarrega(){ if(_vzIniciado) return; _vzIniciado=true;
-  _vzScript("https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js")
-  .then(function(){ return _vzScript("https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js"); })
-  .then(function(){ return _vzScript("https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js"); })
+  _vzScript("l2d/pixi.min.js")
+  .then(function(){ return _vzScript("https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js", VZ_CORE_SRI); })
+  .then(function(){ return _vzScript("l2d/cubism4.min.js"); })
   .then(function(){
     var cv=document.getElementById("vzCv");
     _vzApp=new PIXI.Application({view:cv,width:cv.clientWidth||360,height:cv.clientHeight||640,backgroundAlpha:0,antialias:true,resolution:Math.min(2,window.devicePixelRatio||1),autoDensity:true});
@@ -561,7 +566,7 @@ function vzCarrega(){ if(_vzIniciado) return; _vzIniciado=true;
     setInterval(function(){ if(!vozOn||!_vzModel) return; var w=_vzApp.renderer.width/_vzApp.renderer.resolution;   // olha em volta de leve
       _vzModel.focus(w/2+(Math.random()-.5)*w*.5, _vzApp.renderer.height/_vzApp.renderer.resolution*0.3+(Math.random()-.5)*60); },2800);
   })
-  .catch(function(){ _vzIniciado=false; vzEstado("sem internet pro avatar — a conversa funciona igual"); }); }
+  .catch(function(){ _vzIniciado=false; vzEstado("avatar indisponível agora — a conversa funciona igual"); }); }
 function vzAjusta(){ if(!_vzApp) return; var cv=document.getElementById("vzCv"), w=cv.clientWidth, h=cv.clientHeight; if(!w||!h) return;
   _vzApp.renderer.resize(w,h); var m=_vzModel; if(!m) return;
   var s=Math.max(w/(m._bw*0.80), h/(m._bh*0.55)); m.anchor.set(0.5,0); m.scale.set(s); m.x=w/2; m.y=-h*0.06; }
