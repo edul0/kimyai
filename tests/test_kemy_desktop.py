@@ -718,6 +718,54 @@ class AbrirAppsTests(Base):
         self.assertIn("scott pilgrim", usou[0])
 
 
+class ConversaUnicaTests(Base):
+    def test_mesma_conversa_e_sabe_o_aparelho(self):
+        o = self.o
+        o._msg = API._msg.__get__(o)
+        o._js, o._render, o._save_convos = (lambda c: None), (lambda: None), (lambda: None)
+        o.workspace_root = self.cfg
+        o.convos, o.active_id = [{"id": "pc1", "title": "No PC", "log": []}], "pc1"
+        o._from_mobile = False
+        # pedido do celular: vai pra MESMA conversa que está aberta lá
+        o.usar_conversa_do_celular("m-abc", "Filme hoje")
+        self.assertEqual(o.active_id, "m-abc")
+        self.assertEqual(o._cur()["title"], "Filme hoje")
+        o._origem = "cel"
+        o._msg("user", "abre a netflix")
+        o._msg("kemy", "Abri no PC.")
+        self.assertEqual([m["d"] for m in o._cur()["log"]], ["cel", "cel"])
+        self.assertIn("CELULAR", o._contexto_aparelho())
+        evs = o.feed_since(0)
+        self.assertEqual({(e["cid"], e["d"]) for e in evs}, {("m-abc", "cel")})
+        # replay da conversa (trocar de conversa) NÃO reenvia pro celular
+        n = len(o.feed_since(0))
+        o._msg("user", "abre a netflix", store=False, dev="cel")
+        self.assertEqual(len(o.feed_since(0)), n)
+        o._origem = "pc"
+        self.assertIn("no PC", o._contexto_aparelho())
+        # sincronia periódica preserva a origem
+        o._merge_listas = lambda a, b: (0, 0)
+        o.memories, o._todo_load, o._gastos_load, o._mac_pc = [], (lambda: []), (lambda: []), (lambda: "")
+        r = o.mobile_merge([{"id": "m-abc", "title": "Filme hoje", "log": [{"r": "user", "t": "e a pipoca?", "d": "cel"}]}], [])
+        self.assertEqual(o._cur()["log"][-1]["d"], "cel")
+        self.assertTrue(all(m.get("d") in ("cel", "pc") for c in r["convos"] for m in c["log"]))
+
+    def test_origem_vem_do_pedido(self):
+        o = self.o
+        o._from_mobile = True
+        try:
+            API._handle(o, "")   # texto vazio: só marca a origem e sai
+        except Exception:
+            pass
+        self.assertEqual(o._origem, "cel")
+        o._from_mobile = False
+        try:
+            API._handle(o, "")
+        except Exception:
+            pass
+        self.assertEqual(o._origem, "pc")
+
+
 class VideoRemotoTests(Base):
     def test_webrtc_h264_quadros_e_entrada(self):
         try:

@@ -6544,6 +6544,9 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                     hist = [{"k": "msg", "r": e.get("r"), "t": e.get("t", "")} for e in (it.get("log") or [])[-60:]]
                     return self._send(200, {"events": hist, "seq": getattr(api, "_feed_seq", 0),
                                             "busy": bool(api.busy), "title": it.get("title", "")})
+                if since > getattr(api, "_feed_seq", 0):   # o PC reiniciou (contador zerou): ressincroniza na hora
+                    return self._send(200, {"events": [], "seq": getattr(api, "_feed_seq", 0), "busy": bool(api.busy),
+                                            "title": it.get("title", "")})
                 fim = time.time() + 20   # long-poll: responde assim que algo acontecer no PC
                 evs = api.feed_since(since)
                 while not evs and time.time() < fim:
@@ -6656,9 +6659,13 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 if api.busy:
                     return self._send(200, {"error": "Estou terminando outra tarefa no PC — já te respondo."})
 
+                cid, titulo = str(body.get("cid") or ""), str(body.get("title") or "")
+
                 def _run():
                     api._from_mobile = True
                     try:
+                        if cid:
+                            api.usar_conversa_do_celular(cid, titulo)
                         api.send_text(txt)
                     finally:
                         api._from_mobile = False
@@ -7156,18 +7163,20 @@ class WebApi:
         except Exception:
             os._exit(0)
 
-    def _msg(self, role: str, text: str, save: str | None = None, store: bool = True) -> None:
+    def _msg(self, role: str, text: str, save: str | None = None, store: bool = True, dev: str | None = None) -> None:
         if role == "kemy":
             text = strip_reasoning(text)   # rede final: raciocínio interno NUNCA chega à tela
         text = strip_emojis(text)   # UI limpa/sobria, sem emojis
-        self._js(f"addMsg({json.dumps(role)},{json.dumps(text)},{json.dumps(save)})")
-        if not (role == "kemy" and not store):
-            self._feed({"k": "msg", "r": role, "t": text})
+        dev = dev or getattr(self, "_origem", "pc")   # de qual aparelho veio (celular/PC) — igual ao Claude
+        self._js(f"addMsg({json.dumps(role)},{json.dumps(text)},{json.dumps(save)},{json.dumps(dev if role == 'user' else '')})")
+        if store or role not in ("user", "kemy"):   # replay de conversa (store=False) não reenvia pro celular
+            self._feed({"k": "msg", "r": role, "t": text, "d": dev})
         if store and role in ("user", "kemy"):
             it = self._cur()
             if it is not None:
-                it.setdefault("log", []).append({"r": role, "t": text})
+                it.setdefault("log", []).append({"r": role, "t": text, "d": dev, "ts": round(time.time(), 1)})
                 it["log"] = it["log"][-300:]
+                it["upd"] = time.time()
                 self._save_convos()
 
     def _render(self) -> None:
@@ -8104,7 +8113,15 @@ class WebApi:
         """Linha de contexto com data/hora ATUAL — pra ela sempre saber 'agora' (relógio/calendário)."""
         n = datetime.datetime.now()
         return (f"[AGORA: {self.DOW_PT[n.weekday()]}, {n.day} de {self.MES_PT[n.month-1]} de {n.year}, "
-                f"{n.strftime('%H:%M')}]") + self._sensor_context()
+                f"{n.strftime('%H:%M')}]") + self._contexto_aparelho() + self._sensor_context()
+
+    def _contexto_aparelho(self) -> str:
+        """Ela sabe ONDE a pessoa está falando com ela (a conversa é a mesma nos dois aparelhos)."""
+        if getattr(self, "_origem", "pc") == "cel":
+            return ("\n[APARELHO: a pessoa está falando pelo CELULAR, provavelmente longe do PC. O que você abrir ou fizer acontece "
+                    "no PC, não na tela dela — deixe isso claro ('abri no PC'), ofereça 'ver ao vivo' quando fizer sentido, "
+                    "e prefira respostas curtas. Arquivos prontos podem ir pro celular ('manda pro celular').]")
+        return "\n[APARELHO: a pessoa está no PC, na frente desta tela.]"
 
     # ===================== HUD estilo Jarvis: dados ao vivo e rápidos =====================
     def _sys_usage(self) -> dict:
@@ -8977,7 +8994,8 @@ class WebApi:
                 if not isinstance(c, dict):
                     continue
                 cid = re.sub(r"[^\w-]", "", str(c.get("id") or ""))[:40]
-                log_in = [{"r": "user" if m.get("r") == "user" else "kemy", "t": str(m.get("t") or "")[:20000]}
+                log_in = [{"r": "user" if m.get("r") == "user" else "kemy", "t": str(m.get("t") or "")[:20000],
+                           "d": "pc" if m.get("d") == "pc" else "cel"}
                           for m in (c.get("log") or [])[-400:] if isinstance(m, dict) and m.get("t")]
                 if not cid or not log_in:
                     continue
@@ -9013,7 +9031,7 @@ class WebApi:
             self._msg("sys", f"Sincronizei com o celular: {novas_msgs} mensagem(ns), {novas_mem} lembrança(s), "
                       f"{nt} tarefa(s), {ng} gasto(s), {nl} lembrete(s).", store=False)
         saida = [{"id": c.get("id"), "title": c.get("title") or "Conversa",
-                  "log": [{"r": m.get("r"), "t": m.get("t")} for m in (c.get("log") or [])[-120:]]}
+                  "log": [{"r": m.get("r"), "t": m.get("t"), "d": m.get("d") or "pc"} for m in (c.get("log") or [])[-120:]]}
                  for c in self.convos[:30] if c.get("log")]
         lim = time.time() - 70 * 86400   # gastos: só os ~2 últimos meses vão pro celular
         return {"convos": saida, "memories": list(self.memories or [])[-120:],
@@ -9802,6 +9820,9 @@ class WebApi:
         with lock:
             self._feed_seq = getattr(self, "_feed_seq", 0) + 1
             ev = dict(ev, seq=self._feed_seq, ts=time.time())
+            if ev.get("k") == "msg":   # conversa a que pertence: o celular põe na MESMA conversa (sincronia estilo Claude)
+                ev.setdefault("cid", getattr(self, "active_id", None))
+                ev.setdefault("d", getattr(self, "_origem", "pc"))
             fila = self.__dict__.setdefault("_feed_list", [])
             fila.append(ev)
             if len(fila) > 400:
@@ -10715,7 +10736,8 @@ class WebApi:
             except Exception:
                 pass
             try:
-                self._msg("user", f"📱 {text}")
+                self._origem = "cel"
+                self._msg("user", text)
                 chat, _ = self._process_direct(text)
                 return (chat or "Feito.").strip()
             except Exception as e:
@@ -10930,7 +10952,32 @@ class WebApi:
         self._render()
         self._js("clearChat()")
         for m in (it.get("log") if it else []) or []:
-            self._msg(m.get("r", "kemy"), m.get("t", ""), store=False)
+            self._msg(m.get("r", "kemy"), m.get("t", ""), store=False, dev=m.get("d") or "pc")
+
+    def usar_conversa_do_celular(self, cid: str, titulo: str = "") -> None:
+        """Pedido veio do celular: continua NA MESMA conversa que está aberta lá (cria aqui se ainda não existir)."""
+        cid = re.sub(r"[^\w-]", "", str(cid or ""))[:40]
+        if not cid or cid == self.active_id:
+            return
+        if not any(c.get("id") == cid for c in self.convos):
+            self.convos.insert(0, {"id": cid, "title": (str(titulo or "").strip() or "Conversa do celular")[:60],
+                                   "session_id": None, "project": str(self.workspace_root / f"projeto-{cid}"),
+                                   "log": [], "origem": "celular"})
+        self.active_id = cid
+        it = self._cur()
+        try:
+            self.api.session_id = it.get("session_id") if it else None
+        except Exception:
+            pass
+        self._save_convos()
+        try:
+            self._render()
+            self._js("clearChat()")
+            for m in (it.get("log") if it else []) or []:
+                self._js(f"addMsg({json.dumps(m.get('r', 'kemy'))},{json.dumps(m.get('t', ''))},null,"
+                         f"{json.dumps(m.get('d') or '' if m.get('r') == 'user' else '')})")
+        except Exception:
+            pass
 
     def delete_convo(self, cid: str) -> None:
         if self.busy:
@@ -12906,6 +12953,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
 
     # ----- nucleo -----
     def _handle(self, text: str) -> None:
+        # de onde veio (fica valendo até o próximo pedido — a resposta da IA roda depois, em outra linha)
+        self._origem = "cel" if getattr(self, "_from_mobile", False) else "pc"
         text = (text or "").strip()
         if not text:
             self._state("idle")

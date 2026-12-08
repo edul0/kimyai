@@ -49,6 +49,7 @@
  #rcbar{display:flex;gap:6px;padding:8px;overflow-x:auto;background:#121217;border-top:1px solid var(--line)}
  #rcbar button{flex:none;height:40px;min-width:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(157,123,255,.3);background:rgba(157,123,255,.08);color:#e6e0ff;font:600 13px inherit}
  #rckb{position:absolute;left:-1000px;opacity:0}
+.m.user .dev{margin-top:3px;font-size:10px;opacity:.65;text-align:right;letter-spacing:.3px}
 </style></head><body>
 <header>
  <button class="ib" onclick="abre('conv')" aria-label="Conversas">☰</button>
@@ -126,13 +127,15 @@ function atual(){var c=P.convos.find(function(x){return x.id===P.ativa;});if(!c)
 var log=document.getElementById("log");
 function el(t,c){var d=document.createElement(t);if(c)d.className=c;return d;}
 function md(s){var d=el("div");d.textContent=s;return d.innerHTML.replace(/\*\*(.+?)\*\*/g,"<b>$1</b>");}
-function bolha(r,t){var d=el("div","m "+(r==="user"?"user":r==="kemy"?"kemy":"sys"));d.innerHTML=md(t);log.appendChild(d);log.scrollTop=log.scrollHeight;return d;}
+function bolha(r,t,dev){var d=el("div","m "+(r==="user"?"user":r==="kemy"?"kemy":"sys"));d.innerHTML=md(t);
+  if(r==="user"&&dev==="pc"){var o=el("div","dev");o.textContent="no PC";d.appendChild(o);}   // escrito no PC (mesma conversa)
+  log.appendChild(d);log.scrollTop=log.scrollHeight;return d;}
 function render(){log.innerHTML="";var c=atual();
   if(!c.log.length){var v=el("div","vazio");var vb=el("b");vb.textContent=saudacao();v.appendChild(vb);
     v.appendChild(document.createTextNode("Como posso ajudar?"));var ch=el("div","chips");
     [["Tocar música","toca lofi pra estudar"],["Que horas são","que horas são"],["Me ajuda a planejar o dia","me ajuda a planejar meu dia"]].forEach(function(s){
       var b=el("button");b.textContent=s[0];b.onclick=function(){enviar(s[1]);};ch.appendChild(b);});v.appendChild(ch);log.appendChild(v);}
-  c.log.forEach(function(m){bolha(m.r,m.t);});listaConvs();status();}
+  c.log.forEach(function(m){bolha(m.r,m.t,m.d);});listaConvs();status();}
 function saudacao(){var h=new Date().getHours();return (h<12?"Bom dia":h<18?"Boa tarde":"Boa noite")+(P.trat?", "+P.trat:"")+".";}
 function listaConvs(){var l=document.getElementById("lista");l.innerHTML="";P.convos.forEach(function(c){var d=el("div","cv"+(c.id===P.ativa?" on":""));
   d.textContent=c.title||"Conversa";d.onclick=function(){P.ativa=c.id;salva();fecha();render();};l.appendChild(d);});}
@@ -142,14 +145,16 @@ function fecha(){document.querySelectorAll(".sheet").forEach(function(s){s.class
 var ocupado=false,pcOn=false;
 function status(txt){var s=document.getElementById("st");s.className=ocupado?"busy":(pcOn?"on":"");
   s.lastChild.textContent=txt||(ocupado?"pensando…":pcOn?"sincronizada com o PC":(P.fila.length?P.fila.length+" pedido(s) esperando o PC":"no celular"));}
-function add(r,t){var c=atual();c.log.push({r:r,t:t,ts:Date.now()});c.upd=Date.now();if(c.title==="Nova conversa"&&r==="user")c.title=t.slice(0,40);
+function add(r,t){var c=atual();c.log.push({r:r,t:t,ts:Date.now(),d:"cel"});c.upd=Date.now();if(c.title==="Nova conversa"&&r==="user")c.title=t.slice(0,40);
   c.log=c.log.slice(-400);salva();var v=log.querySelector(".vazio");if(v)v.remove();bolha(r,t);}
 function acts(itens){var a=el("div","acts");a.style.cssText="display:flex;flex-wrap:wrap;gap:7px";itens.forEach(function(it){var b=el("button");b.textContent=it[0];
   b.onclick=function(){a.remove();enviar(it[1]);};a.appendChild(b);});log.appendChild(a);log.scrollTop=log.scrollHeight;}
 
 /* ============ cérebro ============ */
 var porVoz=false;
-function responde(t){add("kemy",t);ultimaFoiVoz=porVoz;if(porVoz&&P.falar)N.speak(t.replace(/\*\*/g,"").slice(0,600));porVoz=false;}
+var tSyncRapido=0;
+function syncLogo(){if(!pcOn)return;clearTimeout(tSyncRapido);tSyncRapido=setTimeout(function(){if(!ocupado)sincronizar(false);},2500);}
+function responde(t){add("kemy",t);syncLogo();ultimaFoiVoz=porVoz;if(porVoz&&P.falar)N.speak(t.replace(/\*\*/g,"").slice(0,600));porVoz=false;}
 function norm(s){return (s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^\w ]+/g," ").replace(/\s+/g," ").trim();}
 /* ============ abrir apps NO CELULAR (qualquer jeito de pedir) ============ */
 var APPS=[
@@ -236,7 +241,8 @@ function sistema(){var d=new Date();return "Você é a Kemy, assistente pessoal 
 function resumoOutras(){return P.convos.filter(function(c){return c.id!==P.ativa&&c.log.length;}).slice(0,3).map(function(c){
   return "["+(c.title||"")+"] "+c.log.slice(-2).map(function(m){return m.t.slice(0,120);}).join(" / ");}).join(" | ");}
 async function pensar(){ocupado=true;status();var c=atual();
-  var msgs=[{role:"system",content:sistema()}].concat(c.log.slice(-16).map(function(m){return {role:m.r==="user"?"user":"assistant",content:m.t};}));
+  var msgs=[{role:"system",content:sistema()}].concat(c.log.slice(-16).map(function(m){
+    return {role:m.r==="user"?"user":"assistant",content:(m.r==="user"&&m.d==="pc"?"(escrito no PC) ":"")+m.t};}));
   var r=await chama("ai",[JSON.stringify(msgs),900]);ocupado=false;
   if(r.ok&&r.txt){var tx=r.txt.replace(/<think>[\s\S]*?<\/think>/g,"").trim(),ab=tx.match(/\[\[(abrir|tocar|pc):([^\]]{1,120})\]\]/);
     tx=tx.replace(/\[\[(abrir|tocar|pc):[^\]]*\]\]/g,"").trim();
@@ -311,16 +317,38 @@ function listas(txt,n){
   return false;}
 
 /* ============ PC: pedidos, fila e sincronização ============ */
+/* ============ conversa ÚNICA nos dois aparelhos (estilo Claude): o que acontece no PC aparece aqui ao vivo ============ */
+var feedSeq=null,feedOn=false,acompanhando=false;
+function dorme(ms){return new Promise(function(r){setTimeout(r,ms);});}
+function aplicaMsg(e){   // mensagem do PC -> mesma conversa aqui (sem duplicar o que já está)
+  if(e.k!=="msg"||!e.t||(e.r!=="user"&&e.r!=="kemy"))return false;
+  var cid=e.cid||P.ativa,c=P.convos.find(function(x){return x.id===cid;});
+  if(!c){c={id:cid,title:e.r==="user"?e.t.slice(0,40):"Conversa do PC",log:[],upd:0};P.convos.unshift(c);}
+  if(c.log.slice(-15).some(function(m){return m.r===e.r&&m.t===e.t;}))return false;
+  c.log.push({r:e.r,t:e.t,ts:Date.now(),d:e.d||"pc"});c.log=c.log.slice(-400);c.upd=Date.now();salva();
+  if(c.id===P.ativa){var v=log.querySelector(".vazio");if(v)v.remove();bolha(e.r,e.t,e.d||"pc");}else listaConvs();
+  return true;}
+async function feedLoop(){ if(feedOn)return; feedOn=true;
+  while(true){
+    if(!pcOn||acompanhando||document.hidden){await dorme(3000);continue;}
+    if(feedSeq===null){var r0=await chama("pc",["GET","/sync?since=0",""]);
+      try{feedSeq=JSON.parse(r0.body).seq||0;}catch(e){await dorme(5000);continue;}}
+    var r=await chama("pc",["GET","/sync?since="+feedSeq,""]);
+    if(r.st!==200){await dorme(5000);continue;}
+    try{var d=JSON.parse(r.body);if(!acompanhando){feedSeq=d.seq||feedSeq;(d.events||[]).forEach(aplicaMsg);}}catch(e){await dorme(3000);}}}
 async function acompanharPc(seq){   // mostra AO VIVO o que o PC vai respondendo (long-poll de ~20s)
-  var fim=Date.now()+180000,viuResposta=false;
+  var fim=Date.now()+180000,viuResposta=false;acompanhando=true;
+  try{
   while(Date.now()<fim){var r=await chama("pc",["GET","/sync?since="+seq,""]);if(r.st!==200)break;
-    var d={};try{d=JSON.parse(r.body);}catch(e){break;}seq=d.seq||seq;
+    var d={};try{d=JSON.parse(r.body);}catch(e){break;}seq=d.seq||seq;feedSeq=seq;
     (d.events||[]).forEach(function(e){
-      if(e.k==="msg"&&e.r==="kemy"&&e.t){add("kemy",e.t);viuResposta=true;if(ultimaFoiVoz&&P.falar)N.speak(e.t.replace(/\*\*/g,"").slice(0,600));}
+      if(e.k==="msg"&&e.r==="kemy"&&e.t){aplicaMsg(e);viuResposta=true;if(ultimaFoiVoz&&P.falar)N.speak(e.t.replace(/\*\*/g,"").slice(0,600));}
+      else if(e.k==="msg"&&e.r==="user")aplicaMsg(e);
       else if(e.k==="msg"&&e.r==="sys"&&e.t)bolha("sys",e.t);
       else if(e.k==="file")bolha("sys","Arquivo pronto no PC: "+e.name+" (abra pelo navegador do celular pra baixar)");
       else if(e.k==="acts"&&e.itens)actsPc(e.itens);});
     status(d.busy?"trabalhando no PC…":"");if(viuResposta&&!d.busy)break;}
+  }finally{acompanhando=false;}
   status();}
 function actsPc(itens){   // botões vindos do PC: o comando vai PRO PC (ex.: Pausar / Parar a Kemy no PC)
   var a=el("div","acts");a.style.cssText="display:flex;flex-wrap:wrap;gap:7px";
@@ -329,21 +357,21 @@ function actsPc(itens){   // botões vindos do PC: o comando vai PRO PC (ex.: Pa
   log.appendChild(a);log.scrollTop=log.scrollHeight;}
 async function pedirAoPc(txt){ocupado=true;status("fazendo no PC…");
   var r0=await chama("pc",["GET","/sync?since=0",""]);var seq0=0;try{seq0=JSON.parse(r0.body).seq||0;}catch(e){}
-  var r=await chama("pc",["POST","/ask",JSON.stringify({text:txt})]);ocupado=false;
+  var r=await chama("pc",["POST","/ask",JSON.stringify({text:txt,cid:P.ativa,title:atual().title})]);ocupado=false;
   if(r.st!==200){P.fila.push({t:txt,ts:Date.now()});salva();responde("Não consegui falar com o PC agora — coloquei na fila.");status();return;}
   var d={};try{d=JSON.parse(r.body);}catch(e){}
   if(d.error){responde(d.error);status();return;}
   bolha("sys","Fazendo no PC…");ultimaFoiVoz=porVoz;porVoz=false;await acompanharPc(seq0);}
 async function sincronizar(manual){var info=JSON.parse(N.pcInfo()||"{}");if(!info.url){pcOn=false;status();if(manual)responde("Pareie com o PC em ⚙ primeiro.");return;}
-  var corpo={convos:P.convos.map(function(c){return {id:c.id,title:c.title,log:c.log.slice(-200).map(function(m){return {r:m.r,t:m.t};})};}),memories:P.memNovas,
+  var corpo={convos:P.convos.map(function(c){return {id:c.id,title:c.title,log:c.log.slice(-200).map(function(m){return {r:m.r,t:m.t,d:m.d||"cel"};})};}),memories:P.memNovas,
     tarefas:P.tarefas,gastos:P.gastos,lembretes:(P.lembretes||[]).filter(function(l){return l.ts>Date.now();})};
   var r=await chama("pc",["POST","/m/sync",JSON.stringify(corpo)]);
   if(r.st!==200){pcOn=false;status();if(manual)responde(r.st===401?"O PC desconectou este celular — pareie de novo em ⚙.":"PC fora do alcance agora (mesmo Wi-Fi?).");return;}
   pcOn=true;var d={};try{d=JSON.parse(r.body);}catch(e){return;}
   (d.convos||[]).forEach(function(pc){var c=P.convos.find(function(x){return x.id===pc.id;});
-    if(!c){P.convos.push({id:pc.id,title:pc.title,log:(pc.log||[]).map(function(m){return {r:m.r,t:m.t,ts:0};}),upd:0});return;}
+    if(!c){P.convos.push({id:pc.id,title:pc.title,log:(pc.log||[]).map(function(m){return {r:m.r,t:m.t,ts:0,d:m.d||"pc"};}),upd:0});return;}
     var vistos={};c.log.forEach(function(m){vistos[m.r+"\u0001"+m.t]=1;});
-    (pc.log||[]).forEach(function(m){if(!vistos[m.r+"\u0001"+m.t]){c.log.push({r:m.r,t:m.t,ts:Date.now()});vistos[m.r+"\u0001"+m.t]=1;}});});
+    (pc.log||[]).forEach(function(m){if(!vistos[m.r+"\u0001"+m.t]){c.log.push({r:m.r,t:m.t,ts:Date.now(),d:m.d||"pc"});vistos[m.r+"\u0001"+m.t]=1;}});});
   if(d.memories)P.mem=Array.from(new Set(d.memories.concat(P.mem))).slice(-200);
   if(Array.isArray(d.tarefas))P.tarefas=d.tarefas.filter(function(x){return x&&x.id&&x.txt;}).slice(-300);
   if(Array.isArray(d.gastos)){var mine=P.gastos.filter(function(g){return !d.gastos.some(function(x){return x.id===g.id;});});
@@ -424,5 +452,5 @@ function setClap(on){P.clap=on;salva();N.setClap(!!on);}
 
 document.getElementById("f").addEventListener("submit",function(e){e.preventDefault();var i=document.getElementById("t");enviar(i.value);i.value="";});
 render();if(P.clap)N.setClap(true);
-try{var hj=new Date().toDateString();if(localStorage.getItem("kemy_upd")!==hj){localStorage.setItem("kemy_upd",hj);setTimeout(function(){verAtualizacao(true);},4000);}}catch(e){}sincronizar(false);setInterval(function(){sincronizar(false);},60000);
+try{var hj=new Date().toDateString();if(localStorage.getItem("kemy_upd")!==hj){localStorage.setItem("kemy_upd",hj);setTimeout(function(){verAtualizacao(true);},4000);}}catch(e){}sincronizar(false);setInterval(function(){sincronizar(false);},60000);feedLoop();
 </script></body></html>

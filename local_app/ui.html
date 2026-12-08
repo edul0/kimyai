@@ -1058,6 +1058,8 @@
   .cuban .cudot{width:9px;height:9px;border-radius:50%;background:#9d7bff;animation:jvBreath 1s ease-in-out infinite;flex:none}
   .cuban button{border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:#fff;border-radius:9px;padding:6px 12px;font:700 12px inherit;cursor:pointer;flex:none}
   .cuban .cus{background:#b42318;border-color:transparent}
+  .msg.user .dev{margin-top:4px;font-size:10.5px;letter-spacing:.3px;opacity:.6;text-align:right}
+  .msg.user .dev::before{content:"";display:inline-block;width:6px;height:9px;margin-right:5px;border:1.2px solid currentColor;border-radius:2px;vertical-align:-1px}
 </style>
 </head>
 <body class="idle">
@@ -1524,11 +1526,12 @@
         +'<pre>'+b.c+'</pre></div>'; });
     return esc;
   }
-  function addMsg(role,text,save){
+  function addMsg(role,text,save,dev){
     killWelcome();
     const c=document.getElementById("chat");
     const d=document.createElement("div"); d.className="msg "+role;
     if(role==="kemy"){ d.innerHTML=mdRender(text); } else { d.textContent=text; }
+    if(role==="user"&&dev==="cel"){const o=document.createElement("div");o.className="dev";o.textContent="pelo celular";d.appendChild(o);}
     if(save){const s=document.createElement("div");s.className="save";s.textContent="💾 "+save;d.appendChild(s);}
     if(role==="kemy"||role==="user"){ addCopyBtn(d,text); }
     c.appendChild(d); c.scrollTop=c.scrollHeight;
