@@ -11,6 +11,7 @@ android {
         minSdk 24
         targetSdk 34
         // número de versão vem do CI (cada build maior que a anterior) -> o app sabe quando há atualização
+        // versão vem do número do build no CI (-Pvc); assinatura fixa via segredos KEMY_KEYSTORE_*
         versionCode((project.findProperty("vc") ?: "2").toString().toInteger())
         versionName "2." + (project.findProperty("vc") ?: "0")
     }
