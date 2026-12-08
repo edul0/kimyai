@@ -5960,6 +5960,7 @@ class KemyRTC:
         @pc.on("connectionstatechange")
         async def _estado():
             if pc.connectionState in ("failed", "closed", "disconnected"):
+                rtc.entrada({"t": "soltar"})
                 await pc.close()
                 self.pcs.discard(pc)
 
@@ -6226,10 +6227,26 @@ var posPend=null,movEnv=false;
 function enviaPos(){ if(canal()&&posPend){var q=posPend;posPend=null;dc.send(JSON.stringify({t:"move",x:q.x,y:q.y}));return;}
   if(movEnv||!posPend)return; movEnv=true; var p=posPend; posPend=null;
   fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify({t:"move",x:p.x,y:p.y})}).catch(function(){}).then(function(){movEnv=false;enviaPos();});}
-toq.addEventListener("mousemove",function(e){if(ehToque)return;var p=abs(e.clientX,e.clientY);CUR.x=p.x;CUR.y=p.y;desenhaCursor();
+/* ---------- modo jogo (outro PC): mouse travado na tela, movimento cru, teclas seguradas ---------- */
+var JOGO=false,mr={dx:0,dy:0},mrPend=false;
+function codigoJogo(e){var c=e.code||"";
+  if(/^Key[A-Z]$/.test(c))return c.slice(3).toLowerCase(); if(/^Digit\\d$/.test(c))return c.slice(5); if(/^F\\d{1,2}$/.test(c))return c.toLowerCase();
+  return {Space:"space",ShiftLeft:"shift",ShiftRight:"shift",ControlLeft:"ctrl",ControlRight:"ctrl",AltLeft:"alt",Tab:"tab",Enter:"enter",
+    Backspace:"backspace",ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",CapsLock:"capslock"}[c]||null;}
+function entraJogo(){if(ehToque||!toq.requestPointerLock)return;try{var r=toq.requestPointerLock({unadjustedMovement:true});if(r&&r.catch)r.catch(function(){toq.requestPointerLock();});}catch(x){toq.requestPointerLock();}}
+document.addEventListener("pointerlockchange",function(){JOGO=document.pointerLockElement===toq;
+  status(JOGO?"modo jogo · Esc sai":"ao vivo",true);st.style.opacity=1;$("cur").style.display=JOGO?"none":"";if(!JOGO)ev({t:"soltar"});});
+window.addEventListener("blur",function(){if(JOGO)ev({t:"soltar"});});
+function enviaMr(){mrPend=false;if(!mr.dx&&!mr.dy)return;ev({t:"mrel",dx:mr.dx,dy:mr.dy});mr={dx:0,dy:0};}
+toq.addEventListener("mousemove",function(e){if(!JOGO)return;mr.dx+=e.movementX||0;mr.dy+=e.movementY||0;
+  if(!mrPend){mrPend=true;requestAnimationFrame(enviaMr);}});
+document.addEventListener("keyup",function(e){if(!JOGO)return;e.preventDefault();var c=codigoJogo(e);if(c)ev({t:"ku",k:c});});
+toq.addEventListener("mousemove",function(e){if(ehToque||JOGO)return;var p=abs(e.clientX,e.clientY);CUR.x=p.x;CUR.y=p.y;desenhaCursor();
   posPend=p;enviaPos();});
-toq.addEventListener("mousedown",function(e){e.preventDefault();if(ehToque)return;ev(Object.assign({t:"down",b:e.button===2?"right":"left"},abs(e.clientX,e.clientY)));});
-toq.addEventListener("mouseup",function(e){e.preventDefault();if(ehToque)return;ev(Object.assign({t:"up",b:e.button===2?"right":"left"},abs(e.clientX,e.clientY)));});
+toq.addEventListener("mousedown",function(e){e.preventDefault();if(ehToque)return;var b=e.button===2?"right":"left";
+  ev(JOGO?{t:"down",b:b}:Object.assign({t:"down",b:b},abs(e.clientX,e.clientY)));});
+toq.addEventListener("mouseup",function(e){e.preventDefault();if(ehToque)return;var b=e.button===2?"right":"left";
+  ev(JOGO?{t:"up",b:b}:Object.assign({t:"up",b:b},abs(e.clientX,e.clientY)));});
 toq.addEventListener("contextmenu",function(e){e.preventDefault();});
 toq.addEventListener("wheel",function(e){e.preventDefault();ev({t:"scroll",dy:-e.deltaY});},{passive:false});
 var MAPA={Enter:"enter",Backspace:"backspace",Tab:"tab",Escape:"esc",ArrowLeft:"left",ArrowRight:"right",ArrowUp:"up",ArrowDown:"down",
@@ -6243,6 +6260,7 @@ function teclaDe(e){ if(MAPA[e.key])return MAPA[e.key];
 var kbpc=$("kb");
 if(!ehToque){toq.addEventListener("mousedown",function(){setTimeout(function(){kbpc.focus({preventScroll:true});},0);});setTimeout(function(){kbpc.focus();},300);}
 document.addEventListener("keydown",function(e){
+  if(JOGO){e.preventDefault();if(e.repeat)return;var cj=codigoJogo(e);if(cj)ev({t:"kd",k:cj});return;}
   if(ehToque&&document.activeElement===kbpc)return;   // celular: o campo cuida
   if(["Control","Shift","Alt","Meta","AltGraph","Dead"].indexOf(e.key)>=0)return;
   var mods=[];if(e.ctrlKey&&!e.getModifierState("AltGraph"))mods.push("ctrl");if(e.altKey&&!e.getModifierState("AltGraph"))mods.push("alt");if(e.metaKey)mods.push("win");
@@ -6297,7 +6315,8 @@ ATALHOS.forEach(function(a){var b=document.createElement("button");b.innerHTML=a
   b.onclick=function(){k(a[2]);};g.appendChild(b);});
 [["Colar no PC","texto do celular",function(){var t=prompt("Cole aqui o texto pra mandar pro PC:");if(t)ev({t:"clip",s:t,colar:true});}],
  ["Copiar do PC","o que copiou lá",function(){if(CLIP_PC)copiaNoCel(CLIP_PC);else alert("Copie algo no PC primeiro (Ctrl+C).");}],
- ["Trocar tela","outro monitor",function(){ev({t:"monitor"});vibra();},"bmon"]
+ ["Trocar tela","outro monitor",function(){ev({t:"monitor"});vibra();},"bmon"],
+ ["Modo jogo","mouse travado · Esc sai",function(){g.classList.remove("aberta");$("batal").classList.remove("on");entraJogo();},ehToque?"bjogo":""]
 ].forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+"<span>"+a[1]+"</span>";b.onclick=a[2];
   if(a[3]){b.id=a[3];b.style.display="none";}g.appendChild(b);});
 $("clipb").onclick=function(){copiaNoCel(CLIP_PC);$("clipt").style.display="none";};
@@ -9340,6 +9359,26 @@ class WebApi:
     # teclas "estendidas": sem essa marca o Windows confunde setas/Home/End com o teclado numérico
     _RC_EXT = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5D, 0x2C, 0x90, 0xAD, 0xAE, 0xAF, 0xB3}
 
+    def _rc_tecla(self, u, vk: int, desce: bool) -> None:
+        """Tecla com o código físico (scan code) junto: jogos (DirectInput/raw input) leem esse, não o VK."""
+        try:
+            sc = int(u.MapVirtualKeyW(vk, 0)) & 0xFF
+        except Exception:
+            sc = 0
+        u.keybd_event(vk, sc, (0x0001 if vk in self._RC_EXT else 0) | (0 if desce else 0x0002), 0)
+
+    def rc_soltar_tudo(self) -> None:
+        """Solta toda tecla segurada e os botões do mouse (conexão caiu no meio de um jogo = nada preso no PC)."""
+        if os.name != "nt":
+            return
+        import ctypes
+        u = ctypes.windll.user32
+        for vk in list(self.__dict__.get("_rc_presas", ())):
+            self._rc_tecla(u, vk, False)
+        self.__dict__["_rc_presas"] = set()
+        for up in (0x0004, 0x0010, 0x0040):
+            u.mouse_event(up, 0, 0, 0, 0)
+
     def _rc_vk(self, nome: str):
         """Nome de tecla -> lista de VKs (um caractere qualquer usa o layout do teclado: '/', ';', 'ç'...)."""
         n = str(nome).lower()
@@ -9599,9 +9638,29 @@ class WebApi:
             if not vks:
                 return False
             for vk in vks:
-                u.keybd_event(vk, 0, 0x0001 if vk in self._RC_EXT else 0, 0)
+                self._rc_tecla(u, vk, True)
             for vk in reversed(vks):
-                u.keybd_event(vk, 0, (0x0001 if vk in self._RC_EXT else 0) | 0x0002, 0)
+                self._rc_tecla(u, vk, False)
+        elif t in ("kd", "ku"):   # modo jogo: tecla SEGURADA (W/A/S/D...) até soltar
+            vk = self._RC_VK.get(str(ev.get("k", "")).lower())
+            if not vk:
+                return False
+            presas = self.__dict__.setdefault("_rc_presas", set())
+            if t == "kd":
+                presas.add(vk)
+            else:
+                presas.discard(vk)
+            self._rc_tecla(u, vk, t == "kd")
+        elif t == "mrel":   # modo jogo: movimento cru do mouse (câmera de jogo; não usa posição absoluta)
+            try:
+                dx = int(max(-800, min(800, float(ev.get("dx", 0)))))
+                dy = int(max(-800, min(800, float(ev.get("dy", 0)))))
+            except (TypeError, ValueError):
+                return False
+            if dx or dy:
+                u.mouse_event(0x0001, dx, dy, 0, 0)
+        elif t == "soltar":   # saiu do modo jogo / perdeu o foco: nada fica preso
+            self.rc_soltar_tudo()
         elif t == "clip":   # celular mandou texto pra área de transferência do PC (e cola, se pediu)
             txt = str(ev.get("s", ""))[:20000]
             if not txt or not self._clip_set(txt):

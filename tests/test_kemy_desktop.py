@@ -605,6 +605,23 @@ class RemotoEntradaTests(Base):
             o.rc_input({"t": "monitor"})
             self.assertEqual(o._rc_mon_idx, 0)
 
+    def test_modo_jogo_teclas_seguradas_e_mouse_cru(self):
+        o = novo_app(self.cfg)
+        ct = um.MagicMock()
+        u = ct.windll.user32
+        u.MapVirtualKeyW.return_value = 0x11   # scan code do W
+        with um.patch.object(K.os, "name", "nt"), um.patch.dict("sys.modules", {"ctypes": ct}):
+            self.assertTrue(o.rc_input({"t": "kd", "k": "w"}))
+            u.keybd_event.assert_called_with(0x57, 0x11, 0, 0)          # desce com scan code
+            self.assertEqual(o._rc_presas, {0x57})
+            self.assertFalse(o.rc_input({"t": "kd", "k": "rm -rf"}))
+            self.assertTrue(o.rc_input({"t": "mrel", "dx": 12, "dy": -99999}))
+            u.mouse_event.assert_called_with(0x0001, 12, -800, 0, 0)
+            self.assertTrue(o.rc_input({"t": "soltar"}))   # caiu a conexão: solta W e botões
+            self.assertIn(um.call(0x57, 0x11, 0x0002, 0), u.keybd_event.call_args_list)
+            self.assertEqual(o._rc_presas, set())
+            u.mouse_event.assert_any_call(0x0004, 0, 0, 0, 0)
+
     def test_aviso_de_janela_admin(self):
         o = novo_app(self.cfg)
         o._eh_admin = lambda: False
@@ -740,7 +757,8 @@ class VideoRemotoTests(Base):
         self.assertGreaterEqual(res["quadros"], 10)
         self.assertEqual(res["tam"], (1280, 720))
         self.assertGreaterEqual(res["som"], 5, "som do PC tem que chegar junto (silêncio quando não há áudio)")
-        self.assertEqual(ev, [{"t": "click", "b": "left"}])
+        self.assertEqual(ev[0], {"t": "click", "b": "left"})
+        self.assertTrue(all(e == {"t": "soltar"} for e in ev[1:]), "depois do clique, só o soltar-tudo ao fechar")
         self.assertTrue(any("vídeo" in a for a in avisos), "só assistir também tem que acender o aviso no PC")
 
 
