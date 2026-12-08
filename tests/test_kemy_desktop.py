@@ -916,6 +916,19 @@ class AtualizacaoTests(Base):
     def test_pasta_gravavel(self):
         self.assertTrue(K.pasta_gravavel(self.cfg))
 
+    def test_modelo_live2d_zipado(self):
+        import zipfile
+        zp = self.cfg / "miku.zip"
+        with zipfile.ZipFile(zp, "w") as zf:
+            zf.writestr("Modelo/modelo.model3.json", "{}")
+            zf.writestr("Modelo/tex/t.png", "x")
+            zf.writestr("../../fora.txt", "mal")
+        m = K.extrair_modelo_live2d(zp)
+        self.assertEqual(m.name, "modelo.model3.json")
+        self.assertTrue((m.parent / "tex" / "t.png").is_file())
+        self.assertFalse((m.parents[2] / "fora.txt").exists())
+        self.assertIsNone(K.extrair_modelo_live2d(self.cfg / "nao_existe.zip"))
+
 
 class VozTests(unittest.TestCase):
     def test_proxima_frase_gerada_enquanto_a_atual_toca(self):

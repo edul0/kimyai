@@ -1060,6 +1060,33 @@
   .cuban .cus{background:#b42318;border-color:transparent}
   .msg.user .dev{margin-top:4px;font-size:10.5px;letter-spacing:.3px;opacity:.6;text-align:right}
   .msg.user .dev::before{content:"";display:inline-block;width:6px;height:9px;margin-right:5px;border:1.2px solid currentColor;border-radius:2px;vertical-align:-1px}
+
+  /* ===== VISUAL LIMPO (padrão): menos coisa na tela, a Kemy no centro. "Visual completo" no menu volta tudo. ===== */
+  html.limpo .jv-panel,html.limpo .jv-clock,html.limpo .jv-date,html.limpo .cy-ring,html.limpo .cy-corners,
+  html.limpo .cy-scan,html.limpo .cy-tag,html.limpo .statelbl,html.limpo .topcontext,html.limpo .aihealth,
+  html.limpo .top .iconbtn.extra,html.limpo .sd-wh,html.limpo .sd-tx,html.limpo .sd-tool .chev{display:none!important}
+  html.limpo .top{border-bottom-color:transparent!important;background:transparent!important}
+  html.limpo .main{background:radial-gradient(1200px 600px at 50% -10%,rgba(157,123,255,.07),transparent 60%),var(--bg,#0b0b0f)!important}
+  html.limpo .sd-work{display:flex!important;flex-direction:row!important;gap:6px;justify-content:flex-start;border-top:0!important;padding-top:8px!important}
+  html.limpo .sd-tool{width:auto!important;padding:8px!important;border-radius:10px!important}
+  html.limpo .cyber-frame{background:none!important;border:0!important;box-shadow:none!important;clip-path:none!important;animation:none!important}
+  html.limpo .main:not(:has(#chat .msg)) .stage{padding-top:9vh!important}
+  html.limpo .main:not(:has(#chat .msg)) .stage .avatar,html.limpo .main:not(:has(#chat .msg)) .stage .avatar.has-chibi{width:176px!important;height:176px!important}
+  html.limpo .main:not(:has(#chat .msg)) .stage .l2dwrap{width:300px!important;height:340px!important}
+  html.limpo .welcome::before{display:none!important}
+  html.limpo .main:not(:has(#chat .msg)) .stage{padding-top:14vh!important;margin-bottom:0!important}
+  html.limpo .main:not(:has(#chat .msg)) .chat{justify-content:flex-start!important}
+  html.limpo .welcome{margin:18px auto auto!important;padding-top:0!important}
+  html.limpo .welcome h2{font-size:26px!important}
+  html.limpo .composer{max-width:760px!important;border-radius:22px!important;background:rgba(255,255,255,.035)!important;
+    border:1px solid rgba(255,255,255,.08)!important;box-shadow:0 18px 50px rgba(0,0,0,.35)!important}
+  html.limpo .composer .send{border-radius:14px!important}
+  html.limpo .toggles .tg.conv,html.limpo .toggles .tg.auto,html.limpo .toggles .tg.boost,html.limpo .toggles .tg.mute{display:none!important}
+  html.limpo.modos .toggles .tg.conv,html.limpo.modos .toggles .tg.auto,html.limpo.modos .toggles .tg.boost,html.limpo.modos .toggles .tg.mute{display:inline-flex!important}
+  .tg.maisModos{display:none}
+  html.limpo .tg.maisModos{display:inline-flex}
+  html.limpo .toggles .seg{background:transparent!important;border:0!important}
+  html.limpo .chat .msg{box-shadow:none!important}
 </style>
 </head>
 <body class="idle">
@@ -1091,13 +1118,13 @@
           <span class="aihealth-copy"><b id="aiHealthTitle">Verificando IAs…</b><small id="aiHealthDetail">Provedores e fallback</small></span>
         </button>
         <span class="sp"></span>
-        <button class="iconbtn" onclick="api('git_undo')" title="Desfazer a última alteração do projeto">
+        <button class="iconbtn extra" onclick="api('git_undo')" title="Desfazer a última alteração do projeto">
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4 12l5 5"/><path d="M5 12h8a6 6 0 0 1 6 6"/></svg><span class="lab">Desfazer</span>
         </button>
-        <button class="iconbtn" onclick="openActivity()" title="Ver modelos, comandos, testes e arquivos">
+        <button class="iconbtn extra" onclick="openActivity()" title="Ver modelos, comandos, testes e arquivos">
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg><span class="lab">Atividade</span>
         </button>
-        <button class="iconbtn" onclick="openArtifacts()" title="Abrir documentos, slides, PDFs e imagens">
+        <button class="iconbtn extra" onclick="openArtifacts()" title="Abrir documentos, slides, PDFs e imagens">
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 12h8M8 16h5"/></svg><span class="lab">Artefatos</span>
         </button>
         <button class="iconbtn" onclick="api('see_screen')" title="A Kemy olha sua tela"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>Ver tela</button>
@@ -1114,8 +1141,12 @@
             <button onclick="api('preview');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg><span class="mn-tx"><b class="lab">Ver o site</b><small>prévia ao vivo</small></span></button>
             <button onclick="api('deploy_site');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v13"/><path d="M6 8l6-6 6 6"/><path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg><span class="mn-tx"><b class="lab">Publicar</b><small>coloca o site no ar</small></span></button>
             <button onclick="api('list_versions');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span class="mn-tx"><b class="lab">Versões</b><small>linha do tempo e desfazer</small></span></button>
+            <button onclick="api('git_undo');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4 12l5 5"/><path d="M5 12h8a6 6 0 0 1 6 6"/></svg><span class="mn-tx"><b class="lab">Desfazer</b><small>última alteração do projeto</small></span></button>
+            <button onclick="openActivity();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg><span class="mn-tx"><b class="lab">Atividade</b><small>modelos, comandos e testes</small></span></button>
+            <button onclick="openArtifacts();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="mn-tx"><b class="lab">Artefatos</b><small>documentos, slides e imagens</small></span></button>
             <div class="menulbl">Kemy</div>
             <button onclick="setL2DModel();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/><path d="M18 3l3 3-3 3"/></svg><span class="mn-tx"><b class="lab">Avatar</b><small>trocar a personagem</small></span></button>
+            <button onclick="toggleVisual();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M9 20V9"/></svg><span class="mn-tx"><b class="lab" id="visLab">Visual completo</b><small>painéis de sistema, relógio e HUD</small></span></button>
             <button onclick="openVoice();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/></svg><span class="mn-tx"><b class="lab">Voz</b><small>timbre e velocidade</small></span></button>
             <button onclick="api('me_panel');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span class="mn-tx"><b class="lab">Memória</b><small>o que ela sabe de você</small></span></button>
             <div class="menulbl">Conexões</div>
@@ -1250,6 +1281,7 @@
             <button class="tg boost on" id="tgBoost" onclick="cycleProfile()" title="Alternar velocidade e profundidade"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg><span class="lab">Equilibrado</span></button>
           </div>
           <button class="tg mute" onclick="api('stop_speak')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 3 9 3 15 6 15 11 19" fill="currentColor"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>Silenciar</button>
+          <button class="tg maisModos" onclick="document.documentElement.classList.toggle('modos')" title="Modos: conversa, auto, velocidade, silenciar"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/><circle cx="15" cy="17" r="2.2" fill="currentColor"/></svg><span class="lab">Modos</span></button>
         </div>
       </div>
     </section>
@@ -2059,6 +2091,12 @@
   function doUpdate(){ addMsg("sys","Procurando atualização…"); api('check_update'); }
   function setUpdate(av){ const b=document.getElementById("updBadge"); if(b)b.style.display=av?"block":"none";
     const it=document.querySelector("#updItem .lab"); if(it)it.textContent=av?"Nova versão!":"Atualizar"; }
+  function toggleVisual(){ var h=document.documentElement, on=!h.classList.contains('limpo');
+    h.classList.toggle('limpo',on); try{localStorage.setItem('kemyLimpo',on?'on':'off');}catch(e){}
+    var l=document.getElementById('visLab'); if(l) l.textContent=on?'Visual completo':'Visual limpo'; }
+  (function(){ var on=true; try{on=localStorage.getItem('kemyLimpo')!=='off';}catch(e){}
+    document.documentElement.classList.toggle('limpo',on);
+    document.addEventListener('DOMContentLoaded',function(){var l=document.getElementById('visLab'); if(l) l.textContent=on?'Visual completo':'Visual limpo';}); })();
   function toggleMenu(){ document.getElementById("menu").classList.toggle("open"); }
   function closeMenu(){ document.getElementById("menu").classList.remove("open"); }
   document.addEventListener("click",function(e){ var w=document.querySelector(".menuwrap");

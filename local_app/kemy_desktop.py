@@ -965,6 +965,27 @@ def explicar_falha_update(res: str) -> str:
     return "motivo desconhecido"
 
 
+def extrair_modelo_live2d(zp: Path) -> Path | None:
+    """Descompacta um modelo Live2D zipado (como vem do Booth/nizima) num TEMP e devolve o .model3.json.
+    Protegido: ignora caminhos que tentam sair da pasta (zip slip) e zips grandes demais."""
+    try:
+        destino = Path(tempfile.mkdtemp(prefix="kemy_l2d_"))
+        base = destino.resolve()
+        with zipfile.ZipFile(zp) as zf:
+            infos = zf.infolist()
+            if len(infos) > 3000 or sum(i.file_size for i in infos) > 300 * 1024 * 1024:
+                return None
+            for i in infos:
+                alvo = (destino / i.filename).resolve()
+                if base not in alvo.parents and alvo != base:
+                    continue
+                zf.extract(i, destino)
+        achados = sorted(destino.rglob("*.model3.json"), key=lambda p: len(p.parts))
+        return achados[0] if achados else None
+    except Exception:
+        return None
+
+
 def unblock_bundle() -> None:
     """Remove o 'Mark of the Web' (Zone.Identifier) das DLLs do bundle.
 
@@ -12495,7 +12516,7 @@ class WebApi:
         copia a PASTA do modelo pra dela (texturas, física, movimentos) e passa a usá-lo."""
         try:
             res = self.window.create_file_dialog(webview_open_dialog(),
-                                                 file_types=("Modelo Live2D (*.model3.json)", "Todos (*.*)"))
+                                                 file_types=("Modelo Live2D (*.model3.json;*.zip)", "Todos (*.*)"))
         except Exception:
             try:
                 res = self.window.create_file_dialog(webview_open_dialog())
@@ -12504,6 +12525,8 @@ class WebApi:
         if not res:
             return
         src = Path(res[0] if isinstance(res, (list, tuple)) else res)
+        if src.suffix.lower() == ".zip":
+            src = extrair_modelo_live2d(src) or src   # modelo baixado zipado: descompacta e acha o .model3.json
         if not src.name.lower().endswith(".model3.json"):
             self._msg("kemy", "Esse não é um modelo Live2D. Escolhe o arquivo que termina em .model3.json "
                       "(fica dentro da pasta do modelo que você baixou e descompactou). Modelos antigos "
@@ -18106,6 +18129,15 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 self._msg("sys", "Update automatico so no .exe. Abrindo a pagina de Releases…", store=False)
                 webbrowser.open(RELEASES_URL)
                 return
+            if os.name == "nt" and not pasta_gravavel(EXE_DIR):
+                # pasta protegida (ex.: Arquivos de Programas). Não roda nada como admin (seria inseguro):
+                # explica e marca o sha como tentado pra não ficar em loop.
+                for _ in range(2):
+                    registrar_tentativa_update(remote or "?")
+                self._msg("sys", f"⚠️ Não consigo atualizar: a pasta da Kemy ({EXE_DIR}) é protegida pelo Windows. "
+                          "Mova a pasta da Kemy pra Documentos ou Downloads (fora de Arquivos de Programas) "
+                          "e abra de lá — daí ela se atualiza sozinha.", store=False)
+                return
             self._msg("sys", f"⬇ Baixando atualizacao {remote[:7] or ''} (~120MB)… pode levar 1-2 min.", store=False)
             tmp = Path(tempfile.mkdtemp(prefix="kemy_upd_"))
             zp = tmp / "u.zip"
@@ -18173,17 +18205,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             script = script_update(app, str(new_dir), str(bak_dir), str(tmp), pid, sha_novo[:7],
                                    str(_update_resultado_file()), str(config_dir() / "kemy_update_log.txt"), ver_rel)
             bat.write_text(script, encoding="utf-8")
-            if os.name == "nt" and not pasta_gravavel(EXE_DIR):
-                # pasta protegida (ex.: Arquivos de Programas): roda a troca com permissão de admin (1 pedido do Windows)
-                self._msg("sys", "🔐 A pasta da Kemy é protegida — o Windows vai pedir permissão pra atualizar.", store=False)
-                import ctypes
-                ok = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", f'/c "{bat}"', None, 0)
-                if int(ok) <= 32:
-                    self._msg("sys", "Sem permissão do Windows, não deu pra atualizar. Tente de novo ou mova a pasta "
-                              "da Kemy pra fora de Arquivos de Programas.", store=False)
-                    return
-            else:
-                subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x00000008)
+            subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x00000008)
             self._msg("sys", f"🔄 Atualizando na mesma pasta e reiniciando… (tentativa {n})", store=False)
             time.sleep(0.6)
             os._exit(0)
