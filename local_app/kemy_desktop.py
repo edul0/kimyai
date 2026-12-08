@@ -23,6 +23,8 @@ import subprocess
 import sys
 import tempfile
 import base64
+import hashlib
+import zlib
 import datetime
 import random
 import threading
@@ -6026,9 +6028,11 @@ class KemyRTC:
 
         h264.H264Encoder._encode_frame = _encode_frame
 
-    def oferta(self, sdp: str, tipo: str, largura: int, valido=lambda: True, quem: str = "vídeo", timeout: float = 15):
+    def oferta(self, sdp: str, tipo: str, largura: int, valido=lambda: True, quem: str = "vídeo", timeout: float = 15,
+               ice: bool = False):
         import asyncio
-        return asyncio.run_coroutine_threadsafe(self._oferta(sdp, tipo, largura, valido, quem), self.loop).result(timeout)
+        return asyncio.run_coroutine_threadsafe(self._oferta(sdp, tipo, largura, valido, quem, ice),
+                                                self.loop).result(timeout)
 
     @staticmethod
     def _so_h264(sdp: str) -> str:
@@ -6059,7 +6063,7 @@ class KemyRTC:
             out.append(l)
         return "\r\n".join(out)
 
-    async def _oferta(self, sdp, tipo, largura, valido, quem="vídeo"):
+    async def _oferta(self, sdp, tipo, largura, valido, quem="vídeo", ice=False):
         sdp = self._so_h264(sdp)
         import asyncio
         import fractions
@@ -6135,7 +6139,11 @@ class KemyRTC:
                 fr.sample_rate, fr.pts, fr.time_base = 48000, self._n, fractions.Fraction(1, 48000)
                 return fr
 
-        pc = RTCPeerConnection()
+        if ice:   # pela internet: STUN descobre o endereço público pra ligação direta
+            from aiortc import RTCConfiguration, RTCIceServer
+            pc = RTCPeerConnection(RTCConfiguration(iceServers=[RTCIceServer(urls=RELAY_STUN)]))
+        else:
+            pc = RTCPeerConnection()
         self.pcs.add(pc)
         rtc.largura = largura
 
@@ -6410,8 +6418,41 @@ document.addEventListener("DOMContentLoaded",function(){$("admb").onclick=functi
   if(dc&&dc.readyState==="open")dc.send(JSON.stringify({t:"admin"}));
   $("admt").textContent="Reabrindo a Kemy como administradora…";$("admb").style.display="none";
   setTimeout(function(){location.reload();},6000);};});
+var NET=location.hostname==="appassets.androidplatform.net",RELAY=localStorage.getItem("kemy_relay")||"",NTFY="https://ntfy.sh/";
+var STUN=[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]}];
+function _u8(s){return new TextEncoder().encode(s);}
+function _b64u(b){var s="",a=new Uint8Array(b);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);
+  return btoa(s).split("+").join("-").split("/").join("_").split("=").join("");}
+function _deb64u(s){s=s.split("-").join("+").split("_").join("/");while(s.length%4)s+="=";var r=atob(s),a=new Uint8Array(r.length);
+  for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a;}
+async function _sha(s){return new Uint8Array(await crypto.subtle.digest("SHA-256",_u8(s)));}
+async function _zip(d,comprime){var cs=comprime?new CompressionStream("deflate"):new DecompressionStream("deflate"),w=cs.writable.getWriter();
+  w.write(comprime?_u8(d):d);w.close();return new Uint8Array(await new Response(cs.readable).arrayBuffer());}
+/* pela internet: convite e resposta passam CIFRADOS (AES-256-GCM) pelo ntfy; o vídeo vai direto PC<->celular */
+async function viaRelay(corpo){ if(!RELAY||!window.crypto||!crypto.subtle)return {status:0,ok:false};
+  var kid=Array.from(await _sha("kemy-kid-v1|"+TOK)).map(function(x){return ("0"+x.toString(16)).slice(-2);}).join("").slice(0,12);
+  var chave=await crypto.subtle.importKey("raw",await _sha("kemy-relay-v1|"+TOK),"AES-GCM",false,["encrypt","decrypt"]);
+  var id=_b64u(crypto.getRandomValues(new Uint8Array(12))),resp="kemy-r-"+_b64u(crypto.getRandomValues(new Uint8Array(15))),aad=_u8(kid+"."+id);
+  corpo.ts=Math.floor(Date.now()/1000);corpo.resp=resp;
+  var iv=crypto.getRandomValues(new Uint8Array(12));
+  var ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:iv,additionalData:aad},chave,await _zip(JSON.stringify(corpo),true)));
+  var tudo=new Uint8Array(12+ct.length);tudo.set(iv);tudo.set(ct,12);var txt=_b64u(tudo),partes=[];
+  for(var i=0;i<txt.length;i+=3400)partes.push(txt.slice(i,i+3400));
+  var es=new EventSource(NTFY+resp+"/sse"),pedacos={},n=0;
+  var res=new Promise(function(ok){var t=setTimeout(function(){es.close();ok({status:504,ok:false});},35000);
+    es.onmessage=async function(m){try{var d=JSON.parse(m.data),p=String(d.message||"").split(".");
+      if(p[0]!=="K1"||p[1]!==kid||p[2]!==id)return; pedacos[+p[3]]=p[5];n=+p[4];
+      if(Object.keys(pedacos).length<n)return; clearTimeout(t);es.close();
+      var b=_deb64u(Array.from({length:n},function(_,j){return pedacos[j];}).join(""));
+      var pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:b.slice(0,12),additionalData:aad},chave,b.slice(12));
+      var j=JSON.parse(new TextDecoder().decode(await _zip(new Uint8Array(pt),false))),st=j.st||200;
+      ok({status:st,ok:st===200,json:function(){return Promise.resolve(j.r);}});}catch(e){}};});
+  await new Promise(function(ok){es.onopen=ok;setTimeout(ok,4000);});
+  try{for(var k=0;k<partes.length;k++)await fetch(NTFY+RELAY,{method:"POST",body:"K1."+kid+"."+id+"."+k+"."+partes.length+"."+partes[k]});}
+  catch(e){es.close();return {status:0,ok:false};}
+  return res;}
 async function tentarVideo(){ if(!window.RTCPeerConnection)return false;
-  try{ pc=new RTCPeerConnection({iceServers:[]});
+  try{ pc=new RTCPeerConnection({iceServers:NET?STUN:[]});
     pc.addTransceiver("video",{direction:"recvonly"});
     try{pc.addTransceiver("audio",{direction:"recvonly"});}catch(x){}
     var ms=new MediaStream();
@@ -6428,13 +6469,15 @@ async function tentarVideo(){ if(!window.RTCPeerConnection)return false;
       vid.play().catch(function(){});};
     await pc.setLocalDescription(await pc.createOffer());
     await new Promise(function(ok){if(pc.iceGatheringState==="complete")return ok();
-      pc.addEventListener("icegatheringstatechange",function(){if(pc.iceGatheringState==="complete")ok();});setTimeout(ok,2000);});
-    var r=await fetch("/rc/webrtc",{method:"POST",headers:H(),body:JSON.stringify({sdp:pc.localDescription.sdp,type:pc.localDescription.type,w:WV()})});
+      pc.addEventListener("icegatheringstatechange",function(){if(pc.iceGatheringState==="complete")ok();});setTimeout(ok,NET?5000:2000);});
+    var oferta={sdp:pc.localDescription.sdp,type:pc.localDescription.type,w:WV()};
+    var r=NET?await viaRelay(oferta):await fetch("/rc/webrtc",{method:"POST",headers:H(),body:JSON.stringify(oferta)});
+    if(NET&&!r.ok&&r.status!==403&&r.status!==401){rodando=false;aviso('Não consegui falar com o PC pela internet.<br>Confira se o PC está ligado, com a Kemy aberta e o <b>controle remoto liberado</b>.<br><br><a href="" onclick="location.reload()">Tentar de novo</a>');return "bloq";}
     if(r.status===403){rodando=false;aviso('Controle remoto <b>bloqueado</b> no PC.<br>No PC diga: <b>liberar controle remoto</b><br><br><a href="" onclick="location.reload()">Tentar de novo</a>');return "bloq";}
     if(r.status===401){rodando=false;aviso('Pareamento expirou. <a href="/">Parear de novo</a>');return "bloq";}
     if(!r.ok)throw 0;
     await pc.setRemoteDescription(await r.json());
-    var chegou=await new Promise(function(ok){var t=setTimeout(function(){ok(false);},6000);
+    var chegou=await new Promise(function(ok){var t=setTimeout(function(){ok(false);},NET?15000:6000);
       vid.addEventListener("loadeddata",function(){clearTimeout(t);ok(true);},{once:true});});
     if(!chegou)throw 0;
     modoVideo=true;vid.style.display="block";tela.style.display="none";desenhaCursor();
@@ -6446,7 +6489,9 @@ async function tentarVideo(){ if(!window.RTCPeerConnection)return false;
     return true;
   }catch(e){ try{pc&&pc.close();}catch(x){} pc=dc=null; return false; } }
 function conectar(){ if(!TOK||rodando)return; rodando=true;
-  tentarVideo().then(function(ok){ if(ok)return; status("modo imagens",true); puxar(); setTimeout(puxar,60); }); }   // reserva: imagens
+  tentarVideo().then(function(ok){ if(ok)return;
+    if(NET){rodando=false;aviso('A ligação direta com o PC não abriu nesta rede (algumas operadoras de 4G bloqueiam).<br>Tente em outro Wi-Fi ou no mesmo Wi-Fi do PC.<br><br><a href="" onclick="location.reload()">Tentar de novo</a>');return;}
+    status("modo imagens",true); puxar(); setTimeout(puxar,60); }); }   // reserva: imagens
 /* ---------- coordenadas ---------- */
 function area(){var el=modoVideo?vid:tela,r=el.getBoundingClientRect(),iw=(modoVideo?vid.videoWidth:tela.naturalWidth)||16,
   ih=(modoVideo?vid.videoHeight:tela.naturalHeight)||9,esc=Math.min(r.width/iw,r.height/ih);
@@ -6623,6 +6668,190 @@ setInterval(function(){if(st.className==="chip")st.style.opacity=.0;},4000);st.a
 """
 
 
+# ===================== CONTROLE REMOTO PELA INTERNET (sem Tailscale) =====================
+# O celular e o PC só trocam 2 mensagens curtas pra combinar a conexão ("convite" e "resposta"), passando por um
+# serviço público de avisos (ntfy.sh, grátis, sem conta). Elas vão CRIPTOGRAFADAS (AES-256-GCM) com uma chave que
+# só o celular pareado e o PC conhecem — o ntfy não lê nada e ninguém consegue se passar pelo celular.
+# O vídeo e os comandos vão DIRETO entre PC e celular (WebRTC + STUN público do Google), sem servidor no meio.
+RELAY_HOST = "https://ntfy.sh"
+RELAY_STUN = ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]
+_RELAY_PARTE = 3400
+
+
+def relay_chave(tok: str) -> bytes:
+    return hashlib.sha256(("kemy-relay-v1|" + tok).encode()).digest()
+
+
+def relay_kid(tok: str) -> str:
+    return hashlib.sha256(("kemy-kid-v1|" + tok).encode()).hexdigest()[:12]
+
+
+def relay_topico() -> str:
+    """Caixa de entrada deste PC no ntfy (nome aleatório e secreto, criado 1x)."""
+    f = config_dir() / "kemy_relay.json"
+    try:
+        t = json.loads(f.read_text(encoding="utf-8")).get("topico", "")
+        if re.fullmatch(r"kemy-[\w-]{20,40}", t):
+            return t
+    except Exception:
+        pass
+    import secrets
+    t = "kemy-" + secrets.token_urlsafe(18)
+    try:
+        f.write_text(json.dumps({"topico": t}), encoding="utf-8")
+    except Exception:
+        pass
+    return t
+
+
+def relay_fechar(tok: str, kid: str, mid: str, obj) -> str:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    iv = os.urandom(12)
+    ct = AESGCM(relay_chave(tok)).encrypt(iv, zlib.compress(json.dumps(obj).encode("utf-8")), f"{kid}.{mid}".encode())
+    return base64.urlsafe_b64encode(iv + ct).decode().rstrip("=")
+
+
+def relay_abrir(tok: str, kid: str, mid: str, txt: str):
+    """Decifra e confere (chave + id da mensagem). Mensagem adulterada/de outra pessoa -> None."""
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        b = base64.urlsafe_b64decode(txt + "=" * (-len(txt) % 4))
+        pt = AESGCM(relay_chave(tok)).decrypt(b[:12], b[12:], f"{kid}.{mid}".encode())
+        d = zlib.decompressobj()
+        raw = d.decompress(pt, 300_000)
+        if d.unconsumed_tail:
+            return None
+        return json.loads(raw.decode("utf-8"))
+    except Exception:
+        return None
+
+
+def relay_partes(kid: str, mid: str, txt: str) -> list:
+    pedacos = [txt[i:i + _RELAY_PARTE] for i in range(0, len(txt), _RELAY_PARTE)] or [""]
+    return [f"K1.{kid}.{mid}.{i}.{len(pedacos)}.{p}" for i, p in enumerate(pedacos)]
+
+
+def relay_juntar(pend: dict, msg: str):
+    """Junta as partes de uma mensagem. Devolve (kid, id, texto) quando chegou tudo."""
+    m = re.fullmatch(r"K1\.([0-9a-f]{12})\.([\w-]{8,32})\.(\d)\.(\d)\.([\w-]*)", (msg or "").strip())
+    if not m:
+        return None
+    kid, mid, i, n, parte = m.group(1), m.group(2), int(m.group(3)), int(m.group(4)), m.group(5)
+    if not (0 < n <= 8 and i < n):
+        return None
+    agora = time.time()
+    for k in [k for k, v in pend.items() if agora - v["t"] > 60]:
+        pend.pop(k, None)
+    if len(pend) > 50:
+        return None
+    e = pend.setdefault((kid, mid), {"t": agora, "n": n, "p": {}})
+    e["p"][i] = parte
+    if len(e["p"]) < e["n"]:
+        return None
+    pend.pop((kid, mid), None)
+    return kid, mid, "".join(e["p"][j] for j in range(e["n"]))
+
+
+def relay_publicar(topico: str, linhas: list, host: str = RELAY_HOST) -> None:
+    for linha in linhas:
+        req = urllib.request.Request(f"{host}/{topico}", data=linha.encode("utf-8"), method="POST",
+                                     headers={"User-Agent": "Kemy", "Content-Type": "text/plain"})
+        urllib.request.urlopen(req, timeout=15).read()
+
+
+def relay_disponivel() -> bool:
+    try:
+        import aiortc  # noqa: F401
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def relay_ativo(api) -> bool:
+    try:
+        return bool(api._rc_cfg()) and bool(getattr(api, "_mob_tokens", None)) and \
+            os.environ.get("KEMY_RC_INTERNET", "1") != "0"
+    except Exception:
+        return False
+
+
+def relay_atender(api, token_ok, pedido, vistos: dict, feitos: list, host: str = RELAY_HOST) -> dict | None:
+    """Responde a um pedido de conexão vindo pela internet. Devolve a resposta enviada (pra teste)."""
+    kid, mid, txt = pedido
+    tok = next((t for t in list(getattr(api, "_mob_tokens", set())) if relay_kid(t) == kid), None)
+    if not tok:
+        return None
+    corpo = relay_abrir(tok, kid, mid, txt)
+    if not isinstance(corpo, dict):
+        return None
+    agora = time.time()
+    if abs(agora - float(corpo.get("ts") or 0)) > 120 or mid in vistos:   # velha ou repetida: ignora
+        return None
+    vistos[mid] = agora
+    for k in [k for k, v in vistos.items() if agora - v > 600]:
+        vistos.pop(k, None)
+    feitos[:] = [t for t in feitos if agora - t < 60]
+    if len(feitos) >= 10:
+        return None
+    feitos.append(agora)
+    resp = str(corpo.get("resp") or "")
+    if not re.fullmatch(r"kemy-r-[\w-]{10,40}", resp):
+        return None
+    if not api._rc_cfg():
+        r = {"st": 403}
+    else:
+        try:
+            if getattr(api, "_rtc", None) is None:
+                api._rtc = KemyRTC(api)
+            ans = api._rtc.oferta(str(corpo.get("sdp", ""))[:20000], str(corpo.get("type", "offer")),
+                                  int(corpo.get("w") or 1920), valido=lambda: token_ok(tok),
+                                  quem="internet · vídeo", ice=True, timeout=30)
+            try:
+                api._rc_sinal("internet · vídeo")
+            except Exception:
+                pass
+            r = {"st": 200, "r": ans}
+        except ImportError:
+            r = {"st": 501}
+        except Exception:
+            r = {"st": 500}
+    relay_publicar(resp, relay_partes(kid, mid, relay_fechar(tok, kid, mid, r)), host)
+    return r
+
+
+def relay_loop(api, token_ok, host: str = RELAY_HOST) -> None:
+    """Fica 'ouvindo' a caixa de entrada do PC no ntfy (1 conexão aberta) SÓ enquanto o controle remoto
+    está liberado e há celular pareado. Desligado = nenhuma conexão."""
+    if not relay_disponivel():
+        return
+    vistos, feitos, pend = {}, [], {}
+    since = str(int(time.time()))
+    while not getattr(api, "_quitting", False):
+        if not relay_ativo(api):
+            time.sleep(5)
+            continue
+        try:
+            req = urllib.request.Request(f"{host}/{relay_topico()}/json?since={since}", headers={"User-Agent": "Kemy"})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                for linha in r:
+                    if getattr(api, "_quitting", False) or not relay_ativo(api):
+                        break
+                    try:
+                        ev = json.loads(linha)
+                    except Exception:
+                        continue
+                    if ev.get("event") != "message":
+                        continue
+                    since = str(ev.get("id") or since)
+                    pedido = relay_juntar(pend, str(ev.get("message") or ""))
+                    if pedido:
+                        threading.Thread(target=relay_atender, args=(api, token_ok, pedido, vistos, feitos, host),
+                                         daemon=True).start()
+        except Exception:
+            time.sleep(5)
+
+
 def start_mobile_server(api, port: int = 8800) -> int | None:
     """Sobe um servidor na REDE LOCAL (0.0.0.0): o celular vê a conversa do PC em TEMPO REAL, pede coisas
     que a Kemy executa NO PC e recebe os arquivos. Pareamento por PIN de 6 dígitos (com bloqueio por
@@ -6758,6 +6987,10 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                     return self._send(200, fr, "image/jpeg", extra)
                 except Exception:
                     return self._send(500, {"error": "não consegui capturar a tela"})
+            if u.path == "/m/relay":   # o celular guarda a caixa de entrada do PC pra conectar pela internet
+                if not token_ok(self.headers.get("X-Kemy-Token", "")):
+                    return self._send(401, {"error": "não pareado"})
+                return self._send(200, {"topico": relay_topico(), "host": RELAY_HOST} if relay_disponivel() else {})
             if u.path == "/sync":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado"})
@@ -6900,6 +7133,9 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 return self._send(200, {"ok": True})
             return self._send(404, {"error": "?"})
 
+    if not getattr(api, "_relay_on", False):   # controle remoto pela internet (sem Tailscale)
+        api._relay_on = True
+        threading.Thread(target=relay_loop, args=(api, token_ok), daemon=True, name="kemy-relay").start()
     for _ in range(12):   # a porta de sempre pode estar sendo liberada (reabriu como admin/atualizou): insiste ~6s
         try:
             srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)

@@ -366,8 +366,12 @@ async function sincronizar(manual){var info=JSON.parse(N.pcInfo()||"{}");if(!inf
   var corpo={convos:P.convos.map(function(c){return {id:c.id,title:c.title,log:c.log.slice(-200).map(function(m){return {r:m.r,t:m.t,d:m.d||"cel"};})};}),memories:P.memNovas,
     tarefas:P.tarefas,gastos:P.gastos,lembretes:(P.lembretes||[]).filter(function(l){return l.ts>Date.now();})};
   var r=await chama("pc",["POST","/m/sync",JSON.stringify(corpo)]);
+  if(r.st===0&&N.pcAchar&&!sincronizar.procurando){   // PC mudou de IP/porta? acha ele na rede sem parear de novo
+    sincronizar.procurando=true;var a=await chama("pcAchar",[]);sincronizar.procurando=false;
+    if(a.st===200){r=await chama("pc",["POST","/m/sync",JSON.stringify(corpo)]);if(manual)responde("Achei o PC no endereço novo ("+a.body+").");}}
   if(r.st!==200){pcOn=false;status();if(manual)responde(r.st===401?"O PC desconectou este celular — pareie de novo em ⚙.":"PC fora do alcance agora (mesmo Wi-Fi?).");return;}
-  pcOn=true;var d={};try{d=JSON.parse(r.body);}catch(e){return;}
+  pcOn=true;if(N.pcRelay)chama("pcRelay",[]);   // libera o controle remoto pela internet (sem Tailscale)
+  var d={};try{d=JSON.parse(r.body);}catch(e){return;}
   (d.convos||[]).forEach(function(pc){var c=P.convos.find(function(x){return x.id===pc.id;});
     if(!c){P.convos.push({id:pc.id,title:pc.title,log:(pc.log||[]).map(function(m){return {r:m.r,t:m.t,ts:0,d:m.d||"pc"};}),upd:0});return;}
     var vistos={};c.log.forEach(function(m){vistos[m.r+"\u0001"+m.t]=1;});

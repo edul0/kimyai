@@ -12,6 +12,8 @@ import unittest.mock as um
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+import os  # noqa: E402
+os.environ.setdefault("KEMY_RC_INTERNET", "0")   # testes nunca falam com o ntfy.sh de verdade
 sys.path.insert(0, str(ROOT / "local_app"))
 
 try:   # Windows/CI tem tkinter completo; em Linux mínimo pode faltar -> stub só nesse caso
@@ -969,6 +971,84 @@ class AtualizacaoTests(Base):
         self.assertTrue((m.parent / "tex" / "t.png").is_file())
         self.assertFalse((m.parents[2] / "fora.txt").exists())
         self.assertIsNone(K.extrair_modelo_live2d(self.cfg / "nao_existe.zip"))
+
+
+class InternetRemotoTests(Base):
+    """Controle remoto pela internet sem Tailscale: convite/resposta cifrados pelo ntfy, vídeo direto (WebRTC+STUN)."""
+
+    def setUp(self):
+        super().setUp()
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: F401
+        except Exception:
+            self.skipTest("sem cryptography")
+
+    def test_cifra_ida_e_volta_e_rejeita_adulterado(self):
+        kid = K.relay_kid("tokA")
+        txt = K.relay_fechar("tokA", kid, "abcdefgh12", {"sdp": "v=0" * 900, "ts": 1})
+        self.assertEqual(K.relay_abrir("tokA", kid, "abcdefgh12", txt)["sdp"], "v=0" * 900)
+        self.assertIsNone(K.relay_abrir("tokB", kid, "abcdefgh12", txt))          # outra chave
+        self.assertIsNone(K.relay_abrir("tokA", kid, "outroid999", txt))          # outra mensagem
+        ruim = txt[:40] + ("A" if txt[40] != "A" else "B") + txt[41:]
+        self.assertIsNone(K.relay_abrir("tokA", kid, "abcdefgh12", ruim))         # adulterado
+
+    def test_partes_cabem_no_ntfy_e_juntam(self):
+        kid = K.relay_kid("t")
+        linhas = K.relay_partes(kid, "id12345678", "x" * 9000)
+        self.assertEqual(len(linhas), 3)
+        self.assertTrue(all(len(l.encode()) < 4096 for l in linhas))
+        pend = {}
+        self.assertIsNone(K.relay_juntar(pend, linhas[2]))
+        self.assertIsNone(K.relay_juntar(pend, linhas[0]))
+        self.assertEqual(K.relay_juntar(pend, linhas[1]), (kid, "id12345678", "x" * 9000))
+        self.assertIsNone(K.relay_juntar({}, "lixo qualquer"))
+
+    def test_topico_secreto_estavel(self):
+        t = K.relay_topico()
+        self.assertRegex(t, r"^kemy-[\w-]{20,40}$")
+        self.assertEqual(K.relay_topico(), t)
+
+    def _pedido(self, tok, mid="pedido0001", **extra):
+        kid = K.relay_kid(tok)
+        corpo = {"sdp": "v=0 oferta", "type": "offer", "w": 1280, "ts": time.time(), "resp": "kemy-r-respostaABC123"}
+        corpo.update(extra)
+        return kid, mid, K.relay_fechar(tok, kid, mid, corpo)
+
+    def test_pc_responde_cifrado_e_bloqueia_repeticao(self):
+        api = um.MagicMock()
+        api._mob_tokens = {"tokCel"}
+        api._rc_cfg.return_value = True
+        api._rtc.oferta.return_value = {"sdp": "v=0 resposta", "type": "answer"}
+        enviados = []
+        with um.patch.object(K, "relay_publicar", lambda top, linhas, host=None: enviados.append((top, linhas))):
+            vistos, feitos = {}, []
+            ped = self._pedido("tokCel")
+            r = K.relay_atender(api, lambda t: t == "tokCel", ped, vistos, feitos)
+            self.assertEqual(r["st"], 200)
+            self.assertTrue(api._rtc.oferta.call_args.kwargs["ice"])            # STUN ligado pela internet
+            top, linhas = enviados[0]
+            self.assertEqual(top, "kemy-r-respostaABC123")
+            kid, mid, txt = K.relay_juntar({}, linhas[0])
+            self.assertEqual(K.relay_abrir("tokCel", kid, mid, txt)["r"]["sdp"], "v=0 resposta")
+            self.assertIsNone(K.relay_atender(api, lambda t: True, ped, vistos, feitos))          # repetida
+            self.assertIsNone(K.relay_atender(api, lambda t: True, self._pedido("tokCel", "velha00001", ts=time.time() - 600),
+                                              vistos, feitos))                                     # velha
+            self.assertIsNone(K.relay_atender(api, lambda t: True, self._pedido("intruso"), vistos, feitos))  # não pareado
+            self.assertIsNone(K.relay_atender(api, lambda t: True, self._pedido("tokCel", "resp000001", resp="../x"),
+                                              vistos, feitos))
+            api._rc_cfg.return_value = False
+            self.assertEqual(K.relay_atender(api, lambda t: True, self._pedido("tokCel", "bloq000001"), vistos, feitos),
+                             {"st": 403})
+        self.assertEqual(api._rtc.oferta.call_count, 1)
+
+    def test_pagina_do_app_igual_a_do_pc(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("gerar_rc", ROOT / "tools" / "gerar_rc_mobile.py")
+        g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+        self.assertEqual(g.rc_page(), K.RC_PAGE)
+        self.assertEqual(g.DESTINO.read_text(encoding="utf-8"), K.RC_PAGE,
+                         "rode: python tools/gerar_rc_mobile.py (a página do APK ficou desatualizada)")
+        self.assertIn("viaRelay", K.RC_PAGE)
 
 
 class VozTests(unittest.TestCase):

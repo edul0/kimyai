@@ -1,0 +1,394 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000"><title>Kemy · Controle remoto</title><link rel="icon" href="/logo.png">
+<style>
+ *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0}
+ html,body{height:100%;background:#000;color:#ececf1;font:14px Inter,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+ #tela,#vid{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;-webkit-user-drag:none;background:#000}
+ #vid{display:none}
+ #toque{position:fixed;inset:0}
+ #cur{position:fixed;left:0;top:0;width:18px;height:26px;pointer-events:none;z-index:3;transform:translate(-1px,-1px);will-change:transform;
+   filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.7))}
+ .chip{position:fixed;top:max(8px,env(safe-area-inset-top));left:8px;display:flex;align-items:center;gap:6px;padding:4px 9px;font-size:11px!important;border-radius:999px;
+   background:rgba(18,18,23,.72);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.08);font-size:12px;color:#c9c7d2;transition:opacity .4s}
+ .chip i{width:7px;height:7px;border-radius:50%;background:#6ee7aa}.chip.off i{background:#e26d6d}
+ #dock{position:fixed;left:50%;bottom:max(10px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:2px;padding:4px;border-radius:15px;
+   background:rgba(18,18,23,.78);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.1);
+   box-shadow:0 12px 40px rgba(0,0,0,.5);transition:transform .35s cubic-bezier(.2,.8,.2,1),opacity .35s}
+ #dock.oculto{transform:translate(-50%,140%);opacity:0}
+ .db{width:38px;height:38px;border:0;border-radius:11px;background:transparent;color:#e9e6f5;display:grid;place-items:center;position:relative}
+ .db svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+ .db:active{background:rgba(157,123,255,.22)}.db.on{background:#8461f5;color:#fff}
+ .db small{display:none;position:absolute;bottom:2px;font-size:8px;letter-spacing:.3px;color:#a9a6b8}.db.on small{color:#ece6ff}
+ .sep{width:1px;margin:8px 2px;background:rgba(255,255,255,.1)}
+ #bola{position:fixed;right:12px;top:45%;width:42px;height:42px;border-radius:50%;border:1.5px solid rgba(157,123,255,.7);
+   background:url("/logo.png") center/cover,#1a1626;box-shadow:0 4px 18px rgba(0,0,0,.55);opacity:.55;transition:opacity .25s;z-index:5}
+ #bola:active,#bola.ativa{opacity:1}
+ #puxa{position:fixed;left:50%;bottom:6px;transform:translateX(-50%);width:44px;height:5px;border-radius:5px;background:rgba(255,255,255,.35);display:none}
+ #gaveta{position:fixed;left:50%;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 54px);transform:translateX(-50%) scale(.96);opacity:0;pointer-events:none;
+   width:min(92vw,400px);padding:8px;border-radius:16px;background:rgba(18,18,23,.9);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+   border:1px solid rgba(255,255,255,.1);display:grid;grid-template-columns:repeat(4,1fr);gap:8px;transition:all .25s cubic-bezier(.2,.8,.2,1)}
+ #gaveta.aberta{opacity:1;pointer-events:auto;transform:translateX(-50%) scale(1)}
+ #gaveta button{height:42px;border-radius:11px;font-size:11.5px!important;border:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.04);color:#ece9f6;font:600 12.5px inherit;
+   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+ #gaveta button:active{background:rgba(157,123,255,.25)}
+ #gaveta .mods{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:2px}
+ #gaveta .mods button.on{background:#8461f5;border-color:#8461f5;color:#fff}
+ #gaveta button span{font-size:9px;color:#8f8c9c;font-weight:500}
+ #kb{position:fixed;left:-1000px;top:0;opacity:0}
+ #msg{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:28px;background:#0d0d10;color:#c9c7d2;line-height:1.5}
+ #msg img{width:72px;height:72px;border-radius:50%}#msg a{color:#b9a6ff}#msg b{color:#fff}
+ #dica{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:16px 20px;border-radius:18px;background:rgba(18,18,23,.88);backdrop-filter:blur(14px);
+   border:1px solid rgba(255,255,255,.1);font-size:13px;line-height:1.7;color:#d9d6e4;transition:opacity .5s;pointer-events:none}
+ #adm{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:none;align-items:center;gap:8px;max-width:92vw;
+   padding:6px 6px 6px 12px;border-radius:999px;background:rgba(40,22,30,.9);border:1px solid rgba(255,140,140,.35);font-size:12px;color:#f3d9de;z-index:6;
+   backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+ #cub{position:fixed;left:50%;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 56px);transform:translateX(-50%);display:none;align-items:center;gap:6px;
+   padding:6px 6px 6px 12px;border-radius:999px;background:rgba(18,18,23,.92);border:1px solid rgba(157,123,255,.5);font-size:12px;color:#ece9f6;z-index:6;white-space:nowrap}
+ #cub button{border:0;border-radius:999px;padding:6px 11px;background:#8461f5;color:#fff;font:600 12px inherit}
+ #cub button.sec{background:rgba(255,255,255,.12)}
+ #clipt{position:fixed;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 42px);transform:translateX(-50%);display:none;align-items:center;gap:8px;
+   max-width:92vw;padding:6px 6px 6px 12px;border-radius:999px;background:rgba(18,18,23,.9);border:1px solid rgba(157,123,255,.35);font-size:12px;color:#d9d6e4;z-index:6}
+ #clipt span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55vw}
+ #clipt button,#adm button{border:0;border-radius:999px;padding:6px 11px;background:#8461f5;color:#fff;font:600 12px inherit}
+ #jg{position:fixed;inset:0;z-index:4;display:none;touch-action:none}
+ #jg.on{display:block}
+ #stk{position:absolute;left:max(18px,env(safe-area-inset-left));bottom:28px;width:132px;height:132px;border-radius:50%;
+   background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.18)}
+ #stkp{position:absolute;left:41px;top:41px;width:50px;height:50px;border-radius:50%;background:rgba(157,123,255,.55);border:1.5px solid rgba(255,255,255,.4)}
+ .jb{position:absolute;width:58px;height:58px;border-radius:50%;border:1.5px solid rgba(255,255,255,.25);background:rgba(18,18,23,.45);
+   color:#fff;font:700 12px Inter,sans-serif;display:grid;place-items:center;user-select:none}
+ .jb.on{background:rgba(132,97,245,.75)}
+ #jgx{position:absolute;top:max(10px,env(safe-area-inset-top));right:12px;width:36px;height:36px;font-size:15px}
+</style></head><body>
+<img id="tela" alt=""><video id="vid" autoplay playsinline muted disablepictureinpicture></video><div id="toque"></div>
+<svg id="cur" viewBox="0 0 18 26"><path d="M1 1v19l4.6-4.2 3.2 7.4 3.1-1.3-3.2-7.3H15z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>
+<div class="chip" id="st"><i></i><span>conectando…</span></div>
+<div id="dica"><b style="color:#fff">Touchpad</b><br>arrastar o dedo: mover o mouse<br>1 toque: clique · 2 toques: botão direito<br>2 dedos: rolar<br><span style="color:#b9a6ff">bolinha roxa: menu (arraste pra mover)</span></div>
+<div id="gaveta"></div>
+<div id="dock">
+ <button class="db" id="bkb" title="Teclado"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7 14h10"/></svg></button>
+ <button class="db" id="bdbl" title="Clique duplo (abrir)"><svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v7"/><path d="M9.5 14h5M9.5 17h5"/></svg></button>
+ <button class="db" id="barr" title="Arrastar (segura o botão até tocar de novo)"><svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11M12 10V4.5a1.5 1.5 0 0 1 3 0V11M15 10.5V6.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.8a6 6 0 0 1-4.6-2.2L4 14.5a1.6 1.6 0 0 1 2.4-2.1L9 15V8.5a1.5 1.5 0 0 1 3 0"/></svg></button>
+ <button class="db" id="batal" title="Atalhos"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
+ <div class="sep"></div>
+ <button class="db on" id="bmodo" title="Modo"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M12 15v4"/></svg><small id="lmodo">touchpad</small></button>
+ <button class="db on" id="bhd" title="Qualidade (1080p / 720p)"><svg viewBox="0 0 24 24"><path d="M4 7v10M4 12h5M9 7v10M14 7v10h3a4 4 0 0 0 0-10z"/></svg></button>
+ <button class="db" id="bsom" title="Som do PC"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path id="som1" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" style="display:none"/><path id="som0" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+ <button class="db" id="bfull" title="Tela cheia"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+<div id="puxa"></div><div id="bola" title="Menu"></div>
+<input id="kb" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+<div id="jg"><div id="stk"><div id="stkp"></div></div>
+ <div class="jb" data-m="left" style="right:24px;bottom:110px;width:66px;height:66px">Atirar</div>
+ <div class="jb" data-m="right" style="right:100px;bottom:150px">Mirar</div>
+ <div class="jb" data-k="space" style="right:24px;bottom:28px">Pular</div>
+ <div class="jb" data-k="ctrl" style="right:96px;bottom:40px">Agachar</div>
+ <div class="jb" data-k="e" style="right:170px;bottom:30px;width:48px;height:48px">E</div>
+ <div class="jb" data-k="r" style="right:170px;bottom:92px;width:48px;height:48px">R</div>
+ <div class="jb" data-t="shift" style="left:160px;bottom:40px;width:52px;height:52px">Correr</div>
+ <div class="jb" data-k="tab" style="right:60px;top:max(10px,env(safe-area-inset-top));width:44px;height:36px;border-radius:10px">Tab</div>
+ <div class="jb" id="jgx">✕</div></div>
+<div id="msg"></div><div id="cub"><span id="cut"></span><button id="cup">Pausar</button><button id="cus" class="sec">Parar</button></div><div id="clipt"><span id="clips"></span><button id="clipb">Copiar</button></div><div id="adm"><span id="admt"></span><button id="admb">Virar admin</button></div>
+<script>
+var TOK=localStorage.getItem("kemy_tok")||"",tela=document.getElementById("tela"),toq=document.getElementById("toque"),st=document.getElementById("st");
+var ehToque=matchMedia("(pointer:coarse)").matches,modo=ehToque?"pad":"direto",hd=true,dirProx=false;
+function $(i){return document.getElementById(i);}
+function aviso(h){var m=$("msg");m.innerHTML='<img src="/logo.png" alt="">'+h;m.style.display="flex";}
+function status(t,ok){st.lastChild.textContent=t;st.className="chip"+(ok===false?" off":"");}
+function H(){return {"Content-Type":"application/json","X-Kemy-Token":TOK};}
+var pc=null,dc=null,modoVideo=false,vid=document.getElementById("vid"),encoder="";
+function canal(){return dc&&dc.readyState==="open";}
+var FILA=[],filaOn=false;   // cliques e teclas: um por vez, NA ORDEM (texto não embaralha)
+function ev(o){ if(canal()){dc.send(JSON.stringify(o));return;} if(o.t==="text"&&FILA.length&&FILA[FILA.length-1].t==="text"){FILA[FILA.length-1].s+=o.s;}else FILA.push(o); proxFila(); }
+function proxFila(){ if(filaOn||!FILA.length)return; filaOn=true; var o=FILA.shift();
+  fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify(o)}).catch(function(){}).then(function(){filaOn=false;proxFila();});}
+var MODS=[];   // Ctrl/Shift/Alt/Win presos pelo celular (valem pra próxima tecla)
+function k(keys){var ks=MODS.concat(keys.filter(function(x){return MODS.indexOf(x)<0;}));ev({t:"keys",keys:ks});vibra();soltaMods();}
+function soltaMods(){if(!MODS.length)return;MODS=[];document.querySelectorAll("#gaveta .mods button").forEach(function(b){b.classList.remove("on");});}
+function vibra(){if(navigator.vibrate)navigator.vibrate(8);}
+if(!TOK)aviso('Este aparelho ainda não está pareado.<br><a href="/">Parear com o PIN</a> e depois volte aqui.');
+/* ---------- imagem: 2 pedidos em paralelo ao motor de captura do PC; só mostra quadro mais novo ---------- */
+var CUR={x:.5,y:.5},rodando=false,quadros=0,tq=Date.now(),urlAnt=null,mostrado=0,pedido=0;
+function W(){return Math.min(1920,Math.round(Math.max(innerWidth,innerHeight)*(devicePixelRatio||1)*(hd?1:.8)));}
+function lerCursor(h){if(!h)return;var p=h.split(",");if(p.length===2&&!movendo){CUR.x=+p[0];CUR.y=+p[1];desenhaCursor();}}
+function puxar(){ if(!rodando)return;
+  fetch("/rc/frame?w="+W()+"&q="+(hd?80:60)+"&last="+Math.max(mostrado,pedido),{headers:H(),cache:"no-store"}).then(function(r){
+    if(r.status===403){rodando=false;aviso('Controle remoto <b>bloqueado</b> no PC.<br>No PC diga: <b>liberar controle remoto</b><br><br><a href="" onclick="location.reload()">Tentar de novo</a>');throw 0;}
+    if(r.status===401){rodando=false;aviso('Pareamento expirou. <a href="/">Parear de novo</a>');throw 0;}
+    lerCursor(r.headers.get("X-Cursor"));
+    if(r.status===204)return null;if(!r.ok)throw 1;
+    var id=+(r.headers.get("X-Frame-Id")||0);pedido=Math.max(pedido,id);return r.blob().then(function(b){return [id,b];});})
+  .then(function(res){ if(!res){puxar();return;} var id=res[0];
+    if(id<=mostrado){puxar();return;}   // chegou atrasado: descarta
+    var u=URL.createObjectURL(res[1]),im=new Image();
+    im.onload=function(){ if(id>mostrado){mostrado=id;tela.src=u;if(urlAnt)URL.revokeObjectURL(urlAnt);urlAnt=u;quadros++;
+        var n=Date.now();if(n-tq>1000){status("ao vivo · "+Math.round(quadros*1000/(n-tq))+" qps"+(hd?" · HD":""),true);quadros=0;tq=n;}
+        desenhaCursor();} else URL.revokeObjectURL(u); puxar();};
+    im.onerror=function(){URL.revokeObjectURL(u);setTimeout(puxar,200);};im.src=u;})
+  .catch(function(e){if(e===0)return;status("reconectando…",false);setTimeout(puxar,800);});}
+function WV(){return hd?1920:1280;}
+var CLIP_PC="",clipTimer=0,MON=[0,1];
+function copiaNoCel(t){var a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.cssText="position:fixed;opacity:0";
+  document.body.appendChild(a);a.select();var ok=false;try{ok=document.execCommand("copy");}catch(x){}a.remove();
+  if(!ok&&navigator.clipboard)navigator.clipboard.writeText(t).catch(function(){});vibra();}
+function clipDoPC(t){CLIP_PC=t;$("clips").textContent="PC copiou: "+t.replace(/\s+/g," ").slice(0,80);$("clipt").style.display="flex";
+  clearTimeout(clipTimer);clipTimer=setTimeout(function(){$("clipt").style.display="none";},7000);}
+var CU="";
+function mostraCu(c,assumiu){CU=c;var b=$("cub");if(!c){b.style.display="none";return;}b.style.display="flex";
+  $("cut").textContent=c==="rodando"?"● Kemy está mexendo no PC":(assumiu?"Pausada — você assumiu":"Kemy pausada");
+  $("cup").textContent=c==="rodando"?"Pausar":"Continuar";}
+function mostraAdmin(a){var b=$("adm");if(!a){b.style.display="none";return;}
+  $("admt").textContent=a==="precisa"?"Janela de administrador: o Windows bloqueia o controle":"Janela de administrador bloqueada. No PC, diga uma vez: liberar admin pelo celular";
+  $("admb").style.display=a==="precisa"?"":"none";b.style.display="flex";}
+document.addEventListener("DOMContentLoaded",function(){$("admb").onclick=function(){
+  if(dc&&dc.readyState==="open")dc.send(JSON.stringify({t:"admin"}));
+  $("admt").textContent="Reabrindo a Kemy como administradora…";$("admb").style.display="none";
+  setTimeout(function(){location.reload();},6000);};});
+var NET=location.hostname==="appassets.androidplatform.net",RELAY=localStorage.getItem("kemy_relay")||"",NTFY="https://ntfy.sh/";
+var STUN=[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]}];
+function _u8(s){return new TextEncoder().encode(s);}
+function _b64u(b){var s="",a=new Uint8Array(b);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);
+  return btoa(s).split("+").join("-").split("/").join("_").split("=").join("");}
+function _deb64u(s){s=s.split("-").join("+").split("_").join("/");while(s.length%4)s+="=";var r=atob(s),a=new Uint8Array(r.length);
+  for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a;}
+async function _sha(s){return new Uint8Array(await crypto.subtle.digest("SHA-256",_u8(s)));}
+async function _zip(d,comprime){var cs=comprime?new CompressionStream("deflate"):new DecompressionStream("deflate"),w=cs.writable.getWriter();
+  w.write(comprime?_u8(d):d);w.close();return new Uint8Array(await new Response(cs.readable).arrayBuffer());}
+/* pela internet: convite e resposta passam CIFRADOS (AES-256-GCM) pelo ntfy; o vídeo vai direto PC<->celular */
+async function viaRelay(corpo){ if(!RELAY||!window.crypto||!crypto.subtle)return {status:0,ok:false};
+  var kid=Array.from(await _sha("kemy-kid-v1|"+TOK)).map(function(x){return ("0"+x.toString(16)).slice(-2);}).join("").slice(0,12);
+  var chave=await crypto.subtle.importKey("raw",await _sha("kemy-relay-v1|"+TOK),"AES-GCM",false,["encrypt","decrypt"]);
+  var id=_b64u(crypto.getRandomValues(new Uint8Array(12))),resp="kemy-r-"+_b64u(crypto.getRandomValues(new Uint8Array(15))),aad=_u8(kid+"."+id);
+  corpo.ts=Math.floor(Date.now()/1000);corpo.resp=resp;
+  var iv=crypto.getRandomValues(new Uint8Array(12));
+  var ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:iv,additionalData:aad},chave,await _zip(JSON.stringify(corpo),true)));
+  var tudo=new Uint8Array(12+ct.length);tudo.set(iv);tudo.set(ct,12);var txt=_b64u(tudo),partes=[];
+  for(var i=0;i<txt.length;i+=3400)partes.push(txt.slice(i,i+3400));
+  var es=new EventSource(NTFY+resp+"/sse"),pedacos={},n=0;
+  var res=new Promise(function(ok){var t=setTimeout(function(){es.close();ok({status:504,ok:false});},35000);
+    es.onmessage=async function(m){try{var d=JSON.parse(m.data),p=String(d.message||"").split(".");
+      if(p[0]!=="K1"||p[1]!==kid||p[2]!==id)return; pedacos[+p[3]]=p[5];n=+p[4];
+      if(Object.keys(pedacos).length<n)return; clearTimeout(t);es.close();
+      var b=_deb64u(Array.from({length:n},function(_,j){return pedacos[j];}).join(""));
+      var pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:b.slice(0,12),additionalData:aad},chave,b.slice(12));
+      var j=JSON.parse(new TextDecoder().decode(await _zip(new Uint8Array(pt),false))),st=j.st||200;
+      ok({status:st,ok:st===200,json:function(){return Promise.resolve(j.r);}});}catch(e){}};});
+  await new Promise(function(ok){es.onopen=ok;setTimeout(ok,4000);});
+  try{for(var k=0;k<partes.length;k++)await fetch(NTFY+RELAY,{method:"POST",body:"K1."+kid+"."+id+"."+k+"."+partes.length+"."+partes[k]});}
+  catch(e){es.close();return {status:0,ok:false};}
+  return res;}
+async function tentarVideo(){ if(!window.RTCPeerConnection)return false;
+  try{ pc=new RTCPeerConnection({iceServers:NET?STUN:[]});
+    pc.addTransceiver("video",{direction:"recvonly"});
+    try{pc.addTransceiver("audio",{direction:"recvonly"});}catch(x){}
+    var ms=new MediaStream();
+    dc=pc.createDataChannel("input",{ordered:true});
+    dc.onmessage=function(m){var d;try{d=JSON.parse(m.data);}catch(x){return;}
+      if(d.c&&!movendo){CUR.x=d.c[0];CUR.y=d.c[1];desenhaCursor();}
+      if(d.encoder){encoder=d.encoder;}
+      if("admin" in d)mostraAdmin(d.admin);
+      if(d.clip)clipDoPC(d.clip);
+      if("cu" in d)mostraCu(d.cu,d.assumiu);
+      if(d.mon){MON=d.mon;var bm=$("bmon");if(bm){bm.style.display=MON[1]>1?"":"none";bm.innerHTML="Trocar tela<span>monitor "+(MON[0]+1)+" de "+MON[1]+"</span>";}}};
+    pc.ontrack=function(e){ms.addTrack(e.track);if(vid.srcObject!==ms)vid.srcObject=ms;
+      try{e.receiver.playoutDelayHint=0;}catch(x){} try{e.receiver.jitterBufferTarget=0;}catch(x){}
+      vid.play().catch(function(){});};
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise(function(ok){if(pc.iceGatheringState==="complete")return ok();
+      pc.addEventListener("icegatheringstatechange",function(){if(pc.iceGatheringState==="complete")ok();});setTimeout(ok,NET?5000:2000);});
+    var oferta={sdp:pc.localDescription.sdp,type:pc.localDescription.type,w:WV()};
+    var r=NET?await viaRelay(oferta):await fetch("/rc/webrtc",{method:"POST",headers:H(),body:JSON.stringify(oferta)});
+    if(NET&&!r.ok&&r.status!==403&&r.status!==401){rodando=false;aviso('Não consegui falar com o PC pela internet.<br>Confira se o PC está ligado, com a Kemy aberta e o <b>controle remoto liberado</b>.<br><br><a href="" onclick="location.reload()">Tentar de novo</a>');return "bloq";}
+    if(r.status===403){rodando=false;aviso('Controle remoto <b>bloqueado</b> no PC.<br>No PC diga: <b>liberar controle remoto</b><br><br><a href="" onclick="location.reload()">Tentar de novo</a>');return "bloq";}
+    if(r.status===401){rodando=false;aviso('Pareamento expirou. <a href="/">Parear de novo</a>');return "bloq";}
+    if(!r.ok)throw 0;
+    await pc.setRemoteDescription(await r.json());
+    var chegou=await new Promise(function(ok){var t=setTimeout(function(){ok(false);},NET?15000:6000);
+      vid.addEventListener("loadeddata",function(){clearTimeout(t);ok(true);},{once:true});});
+    if(!chegou)throw 0;
+    modoVideo=true;vid.style.display="block";tela.style.display="none";desenhaCursor();
+    var qv=0,tv=Date.now();
+    (function conta(){ if(!modoVideo)return; if(vid.requestVideoFrameCallback)vid.requestVideoFrameCallback(function(){qv++;var n=Date.now();
+        if(n-tv>1000){status("ao vivo · "+Math.round(qv*1000/(n-tv))+" qps · "+(hd?"1080p":"720p")+(encoder?" · "+(encoder==="libx264"?"processador":"placa de vídeo"):""),true);qv=0;tv=n;}conta();}); })();
+    pc.addEventListener("connectionstatechange",function(){ if(["failed","disconnected","closed"].indexOf(pc.connectionState)>=0&&modoVideo){
+        modoVideo=false;vid.style.display="none";tela.style.display="block";status("reconectando…",false);rodando=false;setTimeout(conectar,1000);} });
+    return true;
+  }catch(e){ try{pc&&pc.close();}catch(x){} pc=dc=null; return false; } }
+function conectar(){ if(!TOK||rodando)return; rodando=true;
+  tentarVideo().then(function(ok){ if(ok)return;
+    if(NET){rodando=false;aviso('A ligação direta com o PC não abriu nesta rede (algumas operadoras de 4G bloqueiam).<br>Tente em outro Wi-Fi ou no mesmo Wi-Fi do PC.<br><br><a href="" onclick="location.reload()">Tentar de novo</a>');return;}
+    status("modo imagens",true); puxar(); setTimeout(puxar,60); }); }   // reserva: imagens
+/* ---------- coordenadas ---------- */
+function area(){var el=modoVideo?vid:tela,r=el.getBoundingClientRect(),iw=(modoVideo?vid.videoWidth:tela.naturalWidth)||16,
+  ih=(modoVideo?vid.videoHeight:tela.naturalHeight)||9,esc=Math.min(r.width/iw,r.height/ih);
+  var w=iw*esc,h=ih*esc;return {x:r.left+(r.width-w)/2,y:r.top+(r.height-h)/2,w:w,h:h};}
+function abs(cx,cy){var a=area();return {x:Math.min(1,Math.max(0,(cx-a.x)/a.w)),y:Math.min(1,Math.max(0,(cy-a.y)/a.h))};}
+function desenhaCursor(){var a=area(),c=$("cur"),h=Math.max(9,Math.min(26,a.w*0.0125));   // tamanho proporcional ao cursor real
+  c.style.height=h+"px";c.style.width=(h*0.7)+"px";c.style.transform="translate("+(a.x+CUR.x*a.w-1)+"px,"+(a.y+CUR.y*a.h-1)+"px)";}
+addEventListener("resize",desenhaCursor);
+/* ---------- touchpad: arrastar=mover · 1 toque=clique · 2 toques=botão direito · 2 dedos=rolar ---------- */
+var acc={dx:0,dy:0},enviando=false,movendo=false,segurando=false;
+function envia(){ if(canal()){ if(acc.dx||acc.dy){dc.send(JSON.stringify({t:"rel",dx:acc.dx,dy:acc.dy}));acc={dx:0,dy:0};} return; }
+  if(enviando||(!acc.dx&&!acc.dy))return; enviando=true; var d=acc; acc={dx:0,dy:0};
+  fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify({t:"rel",dx:d.dx,dy:d.dy})}).then(function(r){return r.json();})
+   .then(function(j){enviando=false;if(j&&j.c&&!acc.dx&&!acc.dy){CUR.x=j.c[0];CUR.y=j.c[1];desenhaCursor();}envia();})
+   .catch(function(){enviando=false;});}
+function rel(dx,dy){CUR.x=Math.min(1,Math.max(0,CUR.x+dx));CUR.y=Math.min(1,Math.max(0,CUR.y+dy));desenhaCursor();acc.dx+=dx;acc.dy+=dy;envia();}
+var T=null,dois=null,tapTimer=null,ultMov=0;
+function clique(b,extra){ev(Object.assign({t:"click",b:b},extra||{}));vibra();}
+toq.addEventListener("touchstart",function(e){e.preventDefault();
+  if(e.touches.length>=2){T=null;dois={t:Date.now(),y:(e.touches[0].clientY+e.touches[1].clientY)/2,moveu:false};return;}
+  var t=e.touches[0];T={x:t.clientX,y:t.clientY,lx:t.clientX,ly:t.clientY,ts:Date.now(),moveu:false};movendo=true;},{passive:false});
+toq.addEventListener("touchmove",function(e){e.preventDefault();
+  if(e.touches.length>=2&&dois){var y=(e.touches[0].clientY+e.touches[1].clientY)/2,dy=y-dois.y;if(Math.abs(dy)>3){dois.moveu=true;ev({t:"scroll",dy:dy*5});dois.y=y;}return;}
+  if(!T)return;var t=e.touches[0],dx=t.clientX-T.lx,dy=t.clientY-T.ly;
+  if(Math.abs(t.clientX-T.x)+Math.abs(t.clientY-T.y)>8)T.moveu=true;
+  T.lx=t.clientX;T.ly=t.clientY;if(!T.moveu)return;var a=area();
+  if(modo==="pad"){var v=Math.hypot(dx,dy),ganho=0.9+Math.min(1.3,v*0.03);rel(dx/a.w*ganho,dy/a.h*ganho);}
+  else{var n=Date.now();var p=abs(t.clientX,t.clientY);CUR.x=p.x;CUR.y=p.y;desenhaCursor();if(n-ultMov>30){ultMov=n;ev(Object.assign({t:"move"},p));}}},{passive:false});
+toq.addEventListener("touchend",function(e){e.preventDefault();
+  if(dois){if(e.touches.length===0){if(!dois.moveu&&Date.now()-dois.t<350)clique("right");dois=null;}return;}
+  if(!T)return;var era=T;T=null;setTimeout(function(){movendo=false;},250);
+  if(era.moveu||Date.now()-era.ts>500)return;
+  var extra=modo==="pad"?{}:abs(era.x,era.y);
+  if(tapTimer){clearTimeout(tapTimer);tapTimer=null;clique("right",extra);return;}   // 2 toques = botão direito
+  tapTimer=setTimeout(function(){tapTimer=null;clique("left",extra);},230);},{passive:false});   // 1 toque = clique
+/* ---------- mouse e teclado (outro PC) ---------- */
+var posPend=null,movEnv=false;
+function enviaPos(){ if(canal()&&posPend){var q=posPend;posPend=null;dc.send(JSON.stringify({t:"move",x:q.x,y:q.y}));return;}
+  if(movEnv||!posPend)return; movEnv=true; var p=posPend; posPend=null;
+  fetch("/rc/input",{method:"POST",headers:H(),body:JSON.stringify({t:"move",x:p.x,y:p.y})}).catch(function(){}).then(function(){movEnv=false;enviaPos();});}
+/* ---------- modo jogo (outro PC): mouse travado na tela, movimento cru, teclas seguradas ---------- */
+var JOGO=false,mr={dx:0,dy:0},mrPend=false;
+function codigoJogo(e){var c=e.code||"";
+  if(/^Key[A-Z]$/.test(c))return c.slice(3).toLowerCase(); if(/^Digit\d$/.test(c))return c.slice(5); if(/^F\d{1,2}$/.test(c))return c.toLowerCase();
+  return {Space:"space",ShiftLeft:"shift",ShiftRight:"shift",ControlLeft:"ctrl",ControlRight:"ctrl",AltLeft:"alt",Tab:"tab",Enter:"enter",
+    Backspace:"backspace",ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",CapsLock:"capslock"}[c]||null;}
+function entraJogo(){if(ehToque||!toq.requestPointerLock)return;try{var r=toq.requestPointerLock({unadjustedMovement:true});if(r&&r.catch)r.catch(function(){toq.requestPointerLock();});}catch(x){toq.requestPointerLock();}}
+document.addEventListener("pointerlockchange",function(){JOGO=document.pointerLockElement===toq;
+  status(JOGO?"modo jogo · Esc sai":"ao vivo",true);st.style.opacity=1;$("cur").style.display=JOGO?"none":"";if(!JOGO)ev({t:"soltar"});});
+window.addEventListener("blur",function(){if(JOGO)ev({t:"soltar"});});
+function enviaMr(){mrPend=false;if(!mr.dx&&!mr.dy)return;ev({t:"mrel",dx:mr.dx,dy:mr.dy});mr={dx:0,dy:0};}
+toq.addEventListener("mousemove",function(e){if(!JOGO)return;mr.dx+=e.movementX||0;mr.dy+=e.movementY||0;
+  if(!mrPend){mrPend=true;requestAnimationFrame(enviaMr);}});
+document.addEventListener("keyup",function(e){if(!JOGO)return;e.preventDefault();var c=codigoJogo(e);if(c)ev({t:"ku",k:c});});
+toq.addEventListener("mousemove",function(e){if(ehToque||JOGO)return;var p=abs(e.clientX,e.clientY);CUR.x=p.x;CUR.y=p.y;desenhaCursor();
+  posPend=p;enviaPos();});
+toq.addEventListener("mousedown",function(e){e.preventDefault();if(ehToque)return;var b=e.button===2?"right":"left";
+  ev(JOGO?{t:"down",b:b}:Object.assign({t:"down",b:b},abs(e.clientX,e.clientY)));});
+toq.addEventListener("mouseup",function(e){e.preventDefault();if(ehToque)return;var b=e.button===2?"right":"left";
+  ev(JOGO?{t:"up",b:b}:Object.assign({t:"up",b:b},abs(e.clientX,e.clientY)));});
+toq.addEventListener("contextmenu",function(e){e.preventDefault();});
+toq.addEventListener("wheel",function(e){e.preventDefault();ev({t:"scroll",dy:-e.deltaY});},{passive:false});
+var MAPA={Enter:"enter",Backspace:"backspace",Tab:"tab",Escape:"esc",ArrowLeft:"left",ArrowRight:"right",ArrowUp:"up",ArrowDown:"down",
+  Delete:"delete",Home:"home",End:"end",PageUp:"pageup",PageDown:"pagedown",Insert:"insert",CapsLock:"capslock",PrintScreen:"printscreen",
+  ContextMenu:"menu",Pause:"pause",NumLock:"numlock"," ":"space"};
+for(var fi=1;fi<=12;fi++)MAPA["F"+fi]="f"+fi;
+function teclaDe(e){ if(MAPA[e.key])return MAPA[e.key];
+  if(/^Key[A-Z]$/.test(e.code))return e.code.slice(3).toLowerCase(); if(/^Digit\d$/.test(e.code))return e.code.slice(5);
+  return e.key&&e.key.length===1?e.key:null;}
+/* no PC: texto (acentos, ç, emoji, tecla morta) chega pelo campo invisível; atalhos e teclas especiais pelo keydown */
+var kbpc=$("kb");
+if(!ehToque){toq.addEventListener("mousedown",function(){setTimeout(function(){kbpc.focus({preventScroll:true});},0);});setTimeout(function(){kbpc.focus();},300);}
+document.addEventListener("keydown",function(e){
+  if(JOGO){e.preventDefault();if(e.repeat)return;var cj=codigoJogo(e);if(cj)ev({t:"kd",k:cj});return;}
+  if(ehToque&&document.activeElement===kbpc)return;   // celular: o campo cuida
+  if(["Control","Shift","Alt","Meta","AltGraph","Dead"].indexOf(e.key)>=0)return;
+  var mods=[];if(e.ctrlKey&&!e.getModifierState("AltGraph"))mods.push("ctrl");if(e.altKey&&!e.getModifierState("AltGraph"))mods.push("alt");if(e.metaKey)mods.push("win");
+  var t=teclaDe(e);if(!t)return;
+  var especial=!!MAPA[e.key]&&e.key!==" ";
+  if(!mods.length&&!especial)return;   // texto normal: deixa o campo receber (vai pelo 'input')
+  e.preventDefault();if(e.shiftKey)mods.splice(mods.indexOf("ctrl")>=0?1:0,0,"shift");
+  k(mods.concat([t]));});
+/* ---------- barra flutuante ---------- */
+var tDock=null,dockAberto=false;
+function escondeDock(){if($("gaveta").classList.contains("aberta"))return;$("dock").classList.add("oculto");dockAberto=false;$("bola").classList.remove("ativa");}
+function mostraDock(fixo){if(!dockAberto&&fixo!==true)return;var d=$("dock");d.classList.remove("oculto");dockAberto=true;$("bola").classList.add("ativa");
+  clearTimeout(tDock);if(fixo!==true)tDock=setTimeout(escondeDock,4000);}
+/* bolinha flutuante: toque abre/fecha a barra; arraste pra mudar de lugar */
+(function(){var b=$("bola"),ini=null;try{var pp=JSON.parse(localStorage.getItem("kemy_bola")||"null");if(pp){b.style.left=pp.x+"px";b.style.top=pp.y+"px";b.style.right="auto";}}catch(e){}
+  b.addEventListener("touchstart",function(e){e.stopPropagation();e.preventDefault();var t=e.touches[0];ini={x:t.clientX,y:t.clientY,moveu:false};},{passive:false});
+  b.addEventListener("touchmove",function(e){e.stopPropagation();e.preventDefault();var t=e.touches[0];if(!ini)return;
+    if(Math.abs(t.clientX-ini.x)+Math.abs(t.clientY-ini.y)>6)ini.moveu=true;
+    if(ini.moveu){var x=Math.min(innerWidth-46,Math.max(4,t.clientX-21)),y=Math.min(innerHeight-46,Math.max(4,t.clientY-21));
+      b.style.left=x+"px";b.style.top=y+"px";b.style.right="auto";}},{passive:false});
+  b.addEventListener("touchend",function(e){e.stopPropagation();e.preventDefault();
+    if(ini&&ini.moveu){try{localStorage.setItem("kemy_bola",JSON.stringify({x:parseInt(b.style.left),y:parseInt(b.style.top)}));}catch(x){}}
+    else{if(dockAberto){$("gaveta").classList.remove("aberta");$("batal").classList.remove("on");escondeDock();}else{dockAberto=true;mostraDock(false);}}ini=null;},{passive:false});
+  b.addEventListener("click",function(){if(!ehToque){if(dockAberto)escondeDock();else{dockAberto=true;mostraDock(true);}}});})();
+var kb=$("kb");
+$("bkb").onclick=function(){kb.value="";kb.focus();mostraDock(true);};
+kb.addEventListener("input",function(){if(!kb.value)return;
+  if(MODS.length){var c=kb.value.slice(-1).toLowerCase();kb.value="";k([c]);return;}   // Ctrl/Alt/Win presos: vira atalho
+  ev({t:"text",s:kb.value});kb.value="";});
+kb.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();k(["enter"]);}else if(e.key==="Backspace"&&!kb.value){e.preventDefault();k(["backspace"]);}});
+kb.addEventListener("blur",function(){if(dockAberto)mostraDock(false);});
+$("bdbl").onclick=function(){ev({t:"dbl"});vibra();};
+$("barr").onclick=function(){segurando=!segurando;this.classList.toggle("on",segurando);ev({t:segurando?"down":"up"});vibra();};
+$("bmodo").onclick=function(){modo=modo==="pad"?"direto":"pad";$("lmodo").textContent=modo==="pad"?"touchpad":"direto";this.classList.toggle("on",modo==="pad");};
+$("bhd").onclick=function(){hd=!hd;this.classList.toggle("on",hd);status(hd?"1080p":"720p (rede fraca)",true);
+  if(modoVideo&&pc){modoVideo=false;try{pc.close();}catch(x){}pc=dc=null;rodando=false;conectar();}};
+$("bsom").onclick=function(){vid.muted=!vid.muted;vid.play().catch(function(){});
+  $("bsom").classList.toggle("on",!vid.muted);$("som1").style.display=vid.muted?"none":"";$("som0").style.display=vid.muted?"":"none";};
+$("bfull").onclick=function(){var d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen||function(){}).call(d);
+  try{screen.orientation.lock("landscape").catch(function(){});}catch(e){}};
+var ATALHOS=[["Shift+Tab","voltar campo",["shift","tab"]],["Gerenciador","Ctrl+Shift+Esc",["ctrl","shift","esc"]],
+  ["Win+Tab","visão de tarefas",["win","tab"]],["Ctrl+Tab","próxima aba",["ctrl","tab"]],
+  ["Alt+Tab","trocar janela",["alt","tab"]],["⊞","menu Iniciar",["win"]],["Área de trabalho","Win+D",["win","d"]],["Fechar","Alt+F4",["alt","f4"]],
+  ["Copiar","Ctrl+C",["ctrl","c"]],["Colar","Ctrl+V",["ctrl","v"]],["Desfazer","Ctrl+Z",["ctrl","z"]],["Selecionar","Ctrl+A",["ctrl","a"]],
+  ["Esc","",["esc"]],["Enter","",["enter"]],["Tab","",["tab"]],["Apagar","Delete",["delete"]],
+  ["Vol −","",["voldown"]],["Vol +","",["volup"]],["⏯","tocar/pausar",["playpause"]],["Atualizar","F5",["f5"]]];
+var g=$("gaveta"),mm=document.createElement("div");mm.className="mods";
+[["Ctrl","ctrl"],["Shift","shift"],["Alt","alt"],["Win","win"]].forEach(function(m){var b=document.createElement("button");b.textContent=m[0];
+  b.onclick=function(){var i=MODS.indexOf(m[1]);if(i>=0)MODS.splice(i,1);else MODS.push(m[1]);b.classList.toggle("on",i<0);vibra();};mm.appendChild(b);});
+g.appendChild(mm);
+ATALHOS.forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+(a[1]?"<span>"+a[1]+"</span>":"");
+  b.onclick=function(){k(a[2]);};g.appendChild(b);});
+[["Colar no PC","texto do celular",function(){var t=prompt("Cole aqui o texto pra mandar pro PC:");if(t)ev({t:"clip",s:t,colar:true});}],
+ ["Copiar do PC","o que copiou lá",function(){if(CLIP_PC)copiaNoCel(CLIP_PC);else alert("Copie algo no PC primeiro (Ctrl+C).");}],
+ ["Trocar tela","outro monitor",function(){ev({t:"monitor"});vibra();},"bmon"],
+ ["Modo jogo","mouse travado · Esc sai",function(){g.classList.remove("aberta");$("batal").classList.remove("on");entraJogo();},ehToque?"bjogo":""],
+ ["Controle de jogo","analógico + botões",function(){g.classList.remove("aberta");$("batal").classList.remove("on");abreJogoCel();},ehToque?"":"bjogoc"]
+].forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+"<span>"+a[1]+"</span>";b.onclick=a[2];
+  if(a[3]){b.id=a[3];b.style.display="none";}g.appendChild(b);});
+$("cup").onclick=function(){ev({t:"cu",a:CU==="rodando"?"pausa":"continua"});vibra();};
+$("cus").onclick=function(){ev({t:"cu",a:"para"});vibra();};
+$("clipb").onclick=function(){copiaNoCel(CLIP_PC);$("clipt").style.display="none";};
+$("batal").onclick=function(){g.classList.toggle("aberta");this.classList.toggle("on",g.classList.contains("aberta"));mostraDock(true);};
+toq.addEventListener("touchstart",function(){if(g.classList.contains("aberta")){g.classList.remove("aberta");$("batal").classList.remove("on");}},{passive:true});
+if(!ehToque){$("bmodo").style.display="none";$("dica").style.display="none";}
+setTimeout(function(){$("dica").style.opacity=0;},4500);
+$("dock").classList.add("oculto");if(!ehToque){dockAberto=true;mostraDock(true);}conectar();
+setInterval(function(){if(st.className==="chip")st.style.opacity=.0;},4000);st.addEventListener("click",function(){st.style.opacity=1;});
+
+/* ---------- controle de jogo no celular: analógico = W/A/S/D, arrastar à direita = câmera ---------- */
+(function(){var jg=$("jg"),stk=$("stk"),stkp=$("stkp"),toques={},presas={},correr=false;
+  function segura(k,on){if(!!presas[k]===on)return;presas[k]=on;ev({t:on?"kd":"ku",k:k});}
+  function analogico(dx,dy){var r=66,m=Math.hypot(dx,dy),f=m>r?r/m:1;stkp.style.transform="translate("+dx*f+"px,"+dy*f+"px)";
+    var x=dx/r,y=dy/r,lim=.35;segura("w",y<-lim);segura("s",y>lim);segura("a",x<-lim);segura("d",x>lim);}
+  window.abreJogoCel=function(){jg.classList.add("on");$("dock").classList.add("oculto");$("bola").style.display="none";vibra();};
+  function fecha(){jg.classList.remove("on");$("bola").style.display="";Object.keys(presas).forEach(function(k){presas[k]=false;});
+    correr=false;document.querySelectorAll("#jg .jb.on").forEach(function(b){b.classList.remove("on");});ev({t:"soltar"});}
+  $("jgx").addEventListener("touchend",function(e){e.preventDefault();e.stopPropagation();fecha();});
+  jg.addEventListener("touchstart",function(e){e.preventDefault();
+    for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i],el=document.elementFromPoint(t.clientX,t.clientY),b=el&&el.closest?el.closest(".jb"):null;
+      if(b&&b.id!=="jgx"){toques[t.identifier]={b:b};b.classList.add("on");vibra();
+        if(b.dataset.m)ev({t:"down",b:b.dataset.m});else if(b.dataset.k)segura(b.dataset.k,true);
+        else if(b.dataset.t){correr=!correr;segura(b.dataset.t,correr);b.classList.toggle("on",correr);}continue;}
+      var rs=stk.getBoundingClientRect();
+      if(t.clientX<innerWidth*.45&&t.clientY>innerHeight*.35){toques[t.identifier]={stick:true,cx:rs.left+rs.width/2,cy:rs.top+rs.height/2};
+        analogico(t.clientX-(rs.left+rs.width/2),t.clientY-(rs.top+rs.height/2));}
+      else toques[t.identifier]={cam:true,x:t.clientX,y:t.clientY};}},{passive:false});
+  jg.addEventListener("touchmove",function(e){e.preventDefault();var cx=0,cy=0;
+    for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i],o=toques[t.identifier];if(!o)continue;
+      if(o.stick)analogico(t.clientX-o.cx,t.clientY-o.cy);
+      else if(o.cam){cx+=(t.clientX-o.x)*2.2;cy+=(t.clientY-o.y)*2.2;o.x=t.clientX;o.y=t.clientY;}}
+    if(cx||cy){mr.dx+=Math.round(cx);mr.dy+=Math.round(cy);if(!mrPend){mrPend=true;requestAnimationFrame(enviaMr);}}},{passive:false});
+  function solta(e){e.preventDefault();for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i],o=toques[t.identifier];if(!o)continue;
+      delete toques[t.identifier];
+      if(o.stick){stkp.style.transform="";["w","a","s","d"].forEach(function(k){segura(k,false);});}
+      else if(o.b){if(o.b.dataset.m)ev({t:"up",b:o.b.dataset.m});else if(o.b.dataset.k)segura(o.b.dataset.k,false);
+        if(!o.b.dataset.t)o.b.classList.remove("on");}}}
+  jg.addEventListener("touchend",solta,{passive:false});jg.addEventListener("touchcancel",solta,{passive:false});})();
+</script></body></html>

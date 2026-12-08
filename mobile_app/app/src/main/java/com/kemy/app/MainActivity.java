@@ -447,9 +447,107 @@ public class MainActivity extends AppCompatActivity {
         public boolean openRemote() {
             String base = prefs.getString("pc_url", ""), tok = prefs.getString("pc_token", "");
             if (base.isEmpty() || tok.isEmpty()) return false;
-            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, RemoteActivity.class)
-                    .putExtra("base", base).putExtra("token", tok)));
+            String topico = prefs.getString("relay_topic", "");
+            new Thread(() -> {
+                // mesmo Wi-Fi (ou Tailscale)? abre a página do PC. Senão, vai pela internet (sem Tailscale).
+                boolean perto = false;
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(base + "/m/relay").openConnection();
+                    c.setConnectTimeout(1500);
+                    c.setReadTimeout(2000);
+                    c.setRequestProperty("X-Kemy-Token", tok);
+                    perto = c.getResponseCode() > 0;
+                    c.disconnect();
+                } catch (Exception ignored) { }
+                Intent i = new Intent(MainActivity.this, RemoteActivity.class).putExtra("base", base).putExtra("token", tok);
+                if (!perto) {
+                    if (topico.isEmpty()) {
+                        runOnUiThread(() -> android.widget.Toast.makeText(MainActivity.this,
+                                "PC fora do alcance. Sincronize 1x no mesmo Wi-Fi do PC pra liberar o acesso pela internet.",
+                                android.widget.Toast.LENGTH_LONG).show());
+                        return;
+                    }
+                    i.putExtra("internet", true).putExtra("topico", topico);
+                }
+                runOnUiThread(() -> startActivity(i));
+            }).start();
             return true;
+        }
+
+        private long ultimaBusca = 0;
+
+        /** O PC mudou de endereço (roteador trocou o IP / outra porta)? Procura ele na rede de casa e atualiza
+         *  sozinho, sem parear de novo. Só aceita quem responder com a chave deste celular. */
+        @JavascriptInterface
+        public void pcAchar(String id) {
+            new Thread(() -> {
+                String tok = prefs.getString("pc_token", ""), antigo = prefs.getString("pc_url", "");
+                if (tok.isEmpty() || System.currentTimeMillis() - ultimaBusca < 120_000) { cbHttp(id, 0, ""); return; }
+                try {   // só no Wi-Fi: no 4G o "endereço privado" é da operadora, não da sua casa
+                    android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                    android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
+                    if (nc == null || !nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) { cbHttp(id, 0, ""); return; }
+                } catch (Exception e) { cbHttp(id, 0, ""); return; }
+                ultimaBusca = System.currentTimeMillis();
+                java.util.List<String> redes = new java.util.ArrayList<>();
+                try {
+                    for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                        if (!ni.isUp() || ni.isLoopback()) continue;
+                        for (InetAddress a : java.util.Collections.list(ni.getInetAddresses())) {
+                            if (a instanceof java.net.Inet4Address && a.isSiteLocalAddress()) {
+                                String ip = a.getHostAddress();
+                                redes.add(ip.substring(0, ip.lastIndexOf('.') + 1));
+                            }
+                        }
+                    }
+                } catch (Exception ignored) { }
+                if (redes.isEmpty()) { cbHttp(id, 0, ""); return; }
+                java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(48);
+                java.util.concurrent.atomic.AtomicReference<String> achou = new java.util.concurrent.atomic.AtomicReference<>("");
+                java.util.List<String> alvos = new java.util.ArrayList<>();
+                try {   // tenta primeiro o IP antigo em outras portas (a Kemy às vezes sobe na 8801/8802)
+                    String h = Uri.parse(antigo).getHost();
+                    if (h != null) for (int p = 8800; p <= 8802; p++) alvos.add("http://" + h + ":" + p);
+                } catch (Exception ignored) { }
+                for (String r : redes) for (int i = 1; i < 255; i++) for (int p = 8800; p <= 8802; p++) alvos.add("http://" + r + i + ":" + p);
+                for (String base : alvos) {
+                    pool.execute(() -> {
+                        if (!achou.get().isEmpty()) return;
+                        try {
+                            HttpURLConnection c = (HttpURLConnection) new URL(base + "/m/relay").openConnection();
+                            c.setConnectTimeout(350);
+                            c.setReadTimeout(1500);
+                            c.setRequestProperty("X-Kemy-Token", tok);
+                            if (c.getResponseCode() == 200) achou.compareAndSet("", base);
+                            c.disconnect();
+                        } catch (Exception ignored) { }
+                    });
+                }
+                pool.shutdown();
+                try { pool.awaitTermination(25, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+                pool.shutdownNow();
+                String base = achou.get();
+                if (!base.isEmpty()) prefs.edit().putString("pc_url", base).apply();
+                cbHttp(id, base.isEmpty() ? 404 : 200, base);
+            }).start();
+        }
+
+        /** Guarda a caixa de entrada do PC (ntfy) pra conectar o controle remoto pela internet. */
+        @JavascriptInterface
+        public void pcRelay(String id) {
+            new Thread(() -> {
+                String base = prefs.getString("pc_url", "");
+                if (base.isEmpty()) { cbHttp(id, 0, ""); return; }
+                try {
+                    JSONObject h = new JSONObject();
+                    h.put("X-Kemy-Token", prefs.getString("pc_token", ""));
+                    String[] r = request("GET", base + "/m/relay", h, null, 8000);
+                    JSONObject d = new JSONObject(r[1]);
+                    String t = d.optString("topico", "");
+                    if (t.matches("kemy-[\\w-]{20,40}")) prefs.edit().putString("relay_topic", t).apply();
+                    cbHttp(id, Integer.parseInt(r[0]), t.isEmpty() ? "" : "ok");
+                } catch (Exception e) { cbHttp(id, 0, ""); }
+            }).start();
         }
 
         /** Um quadro da tela do PC (controle remoto) em base64 — a chave do aparelho fica aqui no nativo. */
