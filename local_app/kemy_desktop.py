@@ -6814,14 +6814,16 @@ def relay_atender(api, token_ok, pedido, vistos: dict, feitos: list, host: str =
     resp = str(corpo.get("resp") or "")
     if not re.fullmatch(r"kemy-r-[\w-]{10,40}", resp):
         return None
-    if not api._rc_cfg():
+    if not (api._rc_cfg() and relay_liberado()):
         r = {"st": 403}
     else:
         try:
             if getattr(api, "_rtc", None) is None:
                 api._rtc = KemyRTC(api)
+            # a sessão cai sozinha se o aparelho for desconectado, o remoto bloqueado ou a internet desligada
             ans = api._rtc.oferta(str(corpo.get("sdp", ""))[:20000], str(corpo.get("type", "offer")),
-                                  int(corpo.get("w") or 1920), valido=lambda: token_ok(tok),
+                                  int(corpo.get("w") or 1920),
+                                  valido=lambda: token_ok(tok) and relay_liberado() and bool(api._rc_cfg()),
                                   quem="internet · vídeo", ice=True, timeout=30)
             try:
                 api._rc_sinal("internet · vídeo")
@@ -10329,6 +10331,11 @@ class WebApi:
                 d = json.loads(f.read_text(encoding="utf-8"))
                 d["internet"] = False
                 f.write_text(json.dumps(d), encoding="utf-8")
+            except Exception:
+                pass
+            try:   # derruba na hora quem estiver conectado (volta pelo Wi-Fi de casa se precisar)
+                if getattr(self, "_rtc", None):
+                    self._rtc.fechar_todos()
             except Exception:
                 pass
             self._say_reply("Controle pela internet bloqueado; só no Wi-Fi de casa agora" + fim)

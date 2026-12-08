@@ -1019,6 +1019,7 @@ class InternetRemotoTests(Base):
         api._mob_tokens = {"tokCel"}
         api._rc_cfg.return_value = True
         api._rtc.oferta.return_value = {"sdp": "v=0 resposta", "type": "answer"}
+        lib = um.patch.object(K, "relay_liberado", lambda: True); lib.start(); self.addCleanup(lib.stop)
         enviados = []
         with um.patch.object(K, "relay_publicar", lambda top, linhas, host=None: enviados.append((top, linhas))):
             vistos, feitos = {}, []
@@ -1040,6 +1041,15 @@ class InternetRemotoTests(Base):
             self.assertEqual(K.relay_atender(api, lambda t: True, self._pedido("tokCel", "bloq000001"), vistos, feitos),
                              {"st": 403})
         self.assertEqual(api._rtc.oferta.call_count, 1)
+        valido = api._rtc.oferta.call_args.kwargs["valido"]
+        api._rc_cfg.return_value = True
+        self.assertTrue(valido())
+        with um.patch.object(K, "relay_liberado", lambda: False), \
+                um.patch.object(K, "relay_publicar", lambda *a, **k: None):
+            self.assertFalse(valido())                                  # desligou a internet: sessão cai
+            api._rc_cfg.return_value = True
+            self.assertEqual(K.relay_atender(api, lambda t: True, self._pedido("tokCel", "semnet0001"), {}, []),
+                             {"st": 403})
 
     def test_eco_prova_a_chave_sem_revelar(self):
         import hmac, hashlib, urllib.request, urllib.error
