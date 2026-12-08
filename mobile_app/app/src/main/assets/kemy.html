@@ -50,11 +50,26 @@
  #rcbar button{flex:none;height:40px;min-width:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(157,123,255,.3);background:rgba(157,123,255,.08);color:#e6e0ff;font:600 13px inherit}
  #rckb{position:absolute;left:-1000px;opacity:0}
 .m.user .dev{margin-top:3px;font-size:10px;opacity:.65;text-align:right;letter-spacing:.3px}
+
+#voz{position:fixed;inset:0;z-index:60;background:#0b0b0f;display:none;overflow:hidden}
+#voz.on{display:block}
+#vzCv{position:absolute;inset:0;width:100%;height:100%}
+#vzSombra{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(11,11,15,.55) 0,transparent 18%,transparent 52%,rgba(11,11,15,.92) 78%,#0b0b0f 100%)}
+#vzTopo{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:calc(14px + env(safe-area-inset-top)) 18px 0;color:#ececf1;font:600 15px system-ui}
+#vzTopo button{background:rgba(255,255,255,.08);border:0;color:#ececf1;width:38px;height:38px;border-radius:50%;font-size:16px}
+#vzBaixo{position:absolute;left:0;right:0;bottom:0;padding:0 22px calc(26px + env(safe-area-inset-bottom));text-align:center;color:#ececf1}
+#vzVc{font-size:13px;color:#9a9aa5;min-height:18px;margin-bottom:8px}
+#vzLeg{font-size:17px;line-height:1.45;max-height:30vh;overflow:auto;margin-bottom:14px}
+#vzEst{font-size:12px;color:#8b6cff;letter-spacing:.3px;margin-bottom:14px;min-height:16px}
+#vzMic{width:68px;height:68px;border-radius:50%;border:0;background:#6a4fd6;color:#fff;font-size:26px}
+#vzMic.on{animation:p 1.2s infinite}
+#vzMic.off{background:#2b2a33}
 </style></head><body>
 <header>
  <button class="ib" onclick="abre('conv')" aria-label="Conversas">☰</button>
  <img class="logo" src="kemy-logo.png" alt="Kemy">
  <div class="hd"><b>Kemy</b><div id="st"><i></i><span>no celular</span></div></div>
+ <button class="ib" onclick="modoVoz(true)" aria-label="Modo voz"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></button>
  <button class="ib" onclick="abre('cfg')" aria-label="Ajustes">⚙</button>
 </header>
 <div id="log"></div>
@@ -62,6 +77,12 @@
  <input id="t" placeholder="Fala comigo…" autocomplete="off" enterkeyhint="send"><button class="go" aria-label="Enviar">➤</button></form>
 
 
+<div id="voz" aria-hidden="true">
+ <canvas id="vzCv"></canvas><div id="vzSombra"></div>
+ <div id="vzTopo"><b>Kemy</b><button onclick="modoVoz(false)" aria-label="Sair do modo voz">✕</button></div>
+ <div id="vzBaixo"><div id="vzVc"></div><div id="vzLeg">Pode falar, tô te ouvindo.</div>
+  <div id="vzEst">ouvindo</div><button id="vzMic" onclick="vozMic()" aria-label="Microfone">🎙</button></div>
+</div>
 <div id="rc"><div id="rcw"><img id="rcimg" alt=""></div><div id="rcst">conectando…</div><input id="rckb" autocapitalize="off" autocomplete="off">
  <div id="rcbar"><button onclick="fecharRc()">✕</button><button onclick="rcTecl()">⌨</button><button onclick="rcK(['enter'])">Enter</button>
  <button onclick="rcK(['backspace'])">⌫</button><button onclick="rcK(['esc'])">Esc</button><button onclick="rcK(['alt','tab'])">Alt+Tab</button>
@@ -160,7 +181,7 @@ function acts(itens){var a=el("div","acts");a.style.cssText="display:flex;flex-w
 var porVoz=false;
 var tSyncRapido=0;
 function syncLogo(){if(!pcOn)return;clearTimeout(tSyncRapido);tSyncRapido=setTimeout(function(){if(!ocupado)sincronizar(false);},2500);}
-function responde(t){add("kemy",t);syncLogo();ultimaFoiVoz=porVoz;if(porVoz&&P.falar)N.speak(t.replace(/\*\*/g,"").slice(0,600));porVoz=false;}
+function responde(t){add("kemy",t);syncLogo();ultimaFoiVoz=porVoz;if(porVoz&&(P.falar||vozOn))falaK(t.replace(/\*\*/g,"").slice(0,600));porVoz=false;}
 function norm(s){return (s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^\w ]+/g," ").replace(/\s+/g," ").trim();}
 /* ============ abrir apps NO CELULAR (qualquer jeito de pedir) ============ */
 var APPS=[
@@ -359,7 +380,7 @@ async function acompanharPc(seq){   // mostra AO VIVO o que o PC vai respondendo
   while(Date.now()<fim){var r=await chama("pc",["GET","/sync?since="+seq,""]);if(r.st!==200)break;
     var d={};try{d=JSON.parse(r.body);}catch(e){break;}seq=d.seq||seq;feedSeq=seq;
     (d.events||[]).forEach(function(e){
-      if(e.k==="msg"&&e.r==="kemy"&&e.t){aplicaMsg(e);viuResposta=true;if(ultimaFoiVoz&&P.falar)N.speak(e.t.replace(/\*\*/g,"").slice(0,600));}
+      if(e.k==="msg"&&e.r==="kemy"&&e.t){aplicaMsg(e);viuResposta=true;if(ultimaFoiVoz&&(P.falar||vozOn))falaK(e.t.replace(/\*\*/g,"").slice(0,600));}
       else if(e.k==="msg"&&e.r==="user")aplicaMsg(e);
       else if(e.k==="msg"&&e.r==="sys"&&e.t)bolha("sys",e.t);
       else if(e.k==="file")bolha("sys","Arquivo pronto no PC: "+e.name+" (abra pelo navegador do celular pra baixar)");
@@ -379,7 +400,7 @@ async function pedirPelaNet(txt){   // pedido cifrado pela internet; resposta da
   if(r.st===403){responde("O PC não está liberado pra pedidos pela internet. No PC, diga: “libera o controle pela internet”.");status();return true;}
   if(r.st!==200){status();return false;}   // PC desligado/sem internet: cai na fila
   var falou=false;(d.evs||[]).forEach(function(e){
-    if(e.r==="kemy"){aplicaMsg(e);falou=true;if(voz&&P.falar)N.speak(e.t.replace(/\*\*/g,"").slice(0,600));}
+    if(e.r==="kemy"){aplicaMsg(e);falou=true;if(voz&&(P.falar||vozOn))falaK(e.t.replace(/\*\*/g,"").slice(0,600));}
     else bolha("sys",e.t);});
   if(!falou&&!(d.evs||[]).length)responde("O PC recebeu e está fazendo.");
   porVoz=false;status();return true;}
@@ -487,4 +508,64 @@ function setClap(on){P.clap=on;salva();N.setClap(!!on);}
 document.getElementById("f").addEventListener("submit",function(e){e.preventDefault();var i=document.getElementById("t");enviar(i.value);i.value="";});
 render();if(P.clap)N.setClap(true);
 try{var hj=new Date().toDateString();if(localStorage.getItem("kemy_upd")!==hj){localStorage.setItem("kemy_upd",hj);setTimeout(function(){verAtualizacao(true);},4000);}}catch(e){}sincronizar(false);setInterval(function(){sincronizar(false);},60000);feedLoop();
-</script></body></html>
+</script>
+<script>
+// ===== Modo voz: a Kemy de rosto, em tela cheia, conversando sem digitar =====
+var vozOn=false,_falandoK=false,_vzApp=null,_vzModel=null,_vzIniciado=false;
+function falaK(t){ _falandoK=true; vzEstado("falando"); if(vozOn){ var l=String(t||"").trim(); document.getElementById("vzLeg").textContent=l.length>280?l.slice(0,277)+"…":l; } N.speak(t); }
+function vzEstado(e){ var el=document.getElementById("vzEst"); if(el) el.textContent=e||"";
+  var m=document.getElementById("vzMic"); if(m) m.classList.toggle("on", e==="ouvindo"); }
+(function(){
+  var _add=add; add=function(r,t){ var x=_add.apply(this,arguments);
+    if(vozOn&&r==="kemy"){ var l=String(t||"").replace(/```[\s\S]*?```/g," ").replace(/[*_#>`]/g,"").trim();
+      document.getElementById("vzLeg").textContent=l.length>280?l.slice(0,277)+"…":l; }
+    return x; };
+  var _ov=window.onVoice; window.onVoice=function(t){ if(vozOn){ document.getElementById("vzVc").textContent=t?"“"+t+"”":""; vzEstado(t?"pensando":""); } return _ov&&_ov(t); };
+  var _oe=window.onVoiceErr; window.onVoiceErr=function(){ var r=_oe&&_oe.apply(this,arguments); if(vozOn){ vzEstado("toque no microfone pra falar"); } return r; };
+  var _sd=window.onSpeakDone; window.onSpeakDone=function(){ _falandoK=false;
+    if(vozOn){ vzEstado(""); if(!ocupado) setTimeout(function(){ if(vozOn&&!_falandoK){ ouvirVoz(); } },400); return; }
+    return _sd&&_sd(); };
+})();
+function ouvirVoz(){ vzEstado("ouvindo"); ouvir(); }
+function vozMic(){ if(document.getElementById("vzMic").classList.contains("on")){ return; } N.stopSpeak(); _falandoK=false; ouvirVoz(); }
+function modoVoz(on){ vozOn=!!on; var v=document.getElementById("voz"); v.classList.toggle("on",vozOn); v.setAttribute("aria-hidden",vozOn?"false":"true");
+  if(vozOn){ document.getElementById("vzLeg").textContent="Pode falar, tô te ouvindo."; document.getElementById("vzVc").textContent="";
+    vzCarrega(); setTimeout(vzAjusta,50); ouvirVoz(); }
+  else { try{N.stopSpeak();}catch(e){} _falandoK=false; document.getElementById("mic").classList.remove("on"); status(); } }
+function _vzScript(src){ return new Promise(function(ok,erro){ var s=document.createElement("script"); s.src=src; s.onload=ok; s.onerror=erro; document.head.appendChild(s); }); }
+function vzCarrega(){ if(_vzIniciado) return; _vzIniciado=true;
+  _vzScript("https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js")
+  .then(function(){ return _vzScript("https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js"); })
+  .then(function(){ return _vzScript("https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js"); })
+  .then(function(){
+    var cv=document.getElementById("vzCv");
+    _vzApp=new PIXI.Application({view:cv,width:cv.clientWidth||360,height:cv.clientHeight||640,backgroundAlpha:0,antialias:true,resolution:Math.min(2,window.devicePixelRatio||1),autoDensity:true});
+    _vzApp.ticker.maxFPS=30;
+    _vzApp.ticker.add(function(){ var m=_vzModel; if(!m) return;
+      var boca=_falandoK?(0.35+0.45*Math.abs(Math.sin(Date.now()/95))):0;
+      try{ m.internalModel.coreModel.setParameterValueById("ParamMouthOpenY",boca); }catch(e){} });
+    // modelo do PC (a mesma Kemy de lá); sem PC na rede, a padrão
+    return fetch("https://kemy-avatar.local/info").then(function(r){ return r.ok?r.json():{}; }).catch(function(){ return {}; })
+      .then(function(d){ var url=d&&d.modelo ? "https://kemy-avatar.local/"+d.modelo.split("/").map(encodeURIComponent).join("/")
+                                               : "https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@v0.4.0/test/assets/haru/haru_greeter_t03.model3.json";
+        return PIXI.live2d.Live2DModel.from(url,{autoInteract:false}).catch(function(){
+          return PIXI.live2d.Live2DModel.from("https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@v0.4.0/test/assets/haru/haru_greeter_t03.model3.json",{autoInteract:false}); }); });
+  })
+  .then(function(model){ if(!model) return; _vzModel=model; _vzApp.stage.addChild(model);
+    model._bw=model.width/model.scale.x; model._bh=model.height/model.scale.y;
+    try{ var ids=(model.internalModel.coreModel.getModel?model.internalModel.coreModel.getModel():model.internalModel.coreModel._model).parts.ids, esc=[];
+      for(var i=0;i<ids.length;i++) if(/water|logo|sign|credit|水印|签名|署名|文字|字/i.test(ids[i])) esc.push(ids[i]);
+      if(esc.length) _vzApp.ticker.add(function(){ esc.forEach(function(id){ try{ model.internalModel.coreModel.setPartOpacityById(id,0); }catch(e){} }); });
+    }catch(e){}
+    vzAjusta();
+    setInterval(function(){ if(!vozOn||!_vzModel) return; var w=_vzApp.renderer.width/_vzApp.renderer.resolution;   // olha em volta de leve
+      _vzModel.focus(w/2+(Math.random()-.5)*w*.5, _vzApp.renderer.height/_vzApp.renderer.resolution*0.3+(Math.random()-.5)*60); },2800);
+  })
+  .catch(function(){ _vzIniciado=false; vzEstado("sem internet pro avatar — a conversa funciona igual"); }); }
+function vzAjusta(){ if(!_vzApp) return; var cv=document.getElementById("vzCv"), w=cv.clientWidth, h=cv.clientHeight; if(!w||!h) return;
+  _vzApp.renderer.resize(w,h); var m=_vzModel; if(!m) return;
+  var s=Math.max(w/(m._bw*0.80), h/(m._bh*0.55)); m.anchor.set(0.5,0); m.scale.set(s); m.x=w/2; m.y=-h*0.06; }
+window.addEventListener("resize",function(){ if(vozOn) vzAjusta(); });
+window.vozVoltar=function(){ if(vozOn){ modoVoz(false); return 1; } return 0; };
+</script>
+</body></html>

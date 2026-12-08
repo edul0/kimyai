@@ -30,6 +30,7 @@ import random
 import threading
 import time
 import urllib.error
+import mimetypes
 import urllib.parse
 import urllib.request
 import uuid
@@ -7087,7 +7088,8 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 body = body.encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", ctype)
-            self.send_header("Cache-Control", "no-store")
+            if "Cache-Control" not in (extra or {}):
+                self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
@@ -7206,6 +7208,24 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 except Exception:
                     pass
                 return self._send(200, d)
+            if u.path == "/m/l2d" or u.path.startswith("/m/l2d/"):   # avatar do modo voz no celular (só pareado)
+                if not token_ok(self.headers.get("X-Kemy-Token", "")):
+                    return self._send(401, {"error": "não pareado"})
+                base = (config_dir() / "live2d").resolve()
+                if u.path in ("/m/l2d", "/m/l2d/", "/m/l2d/info"):
+                    try:
+                        rel = api._l2d_pref().read_text(encoding="utf-8").strip()
+                        ok = bool(rel) and (base / rel).resolve().is_file() and base in (base / rel).resolve().parents
+                    except Exception:
+                        rel, ok = "", False
+                    return self._send(200, {"modelo": rel if ok else ""})
+                rel = urllib.parse.unquote(u.path[len("/m/l2d/"):])
+                alvo = (base / rel).resolve()
+                if base not in alvo.parents or not alvo.is_file() or alvo.stat().st_size > 40 * 1024 * 1024:
+                    return self._send(404, {"error": "arquivo do avatar não encontrado"})
+                tipo = mimetypes.guess_type(alvo.name)[0] or ("application/json" if alvo.name.endswith(".json")
+                                                             else "application/octet-stream")
+                return self._send(200, alvo.read_bytes(), tipo, {"Cache-Control": "private, max-age=86400"})
             if u.path == "/sync":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado"})

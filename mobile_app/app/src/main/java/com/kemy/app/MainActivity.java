@@ -25,6 +25,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -110,6 +111,34 @@ public class MainActivity extends AppCompatActivity {
                 abrirFora(req.getUrl().toString());
                 return true;
             }
+
+            // Avatar do modo voz: o modelo Live2D (ex.: a Miku) mora no PC. A página pede
+            // https://kemy-avatar.local/<arquivo> e aqui a gente busca no PC com a chave de pareamento,
+            // que nunca passa pro JavaScript.
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+                Uri u = req.getUrl();
+                if (!"kemy-avatar.local".equals(u.getHost())) return null;
+                java.util.Map<String, String> h = new java.util.HashMap<>();
+                h.put("Access-Control-Allow-Origin", "*");
+                String base = prefs.getString("pc_url", ""), tok = prefs.getString("pc_token", "");
+                String caminho = u.getEncodedPath() == null ? "/" : u.getEncodedPath();
+                if (base.isEmpty() || tok.isEmpty() || caminho.contains("..")) {
+                    return new WebResourceResponse("text/plain", "utf-8", 404, "sem PC", h, new java.io.ByteArrayInputStream(new byte[0]));
+                }
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(base.replaceAll("/+$", "") + "/m/l2d" + caminho).openConnection();
+                    c.setRequestProperty("X-Kemy-Token", tok);
+                    c.setConnectTimeout(4000);
+                    c.setReadTimeout(20000);
+                    int st = c.getResponseCode();
+                    String tipo = c.getContentType() == null ? "application/octet-stream" : c.getContentType().split(";")[0];
+                    InputStream in = st == 200 ? c.getInputStream() : new java.io.ByteArrayInputStream(new byte[0]);
+                    return new WebResourceResponse(tipo, null, st == 200 ? 200 : 404, st == 200 ? "OK" : "erro", h, in);
+                } catch (Exception e) {
+                    return new WebResourceResponse("text/plain", "utf-8", 404, "offline", h, new java.io.ByteArrayInputStream(new byte[0]));
+                }
+            }
         });
         web.loadUrl("file:///android_asset/kemy.html");
     }
@@ -146,6 +175,15 @@ public class MainActivity extends AppCompatActivity {
         if (tts != null) tts.shutdown();
         if (recognizer != null) recognizer.destroy();
         super.onDestroy();
+    }
+
+    // voltar do Android: primeiro sai do modo voz (se estiver nele), depois o comportamento normal
+    @Override
+    public void onBackPressed() {
+        if (web == null) { super.onBackPressed(); return; }
+        web.evaluateJavascript("(window.vozVoltar?window.vozVoltar():0)", v -> {
+            if (!"1".equals(v)) MainActivity.super.onBackPressed();
+        });
     }
 
     // ---------------------------------------------------------------- utilidades
