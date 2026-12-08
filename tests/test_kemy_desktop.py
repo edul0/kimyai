@@ -973,6 +973,26 @@ class AtualizacaoTests(Base):
         self.assertIsNone(K.extrair_modelo_live2d(self.cfg / "nao_existe.zip"))
 
 
+class AbrirLinkTests(unittest.TestCase):
+    def test_como_admin_abre_pelo_explorer(self):
+        with um.patch.object(K, "windows_admin", return_value=True), \
+                um.patch.object(K.subprocess, "Popen") as pop, um.patch.object(K.webbrowser, "open") as wb:
+            self.assertTrue(K.abrir_url("https://music.youtube.com/x?a=1&b=2", edge=True))
+            self.assertEqual(pop.call_args[0][0], ["explorer.exe", "microsoft-edge:https://music.youtube.com/x?a=1&b=2"])
+            wb.assert_not_called()
+
+    def test_sem_admin_usa_navegador_padrao(self):
+        with um.patch.object(K, "windows_admin", return_value=False), um.patch.object(K.webbrowser, "open") as wb:
+            K.abrir_url("https://example.com")
+            wb.assert_called_once_with("https://example.com")
+
+    def test_admin_nao_repassa_esquema_estranho(self):
+        with um.patch.object(K, "windows_admin", return_value=True), \
+                um.patch.object(K.subprocess, "Popen") as pop, um.patch.object(K.webbrowser, "open"):
+            K.abrir_url("C:\\Windows\\System32\\cmd.exe")
+            pop.assert_not_called()
+
+
 class InternetRemotoTests(Base):
     """Controle remoto pela internet sem Tailscale: convite/resposta cifrados pelo ntfy, vídeo direto (WebRTC+STUN)."""
 

@@ -163,6 +163,29 @@ def proc_quiet(**extra) -> dict:
     return kw
 
 
+def windows_admin() -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def abrir_url(url: str, edge: bool = False) -> bool:
+    """Abre link/arquivo no navegador. Com a Kemy rodando como ADMINISTRADOR, o Windows não mostra o navegador
+    aberto por ela (Edge/Chrome 'como admin' com outra janela já aberta falham calados) — então abre pelo
+    Explorer, que roda sem admin. edge=True força o Microsoft Edge (protocolo microsoft-edge:)."""
+    if windows_admin() and re.match(r"^(https?|file)://", url or ""):
+        try:
+            subprocess.Popen(["explorer.exe", ("microsoft-edge:" + url) if edge else url], **proc_quiet())
+            return True
+        except Exception:
+            pass
+    return webbrowser.open(url)
+
+
 _SINGLETON_HANDLE = None
 
 
@@ -5393,7 +5416,7 @@ class KemyVoiceApp:
                 raise RuntimeError("Release sem .zip.")
             if not getattr(sys, "frozen", False):
                 self.root.after(0, lambda: self._log("Update so no .exe. Abrindo Releases...", "sys"))
-                webbrowser.open(RELEASES_URL)
+                abrir_url(RELEASES_URL)
                 return
             self.root.after(0, lambda: self._log("Baixando nova versao...", "sys"))
             tmp = Path(tempfile.mkdtemp(prefix="kemy_upd_"))
@@ -5406,7 +5429,7 @@ class KemyVoiceApp:
         except Exception as exc:
             self.root.after(0, lambda e=exc: self._log(f"Falha no update: {e}. Abrindo Releases...", "sys"))
             try:
-                webbrowser.open(RELEASES_URL)
+                abrir_url(RELEASES_URL)
             except Exception:
                 pass
 
@@ -5512,7 +5535,7 @@ class KemyVoiceApp:
                 spoken = (chat + f" Salvei {count} arquivos.") if chat else f"Pronto, salvei {count} arquivos."
                 if index_path is not None:
                     try:
-                        webbrowser.open(index_path.as_uri())
+                        abrir_url(index_path.as_uri())
                     except Exception:
                         pass
             commands = extract_run_commands(reply)
@@ -5581,7 +5604,7 @@ class KemyVoiceApp:
                 spoken = f"Pronto! Salvei {count} arquivos na pasta do projeto. " + spoken
                 if index_path is not None:
                     try:
-                        webbrowser.open(index_path.as_uri())
+                        abrir_url(index_path.as_uri())
                     except Exception:
                         pass
             commands = extract_run_commands(display) if not erro else []
@@ -7816,7 +7839,7 @@ class WebApi:
             if os.name == "nt":
                 os.startfile(str(target))  # type: ignore[attr-defined]
             else:
-                webbrowser.open(target.as_uri())
+                abrir_url(target.as_uri())
             return True
         except Exception:
             return False
@@ -11905,7 +11928,7 @@ class WebApi:
         label = plan.get("label", "")
         try:
             if plan["kind"] == "url":
-                webbrowser.open(plan["value"])
+                abrir_url(plan["value"])
             elif plan["kind"] == "startapp":   # AppID tem que estar na lista do próprio Windows (nunca do texto)
                 if plan["value"] not in {a for _, a in self._apps_windows()}:
                     return f"Não sei abrir '{label}'."
@@ -11915,7 +11938,7 @@ class WebApi:
                 if a not in self._OPEN_APPS.values():
                     return f"Não sei abrir '{label}'."
                 if a in self._WEB_DE_APP and os.name == "nt" and not shutil.which(a):   # não instalado: abre a versão web
-                    webbrowser.open(self._WEB_DE_APP[a])
+                    abrir_url(self._WEB_DE_APP[a])
                     return f"Pronto, abri {label} (versão web — o app não está instalado)! 👍"
                 if os.name == "nt":
                     os.startfile(a) if a.endswith(":") else subprocess.Popen(["cmd", "/c", "start", "", a])
@@ -12522,7 +12545,7 @@ class WebApi:
                 elif a == "open_url":
                     url = act.get("url") or ""
                     if url:
-                        webbrowser.open(url); time.sleep(2.0)
+                        abrir_url(url); time.sleep(2.0)
                 elif a == "wait":
                     time.sleep(1.0)
             except pyautogui.FailSafeException:
@@ -12766,7 +12789,7 @@ class WebApi:
         idx = base / "index.html"
         if idx.exists():
             try:
-                webbrowser.open(idx.as_uri())
+                abrir_url(idx.as_uri())
             except Exception:
                 pass
 
@@ -12811,7 +12834,7 @@ class WebApi:
             self.busy = False
             self._msg("kemy", f"🚀 Pronto! Seu site está NO AR em:\n{url}\n\nÉ só compartilhar esse link.")
             try:
-                webbrowser.open(url)
+                abrir_url(url)
             except Exception:
                 pass
             self._after_speak()
@@ -13245,6 +13268,9 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
         Só http(s) e sem shell (lista de argumentos)."""
         if not re.match(r"^https://", url or ""):
             return
+        if windows_admin():   # Kemy como admin: Edge aberto direto não aparece — vai pelo Explorer
+            abrir_url(url, edge=True)
+            return
         edge = ""
         if os.name == "nt":
             for c in (os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
@@ -13259,7 +13285,7 @@ $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
                 return
         except Exception:
             pass
-        webbrowser.open(url)
+        abrir_url(url)
 
     def _tratamento(self) -> str:
         """Como o usuário quer ser chamado ('senhor', 'chefe'...). Salvo localmente; vazio = pelo nome."""
@@ -13617,6 +13643,11 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             self._mob_files = {}
             self._save_mob_tokens()
             self._mobile_pin = ""
+            try:   # segredo da estação de casa e caixa de entrada também trocam: aparelho antigo perde o acesso
+                (config_dir() / "kemy_casa.json").unlink(missing_ok=True)
+                (config_dir() / "kemy_relay.json").unlink(missing_ok=True)
+            except Exception:
+                pass
             self._say_reply("Desconectei todos os celulares. Pra parear de novo: menu › Conexões › Celular.")
             return
         if self._maybe_admin(text):   # 'abre a kemy como administrador' / '... com o windows' / 'você está como admin?'
@@ -14609,7 +14640,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             if os.name == "nt":
                 os.startfile(str(dest))  # type: ignore[attr-defined]
             else:
-                webbrowser.open(dest.as_uri())
+                abrir_url(dest.as_uri())
         except Exception:
             pass
 
@@ -16260,7 +16291,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         idx = base / "index.html"
         if idx.exists():
             try:
-                webbrowser.open(idx.as_uri())
+                abrir_url(idx.as_uri())
             except Exception:
                 pass
 
@@ -17224,7 +17255,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 if os.name == "nt":
                     os.startfile(str(pdf))  # type: ignore[attr-defined]
                 else:
-                    webbrowser.open(pdf.as_uri())
+                    abrir_url(pdf.as_uri())
             except Exception:
                 pass
         else:
@@ -17417,7 +17448,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 if os.name == "nt":
                     os.startfile(str(first))  # type: ignore[attr-defined]
                 else:
-                    webbrowser.open(first.as_uri())
+                    abrir_url(first.as_uri())
             except Exception:
                 pass
         else:
@@ -17492,7 +17523,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                     if os.name == "nt":
                         os.startfile(str(p))  # type: ignore[attr-defined]
                     else:
-                        webbrowser.open(p.as_uri())
+                        abrir_url(p.as_uri())
                 except Exception:
                     pass
         else:
@@ -17520,7 +17551,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                     if os.name == "nt":
                         os.startfile(str(p))  # type: ignore[attr-defined]
                     else:
-                        webbrowser.open(p.as_uri())
+                        abrir_url(p.as_uri())
                 except Exception:
                     pass
         else:
@@ -17772,14 +17803,14 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             if port:
                 url = f"http://127.0.0.1:{port}/index.html"
                 try:
-                    webbrowser.open(url)
+                    abrir_url(url)
                     self._msg("sys", f"Preview aberto: {url}", store=False)
                     threading.Thread(target=self._watch_preview_errors, args=(servedir,), daemon=True).start()
                     return True
                 except Exception:
                     pass
             try:
-                webbrowser.open(idx.as_uri()); return True
+                abrir_url(idx.as_uri()); return True
             except Exception:
                 try:
                     subprocess.Popen(f'start "" "{idx}"', shell=True); return True
@@ -17843,7 +17874,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         self._servers.append(p)
         url = f"http://127.0.0.1:{port}"
         if self._wait_port("127.0.0.1", port, 30, p):
-            webbrowser.open(url)
+            abrir_url(url)
             self._msg("sys", f"✅ {label} no ar: {url}", store=False)
             return True, ""
         try:
@@ -18387,7 +18418,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         u = str(url or "").strip()
         if re.match(r"^https?://", u) and len(u) < 2000:
             try:
-                webbrowser.open(u)
+                abrir_url(u)
             except Exception:
                 pass
 
@@ -18594,7 +18625,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 raise RuntimeError("Release sem .zip")
             if not getattr(sys, "frozen", False):
                 self._msg("sys", "Update automatico so no .exe. Abrindo a pagina de Releases…", store=False)
-                webbrowser.open(RELEASES_URL)
+                abrir_url(RELEASES_URL)
                 return
             if os.name == "nt" and not pasta_gravavel(EXE_DIR):
                 # pasta protegida (ex.: Arquivos de Programas). Não roda nada como admin (seria inseguro):
@@ -18679,7 +18710,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         except Exception as exc:
             self._msg("sys", f"Falha no update: {exc}. Abrindo a pagina de Releases…", store=False)
             try:
-                webbrowser.open(RELEASES_URL)
+                abrir_url(RELEASES_URL)
             except Exception:
                 pass
 
@@ -18952,7 +18983,7 @@ def _aviso_instalacao_danificada(detalhe: str) -> None:
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, msg, "Kemy — instalação incompleta", 0x30)
         import webbrowser
-        webbrowser.open("https://github.com/edul0/kimyai/releases/tag/desktop-latest")
+        abrir_url("https://github.com/edul0/kimyai/releases/tag/desktop-latest")
     except Exception:
         print(msg, file=sys.stderr)
 
