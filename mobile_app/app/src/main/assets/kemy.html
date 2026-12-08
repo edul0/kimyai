@@ -181,6 +181,7 @@ html.av-voz #vzFundo{display:block}
  <label class="tg">Conversa contínua (volto a ouvir depois de falar)<input type="checkbox" id="cont" onchange="P.continuo=this.checked;salva()"></label>
  <p class="note">Sem o PC eu converso, toco música, anoto tarefas, gastos e lembretes; pedidos pro PC ficam na fila e eu faço quando ele estiver online.</p>
  <h4>Estação de casa</h4>
+ <label class="tg">Avisos do PC no celular (esquentou, terminei uma tarefa…), mesmo com o app fechado<input type="checkbox" id="avisos" onchange="setAvisos(this.checked)"></label>
  <label class="tg">Este aparelho fica em casa e liga o PC quando eu pedir de longe<input type="checkbox" id="estacao" onchange="setEstacao(this.checked)"></label>
  <p class="note">Use num Android que fica ligado na tomada em casa (celular velho, TV box). De qualquer lugar, diga “liga o PC” no seu celular: ele pede pra estação, que manda o sinal pela rede de casa. Precisa do Wake-on-LAN ligado no PC (no cabo funciona melhor).</p>
  <p class="note"><b>Fora de casa (faculdade, 4G):</b> no PC diga “libera o controle pela internet” e abra este app uma vez no Wi-Fi de casa — depois o controle remoto funciona de qualquer lugar, sem instalar nada.</p>
@@ -510,13 +511,15 @@ async function importarChaves(){var r=await chama("importKeys",[]);var d={};try{
   alert(d.ok?"Chaves recebidas: "+d.ok.join(", ")+". Agora funciono sem o PC.":(d.error||"Não consegui (confirme no PC)."));infoCfg();}
 function salvarChaves(){var g=document.getElementById("kg").value.trim(),m=document.getElementById("kgem").value.trim();
   if(g)N.setKey("groq",g);if(m)N.setKey("gemini",m);document.getElementById("kg").value=document.getElementById("kgem").value="";infoCfg();}
+function setAvisos(on){if(!N.avisos)return;var r=N.avisos(on);if(r!=="ok"){alert("Não deu: "+r);document.getElementById("avisos").checked=false;}
+  else responde(on?"Pronto! Quando o PC precisar de você, eu aviso aqui no celular.":"Avisos do PC desligados.");}
 function setEstacao(on){if(!N.estacao)return;var r=N.estacao(on);if(r!=="ok"){alert("Não deu: "+r);document.getElementById("estacao").checked=false;}
   else responde(on?"Estação de casa ligada. Deixe este aparelho na tomada e no Wi-Fi.":"Estação de casa desligada.");}
 function infoCfg(){var p=JSON.parse(N.providers()||"[]"),i=JSON.parse(N.pcInfo()||"{}");
   document.getElementById("provs").textContent=p.length?"IAs prontas: "+p.join(", "):"Nenhuma IA configurada ainda — traga do PC ou cole uma chave grátis.";
   document.getElementById("pcinfo").textContent=i.url?"Pareado com "+i.url+(P.ultSync?" · última sincronização "+new Date(P.ultSync).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):""):"Não pareado. No PC: ⋯ › Conexões › Celular.";
   if(i.url)document.getElementById("pcurl").value=i.url;
-  verAtualizacao(false);if(N.estacaoOn)document.getElementById("estacao").checked=!!N.estacaoOn();document.getElementById("clap").checked=!!P.clap;document.getElementById("cont").checked=!!P.continuo;document.getElementById("falar").checked=P.falar!==false;}
+  verAtualizacao(false);if(N.estacaoOn)document.getElementById("estacao").checked=!!N.estacaoOn();if(N.avisosOn)document.getElementById("avisos").checked=!!N.avisosOn();document.getElementById("clap").checked=!!P.clap;document.getElementById("cont").checked=!!P.continuo;document.getElementById("falar").checked=P.falar!==false;}
 
 
 /* ============ controle remoto do PC dentro do app ============ */

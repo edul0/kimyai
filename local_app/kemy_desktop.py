@@ -6916,6 +6916,45 @@ def relay_publicar(topico: str, linhas: list, host: str = RELAY_HOST) -> None:
         urllib.request.urlopen(req, timeout=15).read()
 
 
+def casa_fechar(chave: str, obj: dict) -> str:
+    """Mesmo formato do app (Casa.fechar): "C1.<id>.<iv+cifrado>", AES-256-GCM com o id como dado autenticado."""
+    import base64
+    import hashlib
+    import secrets
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")
+    mid, iv = b64(secrets.token_bytes(12)), secrets.token_bytes(12)
+    k = hashlib.sha256(("kemy-casa-v1|" + chave).encode("utf-8")).digest()
+    ct = AESGCM(k).encrypt(iv, json.dumps(obj, ensure_ascii=False).encode("utf-8"), mid.encode("utf-8"))
+    return f"C1.{mid}.{b64(iv + ct)}"
+
+
+_AVISO_ULT = {"ts": 0.0}
+
+
+def avisar_celular(api, titulo: str, txt: str, publicar=None) -> bool:
+    """Manda um aviso pro celular pareado virar notificação (o app escuta, cifrado, se a pessoa ligou
+    'Avisos do PC'). Só se houver celular pareado que já recebeu o segredo; no máx. 1 a cada 20s."""
+    if not getattr(api, "_mob_tokens", None) or not (config_dir() / "kemy_casa.json").exists() or not relay_disponivel():
+        return False
+    agora = time.time()
+    if agora - _AVISO_ULT["ts"] < 20:
+        return False
+    _AVISO_ULT["ts"] = agora
+    c = casa_segredo()
+    linha = casa_fechar(c["chave"], {"t": "aviso", "titulo": (titulo or "Kemy")[:60], "txt": (txt or "")[:400],
+                                     "ts": int(agora)})
+    envia = publicar or relay_publicar
+
+    def _vai():
+        try:
+            envia(c["topico"] + "-av", [linha])
+        except Exception:
+            pass
+    threading.Thread(target=_vai, daemon=True).start()
+    return True
+
+
 def relay_disponivel() -> bool:
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: F401
@@ -11183,6 +11222,7 @@ class WebApi:
             avisos[chave] = agora
             self._say_reply(msg)
             self._actions(acts)
+            avisar_celular(self, "Kemy · PC", strip_emojis(msg))
         if self._ram_alta_desde and agora - self._ram_alta_desde > 120:
             avisa("ram", f"Atenção{vc}: a memória está em {d['ram']}% há alguns minutos. Quer que eu veja o que está pesando?",
                   [("Otimizar agora", "otimizar o pc")])
@@ -15539,6 +15579,12 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                            ("Melhorar o visual", "deixa o visual mais profissional, sem quebrar nada")]
                           + ([("Mandar pro celular", "manda o projeto pro celular")] if getattr(self, "_mob_tokens", None) else []),
                           delay=0.4)
+        try:   # demorou (site, sistema, pesquisa longa)? avisa no celular que terminou
+            dur = time.time() - getattr(self, "_last_user_ts", time.time())
+            if dur > 90 and chat:
+                avisar_celular(self, "Kemy terminou", (("Entreguei os arquivos. " if save else "") + strip_emojis(chat))[:300])
+        except Exception:
+            pass
         threading.Thread(target=self._maybe_summarize_convo, daemon=True).start()  # resume conversa longa
         threading.Thread(target=self._maybe_episode, daemon=True).start()   # memória entre conversas
         if getattr(self, "_spoke_stream", False):   # já foi falando enquanto escrevia (streaming)

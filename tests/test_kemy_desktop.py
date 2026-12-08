@@ -1204,6 +1204,30 @@ class InternetRemotoTests(Base):
         self.assertEqual(get("/m/l2d/../segredo.txt")[0], 404)
         self.assertEqual(get("/m/l2d/%2e%2e/segredo.txt")[0], 404)
 
+    def test_aviso_pro_celular_cifrado_no_formato_do_app(self):
+        import base64, hashlib
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        o = novo_app(self.cfg)
+        o._mob_tokens = set()
+        enviados = []
+        self.assertFalse(K.avisar_celular(o, "x", "y", publicar=lambda t, l: enviados.append((t, l))))   # sem celular
+        o._mob_tokens = {"tok"}
+        c = K.casa_segredo()
+        K._AVISO_ULT["ts"] = 0
+        self.assertTrue(K.avisar_celular(o, "Kemy · PC", "O PC está esquentando", publicar=lambda t, l: enviados.append((t, l))))
+        self.assertFalse(K.avisar_celular(o, "de novo", "spam", publicar=lambda t, l: enviados.append((t, l))))   # 20s
+        time.sleep(0.3)
+        topico, linhas = enviados[0]
+        self.assertEqual(topico, c["topico"] + "-av")
+        # abre igual ao Casa.abrir do Android
+        tipo, mid, dados = linhas[0].split(".")
+        self.assertEqual(tipo, "C1")
+        b = base64.urlsafe_b64decode(dados + "=" * (-len(dados) % 4))
+        k = hashlib.sha256(("kemy-casa-v1|" + c["chave"]).encode()).digest()
+        obj = json.loads(AESGCM(k).decrypt(b[:12], b[12:], mid.encode()))
+        self.assertEqual((obj["t"], obj["titulo"], obj["txt"]), ("aviso", "Kemy · PC", "O PC está esquentando"))
+        self.assertLess(abs(obj["ts"] - time.time()), 5)
+
     def test_pagina_do_app_igual_a_do_pc(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("gerar_rc", ROOT / "tools" / "gerar_rc_mobile.py")

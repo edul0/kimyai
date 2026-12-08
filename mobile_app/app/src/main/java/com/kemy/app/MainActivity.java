@@ -683,6 +683,25 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public boolean estacaoOn() { return prefs.getBoolean("estacao", false); }
 
+        /** Liga/desliga os avisos do PC como notificação (mesmo com o app fechado). */
+        @JavascriptInterface
+        public String avisos(boolean on) {
+            if (on && prefs.getString("casa_chave", "").isEmpty()) return "sincronize com o PC primeiro (mesmo Wi-Fi)";
+            prefs.edit().putBoolean("avisos", on).apply();
+            Intent s = new Intent(MainActivity.this, AvisosService.class);
+            if (on) {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    runOnUiThread(() -> ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 41));
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
+            } else {
+                stopService(s);
+            }
+            return "ok";
+        }
+
+        @JavascriptInterface
+        public boolean avisosOn() { return prefs.getBoolean("avisos", false); }
+
         /** Pede pra estação de casa ligar o PC (funciona de qualquer lugar). Responde quando a estação confirmar;
          *  as próximas etapas ("ligou"/"sem_resposta") chegam por window.kemyCasa(etapa). */
         @JavascriptInterface

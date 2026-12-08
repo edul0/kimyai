@@ -53,6 +53,7 @@
         </activity>
         <receiver android:name=".LembreteReceiver" android:exported="false" />
         <service android:name=".EstacaoService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".AvisosService" android:exported="false" android:foregroundServiceType="dataSync" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
