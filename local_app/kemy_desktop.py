@@ -656,6 +656,104 @@ def format_weather(d: dict) -> str:
     return "\n".join(linhas)
 
 
+_TEMP_CACHE: dict = {"ts": 0.0, "v": {}}
+
+
+def _sem_janela() -> dict:
+    return {"creationflags": 0x08000000} if os.name == "nt" else {}
+
+
+def _gpu_nvidia() -> dict:
+    """GPU NVIDIA pelo nvidia-smi (vem com o driver): temperatura, uso, VRAM, consumo."""
+    exe = shutil.which("nvidia-smi") or (r"C:\Windows\System32\nvidia-smi.exe" if os.name == "nt" else "")
+    if not exe or not os.path.exists(exe):
+        return {}
+    try:
+        r = subprocess.run([exe, "--query-gpu=name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw",
+                            "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=4, **_sem_janela())
+        nome, temp, uso, mu, mt, pw = [c.strip() for c in r.stdout.strip().splitlines()[0].split(",")][:6]
+        out = {"gpu_nome": nome, "gpu": int(float(temp)), "gpu_uso": int(float(uso))}
+        try:
+            out["vram"] = f"{float(mu) / 1024:.1f}/{float(mt) / 1024:.0f} GB"
+            out["gpu_w"] = int(float(pw))
+        except ValueError:
+            pass
+        return out
+    except Exception:
+        return {}
+
+
+_PS_TEMP_CPU = (
+    "$ErrorActionPreference='SilentlyContinue';"
+    "foreach($ns in 'root/LibreHardwareMonitor','root/OpenHardwareMonitor'){"
+    "$s=Get-CimInstance -Namespace $ns -ClassName Sensor|?{$_.SensorType -eq 'Temperature' -and $_.Name -match 'Package|Tctl|Tdie|Core \\(Tctl|CPU'};"
+    "if($s){'LHM '+[math]::Round(($s|Measure-Object Value -Maximum).Maximum);exit}};"
+    "$z=Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation;"
+    "if($z){'ZONA '+[math]::Round((($z|Measure-Object HighPrecisionTemperature -Maximum).Maximum)/10-273.15);exit};"
+    "$a=Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature;"
+    "if($a){'ACPI '+[math]::Round((($a|Measure-Object CurrentTemperature -Maximum).Maximum)/10-273.15)}"
+)
+
+
+def _cpu_temp() -> tuple:
+    """Temperatura da CPU no Windows. Melhor fonte: LibreHardwareMonitor aberto (sensor real do núcleo);
+    senão a zona térmica do Windows (aproximação da placa-mãe). (graus, fonte) ou (None, '')."""
+    if os.name != "nt":
+        try:
+            vals = [int(f.read_text()) / 1000 for f in Path("/sys/class/thermal").glob("thermal_zone*/temp")]
+            return (round(max(vals)), "zona") if vals else (None, "")
+        except Exception:
+            return None, ""
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS_TEMP_CPU],
+                           capture_output=True, text=True, timeout=8, **_sem_janela())
+        m = re.search(r"(LHM|ZONA|ACPI) (-?\d+)", r.stdout or "")
+        if m and 5 < int(m.group(2)) < 120:   # zona térmica "fake" (27 °C fixo, valores absurdos) é descartada
+            return int(m.group(2)), {"LHM": "sensor", "ZONA": "zona", "ACPI": "zona"}[m.group(1)]
+    except Exception:
+        pass
+    return None, ""
+
+
+def pc_temperaturas(cache_s: float = 15.0) -> dict:
+    """{'cpu': °C, 'cpu_fonte': 'sensor'|'zona', 'gpu': °C, 'gpu_uso': %, 'gpu_nome', 'vram', 'gpu_w'} — o que der."""
+    if time.time() - _TEMP_CACHE["ts"] < cache_s:
+        return dict(_TEMP_CACHE["v"])
+    out = _gpu_nvidia()
+    c, fonte = _cpu_temp()
+    if c is not None:
+        out["cpu"], out["cpu_fonte"] = c, fonte
+    _TEMP_CACHE.update(ts=time.time(), v=out)
+    return dict(out)
+
+
+def frase_temperaturas(d: dict) -> str:
+    """Texto curto e humano com as temperaturas (e alerta se estiver quente)."""
+    partes, alertas = [], []
+    if d.get("cpu") is not None:
+        partes.append(f"processador a {d['cpu']} °C" + ("" if d.get("cpu_fonte") == "sensor" else " (sensor da placa)"))
+        if d["cpu"] >= 90:
+            alertas.append("o processador está muito quente")
+    if d.get("gpu") is not None:
+        g = f"placa de vídeo a {d['gpu']} °C"
+        extra = [f"{d['gpu_uso']}% de uso"] if d.get("gpu_uso") is not None else []
+        if d.get("vram"):
+            extra.append(f"VRAM {d['vram']}")
+        if d.get("gpu_w"):
+            extra.append(f"{d['gpu_w']} W")
+        partes.append(g + (f" ({', '.join(extra)})" if extra else ""))
+        if d["gpu"] >= 85:
+            alertas.append("a placa de vídeo está bem quente")
+    if not partes:
+        return ""
+    txt = ", ".join(partes) + "."
+    if alertas:
+        txt += " Atenção: " + " e ".join(alertas) + " — vale checar ventilação e poeira."
+    else:
+        txt += " Tudo numa faixa tranquila."
+    return txt
+
+
 def _uptime_h() -> str | None:
     """Há quanto tempo o PC está ligado ('3h 20min'), sem dependência."""
     try:
@@ -10883,6 +10981,17 @@ class WebApi:
         trat = self._tratamento()
         vc = f", {trat}" if trat else ""
         try:
+            if (re.search(r"\b(temperatura|temp|quente|esquent\w*|aquec\w*|calor)\b", t)
+                    and re.search(r"\b(pc|computador|maquina|cpu|processador|gpu|placa( de video)?|notebook|note|sistema)\b", t)):
+                d = pc_temperaturas(cache_s=5)
+                frase = frase_temperaturas(d)
+                if not frase:
+                    self._say_reply(f"Não consegui ler as temperaturas{vc}. A da placa de vídeo eu pego se for NVIDIA; "
+                                    "pra ler a do processador com precisão, deixa o LibreHardwareMonitor aberto "
+                                    "(grátis) que eu leio dele.")
+                else:
+                    self._say_reply(f"Agora{vc}: " + frase)
+                return True
             if re.search(r"\b(status|estado|como (ta|esta)) (do|o) (pc|computador|sistema)\b|\bstatus do sistema\b|\bdiagnostico rapido\b", t):
                 u = self._sys_usage(); b = self._battery_status()
                 partes = []
@@ -10896,6 +11005,9 @@ class WebApi:
                 if b: partes.append(f"bateria em {b[0]}%" + (" carregando" if b[1] else ""))
                 up = _uptime_h()
                 if up is not None: partes.append(f"ligado há {up}")
+                tp = pc_temperaturas()
+                if tp.get("cpu") is not None: partes.append(f"processador a {tp['cpu']} °C")
+                if tp.get("gpu") is not None: partes.append(f"placa de vídeo a {tp['gpu']} °C ({tp.get('gpu_uso', '?')}% de uso)")
                 alerta = " Atenção: memória alta." if u.get("ram", 0) > 90 else (" Atenção: CPU alta." if u.get("cpu", 0) > 85 else " Tudo em ordem.")
                 self._say_reply(f"Status do sistema{vc}: " + ", ".join(partes) + "." + alerta)
                 self._actions([("Otimizar o PC", "otimizar o pc"), ("Modo desempenho", "modo desempenho")])
@@ -11048,6 +11160,11 @@ class WebApi:
                      + (f", disco {d['disco_livre']} GB livres" if d.get("disco_livre") is not None else ""))
         if d.get("bat") is not None:
             p.append(f"bateria {d['bat']}%" + (" (na tomada)" if d.get("tomada") else " (sem carregador)"))
+        tc = _TEMP_CACHE["v"] if time.time() - _TEMP_CACHE["ts"] < 300 else {}
+        if tc.get("cpu") is not None or tc.get("gpu") is not None:
+            p.append("temperaturas: " + ", ".join(x for x in (
+                f"CPU {tc['cpu']}°C" if tc.get("cpu") is not None else "",
+                f"GPU {tc['gpu']}°C ({tc.get('gpu_uso', '?')}% uso)" if tc.get("gpu") is not None else "") if x))
         if d.get("prox"):
             p.append(f"próximo compromisso {d['prox']['hora']}: {d['prox']['txt']}")
         if d.get("fx"):

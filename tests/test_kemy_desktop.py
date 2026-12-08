@@ -1224,5 +1224,19 @@ class VozTests(unittest.TestCase):
         self.assertEqual(tocou, [], "no mudo não gera nem toca áudio")
 
 
+class TemperaturaTests(unittest.TestCase):
+    def test_le_gpu_nvidia(self):
+        saida = um.MagicMock(stdout="NVIDIA GeForce RTX 3060, 61, 37, 3172, 12288, 98.40\n")
+        with um.patch.object(K.shutil, "which", return_value=__file__), um.patch.object(K.subprocess, "run", return_value=saida):
+            d = K._gpu_nvidia()
+        self.assertEqual((d["gpu"], d["gpu_uso"], d["gpu_w"]), (61, 37, 98))
+        self.assertIn("RTX 3060", d["gpu_nome"])
+
+    def test_frase_avisa_quando_esquenta(self):
+        self.assertIn("tranquila", K.frase_temperaturas({"cpu": 60, "cpu_fonte": "sensor", "gpu": 55}))
+        self.assertIn("Atenção", K.frase_temperaturas({"gpu": 88}))
+        self.assertEqual(K.frase_temperaturas({}), "")
+
+
 if __name__ == "__main__":
     unittest.main()
