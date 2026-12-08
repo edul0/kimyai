@@ -1088,78 +1088,59 @@
   html.limpo .toggles .seg{background:transparent!important;border:0!important}
   html.limpo .chat .msg{box-shadow:none!important}
 
-  /* ===== Central (menu ⋯) — gaveta lateral ===== */
-  .km-veu{position:fixed;inset:0;z-index:9998;background:rgba(6,5,10,.45);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .22s}
-  .km-veu.on{opacity:1;pointer-events:auto}
-  .kmenu{position:fixed;top:12px;right:12px;bottom:12px;z-index:9999;width:min(392px,calc(100vw - 24px));display:flex;flex-direction:column;
-    padding:18px 16px 14px;border-radius:24px;color:#ecebf2;text-align:left;
-    background:radial-gradient(120% 60% at 100% 0%,rgba(139,108,255,.20),transparent 60%),linear-gradient(180deg,rgba(26,24,34,.96),rgba(17,16,23,.97));
-    border:1px solid rgba(255,255,255,.09);box-shadow:0 40px 120px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.06);backdrop-filter:blur(30px) saturate(140%);
-    transform:translateX(calc(100% + 24px));opacity:0;visibility:hidden;transition:transform .32s cubic-bezier(.2,.9,.2,1),opacity .2s,visibility 0s .32s}
-  .kmenu.open{transform:none;opacity:1;visibility:visible;transition:transform .32s cubic-bezier(.2,.9,.2,1),opacity .2s}
-  .kmenu .ic{width:18px;height:18px;flex:none}
-  .km-head{display:flex;align-items:center;justify-content:space-between;padding:0 2px 14px}
-  .km-marca{display:flex;align-items:center;gap:11px}
-  .km-logo{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;font:700 17px 'Sora',system-ui,sans-serif;color:#fff;
-    background:linear-gradient(135deg,#b49cff,#7b55f5 55%,#5a37d6);box-shadow:0 8px 24px rgba(123,85,245,.45),inset 0 1px 0 rgba(255,255,255,.35)}
-  .km-marca b{display:block;font:700 17px/1.1 'Sora',system-ui,sans-serif;letter-spacing:-.3px;color:#fff}
-  .km-marca small{display:block;margin-top:3px;font:500 11px/1 system-ui,sans-serif;color:#8d899a}
-  .km-x{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:0;background:rgba(255,255,255,.07);color:#c9c6d3;cursor:pointer;transition:.15s}
-  .km-x:hover{background:rgba(255,255,255,.14);color:#fff;transform:rotate(90deg)}
-  .km-busca{display:flex;align-items:center;gap:9px;height:40px;margin-bottom:16px;padding:0 12px;border-radius:12px;cursor:text;
-    background:rgba(255,255,255,.06);border:1px solid transparent;color:#8d899a;transition:.15s}
-  .km-busca:focus-within{background:rgba(255,255,255,.09);border-color:rgba(157,123,255,.5);box-shadow:0 0 0 4px rgba(157,123,255,.12)}
-  .km-busca input{flex:1;min-width:0;background:none;border:0;outline:0;color:#fff;font:500 13.5px system-ui,sans-serif}
-  .km-busca input::placeholder{color:#7c7889}
-  .km-busca kbd{font:600 10px ui-monospace,Consolas,monospace;color:#7c7889;padding:3px 6px;border-radius:6px;background:rgba(255,255,255,.06)}
-  .km-corpo{flex:1;min-height:0;overflow:auto;margin:0 -6px;padding:0 6px 18px;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 22px),transparent);scrollbar-width:thin;scrollbar-color:rgba(157,123,255,.3) transparent}
-  .km-corpo::-webkit-scrollbar{width:5px}.km-corpo::-webkit-scrollbar-thumb{background:rgba(157,123,255,.3);border-radius:9px}
-  /* cores dos ícones */
-  .c-roxo{--a:#a78bfa;--b:#7c3aed}.c-rosa{--a:#f9a8d4;--b:#db2777}.c-verde{--a:#86efac;--b:#16a34a}
-  .c-azul{--a:#93c5fd;--b:#2563eb}.c-laranja{--a:#fdba74;--b:#ea580c}.c-cinza{--a:#d4d4d8;--b:#52525b}
-  /* atalhos: acendem quando ligados */
-  .km-quick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px}
-  .km-tile{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:14px;border-radius:18px;cursor:pointer;text-align:left;
-    background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.06);color:#e9e7ef;transition:background .2s,transform .12s,box-shadow .2s}
-  .km-tile:hover{background:rgba(255,255,255,.09)}
-  .km-tile:active{transform:scale(.97)}
-  .km-tile .km-ico{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.1);color:#dcd9e6;transition:.2s}
-  .km-tile .km-ico .ic{width:20px;height:20px}
-  .km-tt{display:flex;flex-direction:column;gap:3px}
-  .km-tt b{font:650 13.5px/1.2 system-ui,sans-serif;color:#f3f2f7}
-  .km-tt small{font:500 11px/1.3 system-ui,sans-serif;color:#8d899a}
-  .km-tile.on{background:linear-gradient(145deg,var(--a),var(--b));border-color:transparent;box-shadow:0 12px 30px -10px var(--b)}
-  .km-tile.on .km-ico{background:rgba(255,255,255,.95);color:var(--b)}
-  .km-tile.on b{color:#fff}.km-tile.on small{color:rgba(255,255,255,.85)}
-  /* listas agrupadas */
-  .km-sec{margin-top:16px}
-  .km-lbl{padding:0 6px 7px;font:600 11px/1 system-ui,sans-serif;color:#8d899a}
-  .km-grupo{border-radius:16px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.05);overflow:hidden}
-  .km-it{position:relative;display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:0;background:none;color:#ecebf2;cursor:pointer;text-align:left;transition:background .12s}
-  .km-it+.km-it::before{content:"";position:absolute;top:0;left:56px;right:0;height:1px;background:rgba(255,255,255,.06)}
-  .km-it:hover,.km-it:focus-visible{background:rgba(255,255,255,.06);outline:0}
-  .km-it .km-ico{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;flex:none;color:#fff;
-    background:linear-gradient(145deg,var(--a),var(--b));box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
-  .km-it .km-ico .ic{width:17px;height:17px}
-  .km-tx{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
-  .km-tx b{font:600 13.5px/1.3 system-ui,sans-serif;color:#f1f0f5}
-  .km-tx small{font:500 11.5px/1.3 system-ui,sans-serif;color:#8d899a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .km-chev{width:16px;height:16px;flex:none;color:#5f5b6b;transition:transform .15s,color .15s}
-  .km-it:hover .km-chev{color:#b9a6ff;transform:translateX(2px)}
-  .km-vazio{padding:30px 6px;text-align:center;color:#8d899a;font-size:13px}
-  .km-foot{display:flex;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.07)}
-  .km-foot button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;height:38px;border-radius:12px;border:0;cursor:pointer;
-    background:rgba(255,255,255,.055);color:#d7d4df;font:600 12.5px system-ui,sans-serif;transition:.15s}
-  .km-foot button:hover{background:rgba(255,255,255,.1);color:#fff}
-  .km-foot .ic{width:16px;height:16px}
-  #updItem.novo{background:linear-gradient(145deg,#a78bfa,#7c3aed);color:#fff;box-shadow:0 8px 22px -8px #7c3aed}
+  /* ===== Controles (menu ⋯) — vintage/jazz + leitura de painel Jarvis ===== */
+  .kmenu{--k-bg:#17130f;--k-ink:#eee5d4;--k-ink2:#b7ab95;--k-mut:#7c715f;--k-brass:#c6a46a;--k-plum:#8c74a3;--k-line:rgba(238,229,212,.08);
+    position:fixed;top:58px;right:18px;z-index:9999;width:min(352px,calc(100vw - 28px));max-height:calc(100vh - 76px);display:flex;flex-direction:column;
+    padding:20px 0 0;border-radius:14px;color:var(--k-ink);text-align:left;
+    background:linear-gradient(180deg,#1c1813 0%,#15120e 100%);border:1px solid rgba(198,164,106,.16);
+    box-shadow:0 24px 70px rgba(0,0,0,.55),inset 0 1px 0 rgba(238,229,212,.04);
+    opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity .18s ease,transform .18s ease,visibility 0s .18s}
+  .kmenu.open{opacity:1;visibility:visible;transform:none;transition:opacity .18s ease,transform .18s ease}
+  .km-veu{display:none}
+  .kmenu .ic{width:16px;height:16px;flex:none;color:var(--k-ink2)}
+  .km-head{display:flex;align-items:flex-end;justify-content:space-between;padding:0 22px}
+  .km-eyebrow{font:500 9.5px/1 Consolas,'Courier New',monospace;letter-spacing:2.6px;text-transform:uppercase;color:var(--k-brass);margin-bottom:6px}
+  .km-titulo{font:500 30px/1 'Cormorant Garamond',Georgia,serif;letter-spacing:.2px;color:var(--k-ink)}
+  .km-sys{display:flex;flex-direction:column;align-items:flex-end;gap:5px;font:500 9.5px/1 Consolas,'Courier New',monospace;letter-spacing:1.6px;text-transform:uppercase;color:var(--k-mut)}
+  .km-sys span:first-child{display:flex;align-items:center;gap:6px;color:var(--k-ink2)}
+  .km-dot{width:6px;height:6px;border-radius:50%;background:#9fb38a;box-shadow:0 0 0 3px rgba(159,179,138,.15)}
+  .km-status{display:flex;justify-content:space-between;margin:16px 22px 0;padding:9px 0;border-top:1px solid var(--k-line);border-bottom:1px solid var(--k-line);
+    font:500 10px/1 Consolas,'Courier New',monospace;letter-spacing:1.8px;text-transform:uppercase;color:var(--k-ink2)}
+  .km-status #kmHora{color:var(--k-mut)}
+  .km-busca{display:flex;align-items:center;gap:10px;margin:12px 22px 4px;padding:0 0 8px;border-bottom:1px solid var(--k-line);cursor:text}
+  .km-busca:focus-within{border-bottom-color:rgba(198,164,106,.45)}
+  .km-busca input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--k-ink);font:italic 400 16px 'Cormorant Garamond',Georgia,serif;letter-spacing:.2px}
+  .km-busca input::placeholder{color:var(--k-mut)}
+  .km-corpo{flex:1;min-height:0;overflow:auto;padding:4px 12px 18px;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 20px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 20px),transparent);scrollbar-width:thin;scrollbar-color:rgba(198,164,106,.25) transparent}
+  .km-corpo::-webkit-scrollbar{width:4px}.km-corpo::-webkit-scrollbar-thumb{background:rgba(198,164,106,.25);border-radius:4px}
+  .km-lbl{display:flex;align-items:center;gap:10px;margin:16px 10px 6px;font:500 9.5px/1 Consolas,'Courier New',monospace;letter-spacing:2.4px;text-transform:uppercase;color:var(--k-mut)}
+  .km-lbl span{color:var(--k-brass)}
+  .km-lbl::after{content:"";flex:1;height:1px;background:var(--k-line)}
+  .km-tile,.km-it{position:relative;display:flex;align-items:center;gap:13px;width:100%;padding:9px 10px;border:0;border-radius:8px;background:none;
+    color:var(--k-ink);cursor:pointer;text-align:left;transition:background .15s ease}
+  .km-tile:hover,.km-it:hover,.km-tile:focus-visible,.km-it:focus-visible{background:rgba(198,164,106,.07);outline:0}
+  .km-it::before,.km-tile::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--k-brass);opacity:0;transition:opacity .15s}
+  .km-it:hover::before,.km-tile:hover::before{opacity:1}
+  .km-tx{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}
+  .km-tx b{font:400 14px/1.25 Inter,system-ui,sans-serif;color:var(--k-ink);letter-spacing:.1px}
+  .km-st{font:500 9px/1 Consolas,'Courier New',monospace;letter-spacing:1.6px;text-transform:uppercase;color:var(--k-mut)}
+  .km-dica{font:italic 400 14px/1 'Cormorant Garamond',Georgia,serif;color:var(--k-mut)}
+  .km-sw{position:relative;width:30px;height:16px;flex:none;border-radius:16px;border:1px solid rgba(238,229,212,.18);transition:.2s ease}
+  .km-sw::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--k-mut);transition:.2s ease}
+  .km-tile.on .km-sw{background:rgba(140,116,163,.35);border-color:rgba(140,116,163,.8)}
+  .km-tile.on .km-sw::after{left:16px;background:#efe3f5}
+  .km-tile.on>.ic{color:#c9b3dc}
+  .km-tile.on .km-st{color:#b49dc9}
+  .km-vazio{padding:26px 10px;text-align:center;font:italic 400 16px 'Cormorant Garamond',Georgia,serif;color:var(--k-mut)}
+  .km-foot{display:flex;align-items:center;justify-content:space-between;padding:12px 22px 14px;border-top:1px solid var(--k-line)}
+  .km-foot i{width:1px;height:12px;background:var(--k-line)}
+  .km-foot button{background:none;border:0;padding:4px 2px;cursor:pointer;font:500 10px/1 Consolas,'Courier New',monospace;letter-spacing:1.8px;text-transform:uppercase;color:var(--k-ink2);transition:color .15s}
+  .km-foot button:hover{color:var(--k-brass)}
+  #updItem.novo{color:var(--k-brass)}#updItem.novo::before{content:"● ";color:var(--k-brass)}
   .kmenu [hidden]{display:none!important}
-  html.light .kmenu{background:radial-gradient(120% 60% at 100% 0%,rgba(139,108,255,.14),transparent 60%),rgba(250,249,253,.97);
-    border-color:rgba(49,39,80,.1);color:#26222f;box-shadow:0 40px 100px rgba(42,33,68,.25)}
-  html.light .km-marca b,html.light .km-tt b,html.light .km-tx b{color:#1f1b28}
-  html.light .km-busca,html.light .km-tile,html.light .km-grupo,html.light .km-foot button,html.light .km-x{background:rgba(60,45,110,.06);color:#4a4456}
-  html.light .km-busca input{color:#1f1b28}
-  html.light .km-tile.on b,html.light .km-tile.on small{color:#fff}
+  html.light .kmenu{--k-ink:#2a231b;--k-ink2:#5d5244;--k-mut:#958a78;--k-brass:#9a7638;--k-line:rgba(42,35,27,.1);
+    background:linear-gradient(180deg,#faf6ee,#f3ede2);border-color:rgba(154,118,56,.25);box-shadow:0 24px 60px rgba(60,45,25,.18)}
+  html.light .km-tile.on .km-sw::after{background:#fff}
 </style>
 </head>
 <body class="idle">
@@ -1203,43 +1184,44 @@
         <button class="iconbtn" onclick="api('see_screen')" title="A Kemy olha sua tela"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>Ver tela</button>
         <div class="menuwrap">
           <button class="iconbtn" onclick="toggleMenu()" title="Mais opções"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span class="badge" id="updBadge"></span></button>
-          <div class="kmenu" id="menu" role="dialog" aria-label="Central da Kemy">
+          <div class="kmenu" id="menu" role="dialog" aria-label="Controles da Kemy">
             <div class="km-head">
-              <div class="km-marca"><span class="km-logo">K</span><span><b>Central</b><small id="kmVer">Kemy</small></span></div>
-              <button class="km-x" onclick="closeMenu()" title="Fechar (Esc)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+              <div><div class="km-eyebrow">Kemy · Central</div><div class="km-titulo">Controles</div></div>
+              <div class="km-sys"><span><i class="km-dot"></i>online</span><span id="kmVer">v —</span></div>
             </div>
-            <label class="km-busca"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="kmBusca" type="text" placeholder="Buscar…" autocomplete="off" oninput="kmFiltra(this.value)"><kbd>Esc</kbd></label>
+            <div class="km-status"><span id="kmStatus">— módulos ativos</span><span id="kmHora"></span></div>
+            <label class="km-busca"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="kmBusca" type="text" placeholder="Procurar…" autocomplete="off" oninput="kmFiltra(this.value)"></label>
             <div class="km-corpo">
-            <div class="km-quick">
-              <button class="km-tile c-roxo" data-k="wake" onclick="api('toggle_wake');kmAtualiza(450)" title="desligado"><span class="km-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12a10 10 0 0 1 20 0"/><path d="M6 12a6 6 0 0 1 12 0"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg></span><span class="km-tt"><b>Ei Kemy</b><small class="km-st">desligado</small></span></button>
-              <button class="km-tile c-rosa" data-k="clap" onclick="api('toggle_clap');kmAtualiza(450)" title="desligado"><span class="km-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13l-1.5-6a1.4 1.4 0 0 1 2.7-.7L11 12"/><path d="M11 12l-1.2-7.2a1.4 1.4 0 0 1 2.8-.4L14 11"/><path d="M14 11l.4-4.5a1.4 1.4 0 0 1 2.8.3L17 14c0 4-2.5 7-6.5 7-2.4 0-4-1.3-5-3.5L4 13.5a1.4 1.4 0 0 1 2.5-1.2L8 15"/></svg></span><span class="km-tt"><b>Palmas</b><small class="km-st">desligado</small></span></button>
-              <button class="km-tile c-verde" data-k="econ" onclick="api('toggle_econ');kmAtualiza(450)" title="desligado"><span class="km-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z"/><path d="M2 21c0-3 1.9-5.4 5.1-6"/></svg></span><span class="km-tt"><b>Econômico</b><small class="km-st">desligado</small></span></button>
-              <button class="km-tile c-azul" data-k="remoto" onclick="api('toggle_remoto');kmAtualiza(450)" title="desligado"><span class="km-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><span class="km-tt"><b>Remoto</b><small class="km-st">desligado</small></span></button>
+            <div class="km-quick"><div class="km-lbl"><span>01</span>Módulos</div>
+              <button class="km-tile" data-k="wake" onclick="api('toggle_wake');kmAtualiza(450)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12a10 10 0 0 1 20 0"/><path d="M6 12a6 6 0 0 1 12 0"/><circle cx="12" cy="12" r="1.6"/></svg><span class="km-tx"><b>Ei Kemy</b><small class="km-st">em espera</small></span><i class="km-sw" aria-hidden="true"></i></button>
+              <button class="km-tile" data-k="clap" onclick="api('toggle_clap');kmAtualiza(450)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13l-1.5-6a1.4 1.4 0 0 1 2.7-.7L11 12"/><path d="M11 12l-1.2-7.2a1.4 1.4 0 0 1 2.8-.4L14 11"/><path d="M14 11l.4-4.5a1.4 1.4 0 0 1 2.8.3L17 14c0 4-2.5 7-6.5 7-2.4 0-4-1.3-5-3.5L4 13.5a1.4 1.4 0 0 1 2.5-1.2L8 15"/></svg><span class="km-tx"><b>Palmas</b><small class="km-st">em espera</small></span><i class="km-sw" aria-hidden="true"></i></button>
+              <button class="km-tile" data-k="econ" onclick="api('toggle_econ');kmAtualiza(450)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z"/><path d="M2 21c0-3 1.9-5.4 5.1-6"/></svg><span class="km-tx"><b>Econômico</b><small class="km-st">em espera</small></span><i class="km-sw" aria-hidden="true"></i></button>
+              <button class="km-tile" data-k="remoto" onclick="api('toggle_remoto');kmAtualiza(450)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="1.5"/><path d="M8 21h8M12 17v4"/></svg><span class="km-tx"><b>Controle remoto</b><small class="km-st">em espera</small></span><i class="km-sw" aria-hidden="true"></i></button>
             </div>
-            <div class="km-sec"><div class="km-lbl">Kemy</div><div class="km-grupo">
-              <button class="km-it" onclick="setL2DModel();closeMenu()"><span class="km-ico c-rosa"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/></svg></span><span class="km-tx"><b>Avatar</b><small>trocar a personagem</small></span><svg class="km-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
-              <button class="km-it" onclick="toggleVisual();closeMenu()"><span class="km-ico c-azul"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M9 20V9"/></svg></span><span class="km-tx"><b id="visLab">Visual completo</b><small>painéis e HUD</small></span><svg class="km-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
-              <button class="km-it" onclick="openVoice();closeMenu()"><span class="km-ico c-laranja"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/></svg></span><span class="km-tx"><b>Voz</b><small>timbre e velocidade</small></span><svg class="km-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
-              <button class="km-it" onclick="api('me_panel');closeMenu()"><span class="km-ico c-roxo"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg></span><span class="km-tx"><b>Memória</b><small>o que ela sabe de você</small></span><svg class="km-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
-            </div></div>
-            <div class="km-sec"><div class="km-lbl">Conexões</div><div class="km-grupo">
-              <button class="km-it" onclick="api('connect_mobile');closeMenu()"><span class="km-ico c-verde"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg></span><span class="km-tx"><b>Celular</b><small>parear e controlar</small></span><svg class="km-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
-              <button class="km-it" onclick="api('cloud_sync');closeMenu()"><span class="km-ico c-azul"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a4 4 0 0 0-7.7-1.3A3.5 3.5 0 1 0 8 16h9a3 3 0 0 0 1-5.8z"/></svg></span><span class="km-tx"><b>Nuvem</b><small>sincronizar conversas</small></span><svg class="km-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
-            </div></div>
-            <div class="km-sec"><div class="km-lbl">Projeto</div><div class="km-grupo">
-              <button class="km-it" onclick="api('preview');closeMenu()"><span class="km-ico c-azul"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span><span class="km-tx"><b>Ver o site</b><small>prévia ao vivo</small></span><svg class="km-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
-              <button class="km-it" onclick="api('deploy_site');closeMenu()"><span class="km-ico c-verde"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg></span><span class="km-tx"><b>Publicar</b><small>coloca o site no ar</small></span><svg class="km-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
-              <button class="km-it" onclick="api('list_versions');closeMenu()"><span class="km-ico c-laranja"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg></span><span class="km-tx"><b>Versões</b><small>linha do tempo</small></span><svg class="km-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
-              <button class="km-it" onclick="api('git_undo');closeMenu()"><span class="km-ico c-cinza"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4 12l5 5"/><path d="M5 12h8a6 6 0 0 1 6 6"/></svg></span><span class="km-tx"><b>Desfazer</b><small>última alteração</small></span><svg class="km-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
-              <button class="km-it" onclick="openActivity();closeMenu()"><span class="km-ico c-roxo"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg></span><span class="km-tx"><b>Atividade</b><small>modelos, comandos e testes</small></span><svg class="km-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
-              <button class="km-it" onclick="openArtifacts();closeMenu()"><span class="km-ico c-rosa"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="km-tx"><b>Artefatos</b><small>docs, slides e imagens</small></span><svg class="km-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
-            </div></div>
-            <div class="km-vazio" id="kmVazio" hidden>Nada encontrado.</div>
+            <div class="km-sec"><div class="km-lbl"><span>02</span>Kemy</div>
+              <button class="km-it" onclick="setL2DModel();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/></svg><span class="km-tx"><b>Avatar</b></span><small class="km-dica">personagem</small></button>
+              <button class="km-it" onclick="toggleVisual();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 20V9"/></svg><span class="km-tx"><b id="visLab">Visual completo</b></span><small class="km-dica">painéis</small></button>
+              <button class="km-it" onclick="openVoice();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/></svg><span class="km-tx"><b>Voz</b></span><small class="km-dica">timbre</small></button>
+              <button class="km-it" onclick="api('me_panel');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg><span class="km-tx"><b>Memória</b></span><small class="km-dica">sobre você</small></button>
+            </div>
+            <div class="km-sec"><div class="km-lbl"><span>03</span>Conexões</div>
+              <button class="km-it" onclick="api('connect_mobile');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg><span class="km-tx"><b>Celular</b></span><small class="km-dica">parear</small></button>
+              <button class="km-it" onclick="api('cloud_sync');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a4 4 0 0 0-7.7-1.3A3.5 3.5 0 1 0 8 16h9a3 3 0 0 0 1-5.8z"/></svg><span class="km-tx"><b>Nuvem</b></span><small class="km-dica">sincronizar</small></button>
+            </div>
+            <div class="km-sec"><div class="km-lbl"><span>04</span>Projeto</div>
+              <button class="km-it" onclick="api('preview');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span class="km-tx"><b>Ver o site</b></span><small class="km-dica">prévia</small></button>
+              <button class="km-it" onclick="api('deploy_site');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg><span class="km-tx"><b>Publicar</b></span><small class="km-dica">no ar</small></button>
+              <button class="km-it" onclick="api('list_versions');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span class="km-tx"><b>Versões</b></span><small class="km-dica">histórico</small></button>
+              <button class="km-it" onclick="api('git_undo');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4 12l5 5"/><path d="M5 12h8a6 6 0 0 1 6 6"/></svg><span class="km-tx"><b>Desfazer</b></span><small class="km-dica">última</small></button>
+              <button class="km-it" onclick="openActivity();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg><span class="km-tx"><b>Atividade</b></span><small class="km-dica">registro</small></button>
+              <button class="km-it" onclick="openArtifacts();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="km-tx"><b>Artefatos</b></span><small class="km-dica">arquivos</small></button>
+            </div>
+            <div class="km-vazio" id="kmVazio" hidden>Nada por aqui.</div>
             </div>
             <div class="km-foot">
-              <button onclick="api('full_diagnostic');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span>Diagnóstico</span></button>
-              <button onclick="openSettings();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span>Ajustes</span></button>
-              <button id="updItem" onclick="doUpdate();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg><span class="lab">Atualizar</span></button>
+              <button onclick="openSettings();closeMenu()">Ajustes</button><i></i>
+              <button onclick="api('full_diagnostic');closeMenu()">Diagnóstico</button><i></i>
+              <button id="updItem" onclick="doUpdate();closeMenu()"><span class="lab">Atualizar</span></button>
             </div>
           </div>
         </div>
@@ -2195,12 +2177,15 @@
   function kmAtualiza(ms){ setTimeout(function(){
     if(!(window.pywebview&&pywebview.api&&pywebview.api.menu_estado))return;
     pywebview.api.menu_estado().then(function(e){ e=e||{};
-      var dica={wake:["desligado","ouvindo “Ei Kemy”"],clap:["desligado","ouvindo palmas"],
-        econ:["desligado","poupando tokens"],remoto:["desligado",e.internet?"Wi-Fi e internet":"só no Wi-Fi"]};
+      var dica={wake:["em espera","ouvindo"],clap:["em espera","ouvindo palmas"],
+        econ:["em espera","poupando tokens"],remoto:["fechado",e.internet?"wi-fi + internet":"só wi-fi"]};
+      var ativos=["wake","clap","econ","remoto"].filter(function(k){return e[k];}).length,st=document.getElementById("kmStatus");
+      if(st) st.textContent=ativos+" de 4 módulos ativos";
+      var h=document.getElementById("kmHora"); if(h) h.textContent=new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
       document.querySelectorAll(".km-tile").forEach(function(t){ var k=t.dataset.k,on=!!e[k];
         t.classList.toggle("on",on); t.setAttribute("aria-pressed",on?"true":"false");
         var s=t.querySelector(".km-st"); if(s&&dica[k]) s.textContent=dica[k][on?1:0]; });
-      var v=document.getElementById("kmVer"); if(v&&e.versao) v.textContent="Kemy · versão "+e.versao;
+      var v=document.getElementById("kmVer"); if(v&&e.versao) v.textContent="v "+e.versao;
     }).catch(function(){}); },ms||0); }
   function kmFiltra(q){ var n=(q||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim(),achou=0;
     document.querySelectorAll("#menu .km-tile,#menu .km-it").forEach(function(b){
