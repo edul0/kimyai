@@ -6,6 +6,11 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- estação de casa: fica ouvindo pedidos pra ligar o PC de longe e volta sozinha depois de reiniciar -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- pra Kemy achar e abrir os apps instalados ("abre o YouTube Music") -->
     <queries>
         <intent>
@@ -14,6 +19,9 @@
         </intent>
     </queries>
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- também roda em TV box / Android TV (estação de casa) -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -33,6 +41,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
             <!-- Compartilhar texto/imagem PRA Kemy (share target) -->
             <intent-filter>
@@ -43,6 +52,12 @@
             </intent-filter>
         </activity>
         <receiver android:name=".LembreteReceiver" android:exported="false" />
+        <service android:name=".EstacaoService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.kemy.app.arquivos"

@@ -1089,6 +1089,25 @@ class InternetRemotoTests(Base):
             self.assertFalse(K.relay_liberado())
             self.assertTrue(o._rc_cfg())                        # Wi-Fi continua liberado
 
+    def test_segredo_da_casa_estavel_e_entregue_so_pareado(self):
+        import urllib.request, urllib.error
+        c = K.casa_segredo()
+        self.assertRegex(c["topico"], r"^kemy-[\w-]{20,40}$")
+        self.assertGreaterEqual(len(c["chave"]), 32)
+        self.assertEqual(K.casa_segredo(), c)
+        o = novo_app(self.cfg)
+        o._mob_tokens = {"tokCasa"}
+        o._relay_on = True
+        o._mac_pc = lambda: "aa:bb:cc:dd:ee:ff"
+        port = K.start_mobile_server(o, 18990)
+        d = json.loads(urllib.request.urlopen(urllib.request.Request(
+            f"http://127.0.0.1:{port}/m/relay", headers={"X-Kemy-Token": "tokCasa"}), timeout=5).read())
+        self.assertEqual(d["casa"], c)
+        self.assertEqual(d["mac"], "aa:bb:cc:dd:ee:ff")
+        self.assertNotIn("topico", d)                       # internet desligada: sem caixa do controle remoto
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/m/relay", timeout=5)
+
     def test_pagina_do_app_igual_a_do_pc(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("gerar_rc", ROOT / "tools" / "gerar_rc_mobile.py")

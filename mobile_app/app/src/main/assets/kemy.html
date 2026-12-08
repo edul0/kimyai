@@ -92,7 +92,10 @@
  <label class="tg">Responder falando<input type="checkbox" id="falar" onchange="P.falar=this.checked;salva()"></label>
  <label class="tg">Conversa contínua (volto a ouvir depois de falar)<input type="checkbox" id="cont" onchange="P.continuo=this.checked;salva()"></label>
  <p class="note">Sem o PC eu converso, toco música, anoto tarefas, gastos e lembretes; pedidos pro PC ficam na fila e eu faço quando ele estiver online.</p>
- <p class="note"><b>Fora de casa (faculdade, 4G):</b> instale o Tailscale (grátis) no PC e no celular com a mesma conta e pareie usando o endereço Tailscale que o PC mostra — funciona em casa e fora, com criptografia.</p>
+ <h4>Estação de casa</h4>
+ <label class="tg">Este aparelho fica em casa e liga o PC quando eu pedir de longe<input type="checkbox" id="estacao" onchange="setEstacao(this.checked)"></label>
+ <p class="note">Use num Android que fica ligado na tomada em casa (celular velho, TV box). De qualquer lugar, diga “liga o PC” no seu celular: ele pede pra estação, que manda o sinal pela rede de casa. Precisa do Wake-on-LAN ligado no PC (no cabo funciona melhor).</p>
+ <p class="note"><b>Fora de casa (faculdade, 4G):</b> no PC diga “libera o controle pela internet” e abra este app uma vez no Wi-Fi de casa — depois o controle remoto funciona de qualquer lugar, sem instalar nada.</p>
 </div></div>
 
 <script>
@@ -113,6 +116,9 @@ var N = window.KemyNative || {
 var cbs={}, seqcb=0;
 function chama(fn,args){return new Promise(function(res){var id="c"+(++seqcb);cbs[id]=res;N[fn].apply(N,[id].concat(args));});}
 window.kemyAiCb=function(id,ok,txt,prov){var r=cbs[id];delete cbs[id];if(r)r({ok:ok,txt:txt,prov:prov});};
+window.kemyCasa=function(etapa){var t={ligou:"✅ O PC ligou! Já dá pra usar o controle remoto.",
+  sem_resposta:"O sinal foi, mas o PC não respondeu em 2 minutos. Confira o Wake-on-LAN na BIOS/placa de rede (no cabo funciona melhor).",
+  erro:"A estação de casa teve um erro ao mandar o sinal."}[etapa];if(t)responde(t);};
 window.kemyHttpCb=function(id,st,body){var r=cbs[id];delete cbs[id];if(r)r({st:st,body:body});};
 
 /* ============ estado (fica no celular; sincroniza com o PC depois) ============ */
@@ -221,7 +227,16 @@ async function enviar(txt,voz){txt=(txt||"").trim();if(!txt||ocupado)return;porV
   // 'abre a netflix NO PC e coloca scott pilgrim' -> a Kemy faz no PC e o celular mostra ao vivo
   if(/^(liga|ligar|acorda|acordar|inicia|iniciar)( o| meu)? (pc|computador)$/.test(n)){
     if(!P.mac){responde("Ainda não sei o endereço da placa de rede do PC — sincronize com ele uma vez (⚙ › Sincronizar agora).");return;}
-    N.wol(P.mac);responde("Mandei o sinal pra ligar o PC. Se ele estiver configurado (Wake-on-LAN) e você estiver no Wi-Fi de casa, liga em alguns segundos.");
+    N.wol(P.mac);   // no Wi-Fi de casa já resolve
+    if(!N.acordarPc){responde("Mandei o sinal pra ligar o PC. Se ele estiver configurado (Wake-on-LAN) e você estiver no Wi-Fi de casa, liga em alguns segundos.");
+      setTimeout(function(){sincronizar(false);},45000);return;}
+    responde("Pedindo pra ligar o PC…");
+    chama("acordarPc",[]).then(function(r){   // de longe: a estação de casa manda o sinal pela rede de casa
+      var m={enviado:"A estação de casa mandou o sinal — o PC deve ligar em até 1 minuto. Te aviso quando subir.",
+        ja_ligado:"O PC já está ligado.",sem_casa:"Pra ligar o PC de longe, deixe um Android em casa como estação (⚙ › Estação de casa). No Wi-Fi de casa eu já mandei o sinal direto.",
+        estacao_offline:"A estação de casa não respondeu (desligada ou sem internet). Se você estiver no Wi-Fi de casa, o sinal direto já foi.",
+        sem_internet:"Sem internet agora — mandei só o sinal direto (funciona no Wi-Fi de casa)."};
+      responde(m[r.body]||"Mandei o sinal pra ligar o PC.");});
     setTimeout(function(){sincronizar(false);},45000);return;}
   if(lembrete(txt,n))return;
   if(listas(txt,n))return;
@@ -394,11 +409,13 @@ async function importarChaves(){var r=await chama("importKeys",[]);var d={};try{
   alert(d.ok?"Chaves recebidas: "+d.ok.join(", ")+". Agora funciono sem o PC.":(d.error||"Não consegui (confirme no PC)."));infoCfg();}
 function salvarChaves(){var g=document.getElementById("kg").value.trim(),m=document.getElementById("kgem").value.trim();
   if(g)N.setKey("groq",g);if(m)N.setKey("gemini",m);document.getElementById("kg").value=document.getElementById("kgem").value="";infoCfg();}
+function setEstacao(on){if(!N.estacao)return;var r=N.estacao(on);if(r!=="ok"){alert("Não deu: "+r);document.getElementById("estacao").checked=false;}
+  else responde(on?"Estação de casa ligada. Deixe este aparelho na tomada e no Wi-Fi.":"Estação de casa desligada.");}
 function infoCfg(){var p=JSON.parse(N.providers()||"[]"),i=JSON.parse(N.pcInfo()||"{}");
   document.getElementById("provs").textContent=p.length?"IAs prontas: "+p.join(", "):"Nenhuma IA configurada ainda — traga do PC ou cole uma chave grátis.";
   document.getElementById("pcinfo").textContent=i.url?"Pareado com "+i.url+(P.ultSync?" · última sincronização "+new Date(P.ultSync).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):""):"Não pareado. No PC: ⋯ › Conexões › Celular.";
   if(i.url)document.getElementById("pcurl").value=i.url;
-  verAtualizacao(false);document.getElementById("clap").checked=!!P.clap;document.getElementById("cont").checked=!!P.continuo;document.getElementById("falar").checked=P.falar!==false;}
+  verAtualizacao(false);if(N.estacaoOn)document.getElementById("estacao").checked=!!N.estacaoOn();document.getElementById("clap").checked=!!P.clap;document.getElementById("cont").checked=!!P.continuo;document.getElementById("falar").checked=P.falar!==false;}
 
 
 /* ============ controle remoto do PC dentro do app ============ */

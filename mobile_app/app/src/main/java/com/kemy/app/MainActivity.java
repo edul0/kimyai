@@ -562,6 +562,77 @@ public class MainActivity extends AppCompatActivity {
             }).start();
         }
 
+        /** Liga/desliga a "estação de casa" neste aparelho (o que fica em casa ligado na tomada). */
+        @JavascriptInterface
+        public String estacao(boolean on) {
+            if (on && (prefs.getString("casa_chave", "").isEmpty() || prefs.getString("pc_mac", "").isEmpty()))
+                return "sincronize com o PC primeiro (mesmo Wi-Fi)";
+            prefs.edit().putBoolean("estacao", on).apply();
+            Intent s = new Intent(MainActivity.this, EstacaoService.class);
+            if (on) {
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
+                try {   // sem economia de bateria matando a estação
+                    android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+                    if (Build.VERSION.SDK_INT >= 23 && !pm.isIgnoringBatteryOptimizations(getPackageName()))
+                        runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName()))));
+                } catch (Exception ignored) { }
+            } else {
+                stopService(s);
+            }
+            return "ok";
+        }
+
+        @JavascriptInterface
+        public boolean estacaoOn() { return prefs.getBoolean("estacao", false); }
+
+        /** Pede pra estação de casa ligar o PC (funciona de qualquer lugar). Responde quando a estação confirmar;
+         *  as próximas etapas ("ligou"/"sem_resposta") chegam por window.kemyCasa(etapa). */
+        @JavascriptInterface
+        public void acordarPc(String id) {
+            new Thread(() -> {
+                String topico = prefs.getString("casa_topico", ""), segredo = prefs.getString("casa_chave", "");
+                if (!Casa.topicoOk(topico) || segredo.isEmpty()) { cbHttp(id, 412, "sem_casa"); return; }
+                String mid = Casa.novoId(), resp = "kemy-r-" + Casa.novoId();
+                long desde = System.currentTimeMillis() / 1000 - 2;
+                try {
+                    Casa.publicar(topico, Casa.fechar(segredo, mid, new JSONObject().put("acao", "acordar")
+                            .put("ts", System.currentTimeMillis() / 1000).put("resp", resp)));
+                } catch (Exception e) { cbHttp(id, 0, "sem_internet"); return; }
+                boolean respondeu = false;
+                long fim = System.currentTimeMillis() + 180_000;
+                while (System.currentTimeMillis() < fim) {
+                    HttpURLConnection c = null;
+                    try {
+                        c = (HttpURLConnection) new URL(Casa.NTFY + resp + "/json?since=" + desde).openConnection();
+                        c.setConnectTimeout(10000);
+                        c.setReadTimeout(respondeu ? 170_000 : 25_000);
+                        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                            String linha;
+                            while ((linha = r.readLine()) != null) {
+                                JSONObject ev = new JSONObject(linha);
+                                if (!"message".equals(ev.optString("event"))) continue;
+                                desde = ev.optLong("time", desde);
+                                Object[] a = Casa.abrir(segredo, ev.optString("message"));
+                                if (a == null || !mid.equals(a[0])) continue;
+                                String etapa = ((JSONObject) a[1]).optString("etapa");
+                                if (!respondeu) { respondeu = true; cbHttp(id, 200, etapa); }
+                                else runOnUiThread(() -> web.evaluateJavascript("window.kemyCasa&&kemyCasa(" + JSONObject.quote(etapa) + ")", null));
+                                if (!"enviado".equals(etapa)) return;
+                            }
+                        }
+                    } catch (java.net.SocketTimeoutException e) {
+                        if (!respondeu) { cbHttp(id, 504, "estacao_offline"); return; }
+                    } catch (Exception e) {
+                        try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
+                    } finally {
+                        if (c != null) c.disconnect();
+                    }
+                }
+                if (!respondeu) cbHttp(id, 504, "estacao_offline");
+            }).start();
+        }
+
         /** Guarda a caixa de entrada do PC (ntfy) pra conectar o controle remoto pela internet. */
         @JavascriptInterface
         public void pcRelay(String id) {
@@ -575,6 +646,12 @@ public class MainActivity extends AppCompatActivity {
                     JSONObject d = new JSONObject(r[1]);
                     String t = d.optString("topico", "");
                     if (t.matches("kemy-[\\w-]{20,40}")) prefs.edit().putString("relay_topic", t).apply();
+                    else prefs.edit().remove("relay_topic").apply();   // PC desligou o acesso pela internet
+                    JSONObject casa = d.optJSONObject("casa");   // segredo da casa: pra ligar o PC de longe
+                    if (casa != null && Casa.topicoOk(casa.optString("topico")) && casa.optString("chave").length() >= 20)
+                        prefs.edit().putString("casa_topico", casa.optString("topico"))
+                                .putString("casa_chave", casa.optString("chave")).apply();
+                    if (Casa.macOk(d.optString("mac"))) prefs.edit().putString("pc_mac", d.optString("mac")).apply();
                     cbHttp(id, Integer.parseInt(r[0]), t.isEmpty() ? "" : "ok");
                 } catch (Exception e) { cbHttp(id, 0, ""); }
             }).start();

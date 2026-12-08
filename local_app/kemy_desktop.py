@@ -6694,6 +6694,25 @@ def relay_eco(tok: str, nonce: str, onde: str) -> str:
     return hmac.new(tok.encode(), f"kemy-eco|{nonce}|{onde}".encode(), hashlib.sha256).hexdigest()
 
 
+def casa_segredo() -> dict:
+    """Segredo da 'estação de casa' (criado 1x, só vai pra aparelhos pareados): com ele um Android que fica em casa
+    recebe, cifrado, o pedido de ligar o PC de longe e manda o Wake-on-LAN pela rede de casa."""
+    f = config_dir() / "kemy_casa.json"
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+        if re.fullmatch(r"kemy-[\w-]{20,40}", d.get("topico", "")) and len(d.get("chave", "")) >= 32:
+            return {"topico": d["topico"], "chave": d["chave"]}
+    except Exception:
+        pass
+    import secrets
+    d = {"topico": "kemy-" + secrets.token_urlsafe(18), "chave": secrets.token_urlsafe(32)}
+    try:
+        f.write_text(json.dumps(d), encoding="utf-8")
+    except Exception:
+        pass
+    return d
+
+
 def relay_topico() -> str:
     """Caixa de entrada deste PC no ntfy (nome aleatório e secreto, criado 1x)."""
     f = config_dir() / "kemy_relay.json"
@@ -7017,8 +7036,13 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
             if u.path == "/m/relay":   # o celular guarda a caixa de entrada do PC pra conectar pela internet
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado"})
-                return self._send(200, {"topico": relay_topico(), "host": RELAY_HOST}
-                                  if relay_disponivel() and relay_liberado() else {})
+                d = {"topico": relay_topico(), "host": RELAY_HOST} if relay_disponivel() and relay_liberado() else {}
+                d["casa"] = casa_segredo()   # estação de casa: ligar o PC de longe (Wake-on-LAN)
+                try:
+                    d["mac"] = api._mac_pc()
+                except Exception:
+                    pass
+                return self._send(200, d)
             if u.path == "/sync":
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado"})
