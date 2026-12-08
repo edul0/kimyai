@@ -840,6 +840,131 @@ def build_tag() -> str:
         return "dev"
 
 
+def versao_local_completa() -> str:
+    try:
+        return (ROOT_DIR / "kemy_version.txt").read_text(encoding="utf-8").strip()
+    except Exception:
+        return ""
+
+
+def mesma_versao(a: str, b: str) -> bool:
+    a, b = (a or "").strip().lower(), (b or "").strip().lower()
+    return bool(a and b and (a.startswith(b) or b.startswith(a)))
+
+
+def _update_estado_file() -> Path:
+    return config_dir() / "kemy_update.json"
+
+
+def _update_resultado_file() -> Path:
+    return config_dir() / "kemy_update_resultado.txt"
+
+
+def update_estado() -> dict:
+    try:
+        d = json.loads(_update_estado_file().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def registrar_tentativa_update(sha: str) -> int:
+    """Conta quantas vezes já tentamos instalar ESTE sha (trava contra loop infinito de atualização)."""
+    d = update_estado()
+    n = int(d.get("tentativas") or 0) + 1 if mesma_versao(d.get("sha", ""), sha) else 1
+    try:
+        _update_estado_file().write_text(json.dumps({"sha": sha, "tentativas": n, "quando": time.time()}),
+                                         encoding="utf-8")
+    except Exception:
+        pass
+    return n
+
+
+def update_bloqueado(remoto: str, maximo: int = 2) -> bool:
+    """True = já tentamos esse mesmo sha 'maximo' vezes e não pegou -> não tenta sozinha de novo."""
+    d = update_estado()
+    return mesma_versao(d.get("sha", ""), remoto) and int(d.get("tentativas") or 0) >= maximo
+
+
+def ler_resultado_update() -> str:
+    """Lê (e consome) o resultado que o script de atualização deixou. '' = nada pendente."""
+    f = _update_resultado_file()
+    try:
+        txt = f.read_text(encoding="utf-8", errors="replace").strip()
+    except Exception:
+        return ""
+    try:
+        f.unlink()
+    except Exception:
+        pass
+    if txt.upper().startswith("OK") or mesma_versao(versao_local_completa(), update_estado().get("sha", "")):
+        try:
+            _update_estado_file().unlink()   # instalou: zera a trava
+        except Exception:
+            pass
+    return txt
+
+
+def pasta_gravavel(p: Path) -> bool:
+    """Dá pra escrever na pasta do app (ex.: Arquivos de Programas sem admin = não)?"""
+    for d in (p, p / "_internal"):
+        if not d.is_dir():
+            continue
+        t = d / f".kemy_teste_{uuid.uuid4().hex[:6]}"
+        try:
+            t.write_bytes(b"1")
+            t.unlink()
+        except Exception:
+            return False
+    return True
+
+
+def script_update(app: str, new_dir: str, bak_dir: str, tmp: str, pid: int, sha: str,
+                  resultado: str, log: str, ver_rel: str = r"_internal\kemy_version.txt") -> str:
+    """Script .bat que troca a Kemy NA MESMA PASTA com segurança:
+    fecha a Kemy -> cópia de segurança -> espelha a versão nova -> CONFERE que a versão mudou
+    -> se algo falhar, restaura a cópia. Sempre grava o resultado (OK/FALHOU + motivo) pra Kemy
+    contar ao usuário e não ficar num loop infinito de atualizações."""
+    exe = app + r"\KemyDesktop.exe"
+    rc = "/R:10 /W:3 /NFL /NDL /NJH /NP"
+    return (
+        "@echo off\r\n"
+        'cd /d "%TEMP%"\r\n'                      # não segura a pasta do app como diretório atual
+        f'echo inicio %date% %time% > "{log}"\r\n'
+        "timeout /t 2 /nobreak >nul\r\n"
+        f"taskkill /f /pid {pid} >nul 2>&1\r\n"
+        "taskkill /f /im KemyDesktop.exe >nul 2>&1\r\n"
+        "timeout /t 3 /nobreak >nul\r\n"
+        f'robocopy "{app}" "{bak_dir}" /MIR {rc} /LOG+:"{log}" >nul\r\n'
+        "set RC=%errorlevel%\r\n"
+        f'if %RC% GEQ 8 (echo FALHOU backup robocopy=%RC% > "{resultado}" & goto reabrir)\r\n'
+        f'robocopy "{new_dir}" "{app}" /MIR {rc} /XF avatar.png avatar.gif .env /LOG+:"{log}" >nul\r\n'
+        "set RC=%errorlevel%\r\n"
+        f'if %RC% GEQ 8 (echo FALHOU copia robocopy=%RC% > "{resultado}" & goto restaurar)\r\n'
+        f'fc /b "{new_dir}\\{ver_rel}" "{app}\\{ver_rel}" >nul 2>&1\r\n'
+        f'if errorlevel 1 (echo FALHOU versao nao mudou depois da copia > "{resultado}" & goto restaurar)\r\n'
+        f'echo OK {sha} > "{resultado}"\r\n'
+        "goto reabrir\r\n"
+        ":restaurar\r\n"
+        f'robocopy "{bak_dir}" "{app}" /MIR {rc} /LOG+:"{log}" >nul\r\n'
+        ":reabrir\r\n"
+        f'start "" "{exe}"\r\n'
+        "timeout /t 3 /nobreak >nul\r\n"
+        f'rmdir /s /q "{tmp}" >nul 2>&1\r\n'
+        'del "%~f0"\r\n'
+    )
+
+
+def explicar_falha_update(res: str) -> str:
+    r = (res or "").lower()
+    if "backup" in r or "copia" in r:
+        return ("o Windows não deixou trocar os arquivos (pasta protegida ou algum arquivo da Kemy preso "
+                "por outro programa/antivírus)")
+    if "versao" in r:
+        return "a cópia terminou mas a versão no disco não mudou"
+    return "motivo desconhecido"
+
+
 def unblock_bundle() -> None:
     """Remove o 'Mark of the Web' (Zone.Identifier) das DLLs do bundle.
 
@@ -7439,10 +7564,14 @@ class WebApi:
                   else "escondido."), store=False)
 
     def _update_flag(self) -> None:
-        try:
-            local = (ROOT_DIR / "kemy_version.txt").read_text(encoding="utf-8").strip()
-        except Exception:
-            local = ""
+        local = versao_local_completa()
+        res = ler_resultado_update()
+        if res.upper().startswith("FALHOU"):
+            self._msg("sys", f"⚠️ A última atualização não foi instalada: {explicar_falha_update(res)}. "
+                      f"Continuo na versão {build_tag()}. (detalhes em %APPDATA%\\Kemy\\kemy_update_log.txt)",
+                      store=False)
+        elif res.upper().startswith("OK"):
+            self._msg("sys", f"✅ Atualizada! Agora na versão {build_tag()}.", store=False)
         if not local:
             return
         try:
@@ -7450,8 +7579,16 @@ class WebApi:
             data = json.loads(urllib.request.urlopen(req, timeout=15).read().decode("utf-8"))
             m = re.search(r"sha:\s*([0-9a-fA-F]{7,40})", data.get("body") or "")
             remote = m.group(1) if m else ""
-            if remote and not remote.startswith(local) and not local.startswith(remote):
+            if remote and not mesma_versao(remote, local):
                 self._js("setUpdate(true)")
+                if update_bloqueado(remote):
+                    # já tentamos esse mesmo sha e não pegou: NÃO entra em loop; avisa e deixa o botão manual
+                    if not getattr(self, "_avisou_trava_update", False):
+                        self._avisou_trava_update = True
+                        self._msg("sys", "⚠️ Tem versão nova, mas a instalação automática já falhou nesse PC — "
+                                  "parei de tentar sozinha pra não ficar reiniciando. Clique em atualizar pra tentar "
+                                  "de novo, ou baixe o zip novo na página de Releases.", store=False)
+                    return
                 # atualiza SOZINHA (baixa a versão nova e reinicia); KEMY_AUTO_UPDATE=0 desliga
                 if os.environ.get("KEMY_AUTO_UPDATE", "1") != "0" and not self.busy:
                     self._msg("sys", "Tem versão nova da Kemy — atualizando sozinha…", store=False)
@@ -18010,39 +18147,44 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                           store=False)
                 shutil.rmtree(str(tmp), ignore_errors=True)
                 return
-            self._msg("sys", "🔄 Atualizando na mesma pasta e reiniciando…", store=False)
             app = str(EXE_DIR)
-            exe = str(EXE_DIR / "KemyDesktop.exe")
             pid = os.getpid()
             bat = Path(tempfile.gettempdir()) / f"kemy_update_{token}.bat"
+            ver = next(iter(new_dir.rglob("kemy_version.txt")), None)
+            ver_rel = str(ver.relative_to(new_dir)).replace("/", "\\") if ver else r"_internal\kemy_version.txt"
+            sha_novo = (ver.read_text(encoding="utf-8").strip() if ver else "") or remote
+            if mesma_versao(sha_novo, build_tag()):
+                self._msg("sys", "O pacote baixado é a MESMA versão que já está aqui — nada a trocar.", store=False)
+                shutil.rmtree(str(tmp), ignore_errors=True)
+                for _ in range(2):
+                    registrar_tentativa_update(remote)   # marca como tentado: não fica baixando esse sha em loop
+                return
+            n = registrar_tentativa_update(remote or sha_novo)
+            try:
+                _update_resultado_file().unlink()
+            except Exception:
+                pass
             try:
                 self._kill_children()   # libera arquivos presos por processos-filho
             except Exception:
                 pass
-            # ATUALIZA NA MESMA PASTA: copia de segurança (no TEMP) -> espelha a versão nova por cima
-            # (troca o que mudou e remove arquivos que não existem mais) -> se falhar, restaura a cópia.
-            rc = "/R:6 /W:2 /NFL /NDL /NJH /NJS /NP"
-            script = (
-                "@echo off\r\n"
-                "timeout /t 2 /nobreak >nul\r\n"
-                f'taskkill /f /pid {pid} >nul 2>&1\r\n'
-                'taskkill /f /im KemyDesktop.exe >nul 2>&1\r\n'
-                "timeout /t 2 /nobreak >nul\r\n"
-                f'robocopy "{app}" "{bak_dir}" /MIR {rc} >nul\r\n'
-                "if errorlevel 8 goto reabrir\r\n"
-                f'robocopy "{new_dir}" "{app}" /MIR {rc} /XF avatar.png avatar.gif .env >nul\r\n'
-                "if errorlevel 8 goto restaurar\r\n"
-                "goto reabrir\r\n"
-                ":restaurar\r\n"
-                f'robocopy "{bak_dir}" "{app}" /MIR {rc} >nul\r\n'
-                ":reabrir\r\n"
-                f'start "" "{exe}"\r\n'
-                "timeout /t 3 /nobreak >nul\r\n"
-                f'rmdir /s /q "{tmp}" >nul 2>&1\r\n'
-                'del "%~f0"\r\n'
-            )
+            # ATUALIZA NA MESMA PASTA: cópia de segurança (no TEMP) -> espelha a versão nova por cima
+            # -> confere que a versão mudou -> se falhar, restaura. O resultado fica gravado pra próxima abertura.
+            script = script_update(app, str(new_dir), str(bak_dir), str(tmp), pid, sha_novo[:7],
+                                   str(_update_resultado_file()), str(config_dir() / "kemy_update_log.txt"), ver_rel)
             bat.write_text(script, encoding="utf-8")
-            subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x00000008)
+            if os.name == "nt" and not pasta_gravavel(EXE_DIR):
+                # pasta protegida (ex.: Arquivos de Programas): roda a troca com permissão de admin (1 pedido do Windows)
+                self._msg("sys", "🔐 A pasta da Kemy é protegida — o Windows vai pedir permissão pra atualizar.", store=False)
+                import ctypes
+                ok = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", f'/c "{bat}"', None, 0)
+                if int(ok) <= 32:
+                    self._msg("sys", "Sem permissão do Windows, não deu pra atualizar. Tente de novo ou mova a pasta "
+                              "da Kemy pra fora de Arquivos de Programas.", store=False)
+                    return
+            else:
+                subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x00000008)
+            self._msg("sys", f"🔄 Atualizando na mesma pasta e reiniciando… (tentativa {n})", store=False)
             time.sleep(0.6)
             os._exit(0)
         except Exception as exc:

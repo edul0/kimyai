@@ -860,6 +860,63 @@ class VideoRemotoTests(Base):
         self.assertTrue(any("vídeo" in a for a in avisos), "só assistir também tem que acender o aviso no PC")
 
 
+class AtualizacaoTests(Base):
+    """Regressão: a Kemy reiniciava 'atualizando' mas a versão nunca mudava (loop infinito)."""
+
+    def test_trava_contra_loop(self):
+        self.assertFalse(K.update_bloqueado("abc1234def"))
+        K.registrar_tentativa_update("abc1234def")
+        self.assertFalse(K.update_bloqueado("abc1234"))
+        K.registrar_tentativa_update("abc1234def")
+        self.assertTrue(K.update_bloqueado("abc1234def"))
+        # versão mais nova publicada: volta a tentar
+        self.assertFalse(K.update_bloqueado("fff9999"))
+        self.assertEqual(K.registrar_tentativa_update("fff9999"), 1)
+
+    def test_resultado_ok_zera_trava_e_falha_mantem(self):
+        K.registrar_tentativa_update("abc1234"); K.registrar_tentativa_update("abc1234")
+        (self.cfg / "kemy_update_resultado.txt").write_text("FALHOU copia robocopy=16", encoding="utf-8")
+        self.assertTrue(K.ler_resultado_update().startswith("FALHOU"))
+        self.assertTrue(K.update_bloqueado("abc1234"))
+        self.assertEqual(K.ler_resultado_update(), "")          # consumido: avisa 1 vez só
+        (self.cfg / "kemy_update_resultado.txt").write_text("OK abc1234", encoding="utf-8")
+        K.ler_resultado_update()
+        self.assertFalse(K.update_bloqueado("abc1234"))
+        self.assertIn("Windows", K.explicar_falha_update("FALHOU copia robocopy=16"))
+
+    def test_script_confere_versao_e_grava_resultado(self):
+        sc = K.script_update(r"C:\Kemy", r"C:\T\nova", r"C:\T\bak", r"C:\T", 42, "abc1234",
+                             r"C:\R\res.txt", r"C:\R\log.txt")
+        self.assertIn('cd /d "%TEMP%"', sc)
+        self.assertIn("taskkill /f /pid 42", sc)
+        self.assertLess(sc.index('"C:\\Kemy" "C:\\T\\bak" /MIR'), sc.index('"C:\\T\\nova" "C:\\Kemy" /MIR'))
+        self.assertIn('fc /b "C:\\T\\nova\\_internal\\kemy_version.txt" "C:\\Kemy\\_internal\\kemy_version.txt"', sc)
+        self.assertIn('echo OK abc1234 > "C:\\R\\res.txt"', sc)
+        self.assertIn("FALHOU copia", sc); self.assertIn("FALHOU backup", sc)
+        self.assertIn(":restaurar", sc)
+        self.assertIn('start "" "C:\\Kemy\\KemyDesktop.exe"', sc)
+        self.assertNotIn("\n\n", sc.replace("\r\n", "\n").strip())
+
+    def test_aviso_no_inicio_e_sem_loop(self):
+        K.registrar_tentativa_update("abc1234"); K.registrar_tentativa_update("abc1234")
+        (self.cfg / "kemy_update_resultado.txt").write_text("FALHOU copia robocopy=16", encoding="utf-8")
+        self.o._js = lambda c: None
+        self.o._do_update = um.MagicMock()
+        resp = um.MagicMock()
+        resp.read.return_value = json.dumps({"body": "sha: abc1234ffff"}).encode()
+        with um.patch.object(K, "versao_local_completa", lambda: "0000000aaa"), \
+                um.patch.object(K.urllib.request, "urlopen", lambda *a, **k: resp):
+            self.o._update_flag()
+            self.o._update_flag()
+        self.o._do_update.assert_not_called()
+        txt = " ".join(m[1] for m in self.o.msgs)
+        self.assertIn("não foi instalada", txt)
+        self.assertEqual(txt.count("parei de tentar"), 1)
+
+    def test_pasta_gravavel(self):
+        self.assertTrue(K.pasta_gravavel(self.cfg))
+
+
 class VozTests(unittest.TestCase):
     def test_proxima_frase_gerada_enquanto_a_atual_toca(self):
         import queue
