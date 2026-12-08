@@ -1088,59 +1088,68 @@
   html.limpo .toggles .seg{background:transparent!important;border:0!important}
   html.limpo .chat .msg{box-shadow:none!important}
 
-  /* ===== Controles (menu ⋯) — vintage/jazz + leitura de painel Jarvis ===== */
-  .kmenu{--k-bg:#17130f;--k-ink:#eee5d4;--k-ink2:#b7ab95;--k-mut:#7c715f;--k-brass:#c6a46a;--k-plum:#8c74a3;--k-line:rgba(238,229,212,.08);
-    position:fixed;top:58px;right:18px;z-index:9999;width:min(352px,calc(100vw - 28px));max-height:calc(100vh - 76px);display:flex;flex-direction:column;
-    padding:20px 0 0;border-radius:14px;color:var(--k-ink);text-align:left;
-    background:linear-gradient(180deg,#1c1813 0%,#15120e 100%);border:1px solid rgba(198,164,106,.16);
-    box-shadow:0 24px 70px rgba(0,0,0,.55),inset 0 1px 0 rgba(238,229,212,.04);
-    opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity .18s ease,transform .18s ease,visibility 0s .18s}
-  .kmenu.open{opacity:1;visibility:visible;transform:none;transition:opacity .18s ease,transform .18s ease}
+  /* ===== Controles (menu ⋯) — sóbrio, nas cores da Kemy ===== */
+  .kmenu{--k-ink:#ececf1;--k-ink2:#a1a1aa;--k-mut:#71717a;--k-acc:#8b6cff;--k-line:rgba(255,255,255,.07);
+    position:fixed;top:58px;right:18px;z-index:9999;width:min(320px,calc(100vw - 28px));max-height:calc(100vh - 76px);display:flex;flex-direction:column;
+    padding:14px 0 0;border-radius:12px;color:var(--k-ink);text-align:left;font-family:Inter,system-ui,sans-serif;
+    background:#1c1c21;border:1px solid rgba(255,255,255,.08);box-shadow:0 16px 48px rgba(0,0,0,.45);
+    opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity .15s ease,transform .15s ease,visibility 0s .15s}
+  .kmenu.open{opacity:1;visibility:visible;transform:none;transition:opacity .15s ease,transform .15s ease}
   .km-veu{display:none}
   .kmenu .ic{width:16px;height:16px;flex:none;color:var(--k-ink2)}
-  .km-head{display:flex;align-items:flex-end;justify-content:space-between;padding:0 22px}
-  .km-eyebrow{font:500 9.5px/1 Consolas,'Courier New',monospace;letter-spacing:2.6px;text-transform:uppercase;color:var(--k-brass);margin-bottom:6px}
-  .km-titulo{font:500 30px/1 'Cormorant Garamond',Georgia,serif;letter-spacing:.2px;color:var(--k-ink)}
-  .km-sys{display:flex;flex-direction:column;align-items:flex-end;gap:5px;font:500 9.5px/1 Consolas,'Courier New',monospace;letter-spacing:1.6px;text-transform:uppercase;color:var(--k-mut)}
-  .km-sys span:first-child{display:flex;align-items:center;gap:6px;color:var(--k-ink2)}
-  .km-dot{width:6px;height:6px;border-radius:50%;background:#9fb38a;box-shadow:0 0 0 3px rgba(159,179,138,.15)}
-  .km-status{display:flex;justify-content:space-between;margin:16px 22px 0;padding:9px 0;border-top:1px solid var(--k-line);border-bottom:1px solid var(--k-line);
-    font:500 10px/1 Consolas,'Courier New',monospace;letter-spacing:1.8px;text-transform:uppercase;color:var(--k-ink2)}
-  .km-status #kmHora{color:var(--k-mut)}
-  .km-busca{display:flex;align-items:center;gap:10px;margin:12px 22px 4px;padding:0 0 8px;border-bottom:1px solid var(--k-line);cursor:text}
-  .km-busca:focus-within{border-bottom-color:rgba(198,164,106,.45)}
-  .km-busca input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--k-ink);font:italic 400 16px 'Cormorant Garamond',Georgia,serif;letter-spacing:.2px}
+  .km-head{display:flex;align-items:center;justify-content:space-between;padding:0 16px}
+  .km-titulo{font:600 14px/1 Inter,system-ui,sans-serif;color:var(--k-ink)}
+  .km-sys{display:flex;align-items:center;gap:10px;font:400 11.5px/1 Inter,system-ui,sans-serif;color:var(--k-mut)}
+  .km-sys span:first-child{display:flex;align-items:center;gap:6px}
+  .km-dot{width:6px;height:6px;border-radius:50%;background:#4ade80}
+  .km-status{display:flex;justify-content:space-between;margin:10px 16px 0;font:400 11.5px/1 Inter,system-ui,sans-serif;color:var(--k-mut)}
+  .km-busca{display:flex;align-items:center;gap:8px;margin:12px 12px 4px;padding:0 10px;height:32px;border-radius:8px;background:rgba(255,255,255,.05);cursor:text}
+  .km-busca:focus-within{background:rgba(255,255,255,.08)}
+  .km-busca input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--k-ink);font:400 13px Inter,system-ui,sans-serif}
   .km-busca input::placeholder{color:var(--k-mut)}
-  .km-corpo{flex:1;min-height:0;overflow:auto;padding:4px 12px 18px;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 20px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 20px),transparent);scrollbar-width:thin;scrollbar-color:rgba(198,164,106,.25) transparent}
-  .km-corpo::-webkit-scrollbar{width:4px}.km-corpo::-webkit-scrollbar-thumb{background:rgba(198,164,106,.25);border-radius:4px}
-  .km-lbl{display:flex;align-items:center;gap:10px;margin:16px 10px 6px;font:500 9.5px/1 Consolas,'Courier New',monospace;letter-spacing:2.4px;text-transform:uppercase;color:var(--k-mut)}
-  .km-lbl span{color:var(--k-brass)}
-  .km-lbl::after{content:"";flex:1;height:1px;background:var(--k-line)}
-  .km-tile,.km-it{position:relative;display:flex;align-items:center;gap:13px;width:100%;padding:9px 10px;border:0;border-radius:8px;background:none;
-    color:var(--k-ink);cursor:pointer;text-align:left;transition:background .15s ease}
-  .km-tile:hover,.km-it:hover,.km-tile:focus-visible,.km-it:focus-visible{background:rgba(198,164,106,.07);outline:0}
-  .km-it::before,.km-tile::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--k-brass);opacity:0;transition:opacity .15s}
-  .km-it:hover::before,.km-tile:hover::before{opacity:1}
-  .km-tx{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}
-  .km-tx b{font:400 14px/1.25 Inter,system-ui,sans-serif;color:var(--k-ink);letter-spacing:.1px}
-  .km-st{font:500 9px/1 Consolas,'Courier New',monospace;letter-spacing:1.6px;text-transform:uppercase;color:var(--k-mut)}
-  .km-dica{font:italic 400 14px/1 'Cormorant Garamond',Georgia,serif;color:var(--k-mut)}
-  .km-sw{position:relative;width:30px;height:16px;flex:none;border-radius:16px;border:1px solid rgba(238,229,212,.18);transition:.2s ease}
-  .km-sw::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--k-mut);transition:.2s ease}
-  .km-tile.on .km-sw{background:rgba(140,116,163,.35);border-color:rgba(140,116,163,.8)}
-  .km-tile.on .km-sw::after{left:16px;background:#efe3f5}
-  .km-tile.on>.ic{color:#c9b3dc}
-  .km-tile.on .km-st{color:#b49dc9}
-  .km-vazio{padding:26px 10px;text-align:center;font:italic 400 16px 'Cormorant Garamond',Georgia,serif;color:var(--k-mut)}
-  .km-foot{display:flex;align-items:center;justify-content:space-between;padding:12px 22px 14px;border-top:1px solid var(--k-line)}
-  .km-foot i{width:1px;height:12px;background:var(--k-line)}
-  .km-foot button{background:none;border:0;padding:4px 2px;cursor:pointer;font:500 10px/1 Consolas,'Courier New',monospace;letter-spacing:1.8px;text-transform:uppercase;color:var(--k-ink2);transition:color .15s}
-  .km-foot button:hover{color:var(--k-brass)}
-  #updItem.novo{color:var(--k-brass)}#updItem.novo::before{content:"● ";color:var(--k-brass)}
+  .km-corpo{flex:1;min-height:0;overflow:auto;padding:0 6px 10px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.12) transparent}
+  .km-corpo::-webkit-scrollbar{width:4px}.km-corpo::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:4px}
+  .km-lbl{margin:12px 10px 4px;font:500 11.5px/1 Inter,system-ui,sans-serif;color:var(--k-mut)}
+  .km-tile,.km-it{display:flex;align-items:center;gap:11px;width:100%;padding:8px 10px;border:0;border-radius:7px;background:none;
+    color:var(--k-ink);cursor:pointer;text-align:left;transition:background .12s ease}
+  .km-tile:hover,.km-it:hover,.km-tile:focus-visible,.km-it:focus-visible{background:rgba(255,255,255,.05);outline:0}
+  .km-tx{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+  .km-tx b{font:400 13.5px/1.3 Inter,system-ui,sans-serif;color:var(--k-ink)}
+  .km-st{font:400 11.5px/1.2 Inter,system-ui,sans-serif;color:var(--k-mut)}
+  .km-dica{font:400 12px/1 Inter,system-ui,sans-serif;color:var(--k-mut)}
+  .km-sw{position:relative;width:28px;height:16px;flex:none;border-radius:16px;background:rgba(255,255,255,.14);transition:background .15s ease}
+  .km-sw::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#d4d4d8;transition:left .15s ease}
+  .km-tile.on .km-sw{background:var(--k-acc)}
+  .km-tile.on .km-sw::after{left:14px;background:#fff}
+  .km-vazio{padding:20px 10px;text-align:center;font:400 13px Inter,system-ui,sans-serif;color:var(--k-mut)}
+  .km-foot{display:flex;align-items:center;gap:4px;padding:8px;border-top:1px solid var(--k-line)}
+  .km-foot i{display:none}
+  .km-foot button{flex:1;height:30px;border:0;border-radius:7px;background:none;cursor:pointer;font:400 12.5px Inter,system-ui,sans-serif;color:var(--k-ink2);transition:.12s}
+  .km-foot button:hover{background:rgba(255,255,255,.05);color:var(--k-ink)}
+  #updItem.novo{color:var(--k-acc)}#updItem.novo::before{content:"● "}
   .kmenu [hidden]{display:none!important}
-  html.light .kmenu{--k-ink:#2a231b;--k-ink2:#5d5244;--k-mut:#958a78;--k-brass:#9a7638;--k-line:rgba(42,35,27,.1);
-    background:linear-gradient(180deg,#faf6ee,#f3ede2);border-color:rgba(154,118,56,.25);box-shadow:0 24px 60px rgba(60,45,25,.18)}
-  html.light .km-tile.on .km-sw::after{background:#fff}
+  html.light .kmenu{--k-ink:#18181b;--k-ink2:#52525b;--k-mut:#8a8a93;--k-line:rgba(0,0,0,.08);background:#fff;border-color:rgba(0,0,0,.1);box-shadow:0 16px 40px rgba(0,0,0,.14)}
+  html.light .km-busca{background:rgba(0,0,0,.04)}html.light .km-sw{background:rgba(0,0,0,.14)}
+
+  /* ===== Avatar: a Miku (Live2D) é a Kemy. Sem a imagem antiga; enquanto carrega, só um "K" discreto ===== */
+  #svgAvatar>svg,#svgAvatar .chibi-mouth{display:none!important}
+  #svgAvatar{display:grid;place-items:center;border-radius:50%;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
+  #svgAvatar::after{content:"K";font:400 40px/1 'Cormorant Garamond',Georgia,serif;color:rgba(236,234,242,.55)}
+  html.l2d-on #svgAvatar{display:none!important}
+  html.l2d-on .cyber-frame>.cy-ring,html.l2d-on .cyber-frame>.cy-corners{display:none!important}
+  /* conversa aberta: Miku de corpo inteiro numa coluna à direita (janela larga) */
+  @media (min-width:1100px){
+    html.l2d-on .main:has(#chat .msg) .stage{position:absolute;top:64px;right:8px;bottom:112px;width:280px;padding:0!important;z-index:0;pointer-events:none}
+    html.l2d-on .main:has(#chat .msg) .stage .cyber-frame{width:100%;height:100%}
+    html.l2d-on .main:has(#chat .msg) .l2dwrap{width:280px!important;height:100%!important;max-height:none!important}
+    html.l2d-on .main:has(#chat .msg) .chat{padding-right:max(300px,calc((100% - 900px)/2))!important}
+    html.l2d-on .main:has(#chat .msg) .l2dwrap canvas{pointer-events:auto}
+  }
+  html.l2d-on .cyber-frame #l2d{filter:drop-shadow(0 18px 30px rgba(0,0,0,.35))!important}   /* sem brilho neon */
+  html.l2d-on .stage .cyber-frame{width:auto!important;height:auto!important}
+  html.l2d-on.limpo .main:not(:has(#chat .msg)) .stage .l2dwrap,html.l2d-on .main:not(:has(#chat .msg)) .stage .l2dwrap{width:220px!important;height:min(330px,36vh)!important}
+  /* janela estreita: fica no topo, mas grande o bastante pra ver */
+  @media (max-width:1099px){ html.l2d-on .main:has(#chat .msg) .l2dwrap{width:120px!important;height:150px!important} }
 </style>
 </head>
 <body class="idle">
@@ -1186,29 +1195,29 @@
           <button class="iconbtn" onclick="toggleMenu()" title="Mais opções"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span class="badge" id="updBadge"></span></button>
           <div class="kmenu" id="menu" role="dialog" aria-label="Controles da Kemy">
             <div class="km-head">
-              <div><div class="km-eyebrow">Kemy · Central</div><div class="km-titulo">Controles</div></div>
+              <div class="km-titulo">Controles</div>
               <div class="km-sys"><span><i class="km-dot"></i>online</span><span id="kmVer">v —</span></div>
             </div>
-            <div class="km-status"><span id="kmStatus">— módulos ativos</span><span id="kmHora"></span></div>
-            <label class="km-busca"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="kmBusca" type="text" placeholder="Procurar…" autocomplete="off" oninput="kmFiltra(this.value)"></label>
+            <div class="km-status"><span id="kmStatus"></span></div>
+            <label class="km-busca"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="kmBusca" type="text" placeholder="Buscar" autocomplete="off" oninput="kmFiltra(this.value)"></label>
             <div class="km-corpo">
-            <div class="km-quick"><div class="km-lbl"><span>01</span>Módulos</div>
+            <div class="km-quick"><div class="km-lbl">Módulos</div>
               <button class="km-tile" data-k="wake" onclick="api('toggle_wake');kmAtualiza(450)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12a10 10 0 0 1 20 0"/><path d="M6 12a6 6 0 0 1 12 0"/><circle cx="12" cy="12" r="1.6"/></svg><span class="km-tx"><b>Ei Kemy</b><small class="km-st">em espera</small></span><i class="km-sw" aria-hidden="true"></i></button>
               <button class="km-tile" data-k="clap" onclick="api('toggle_clap');kmAtualiza(450)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13l-1.5-6a1.4 1.4 0 0 1 2.7-.7L11 12"/><path d="M11 12l-1.2-7.2a1.4 1.4 0 0 1 2.8-.4L14 11"/><path d="M14 11l.4-4.5a1.4 1.4 0 0 1 2.8.3L17 14c0 4-2.5 7-6.5 7-2.4 0-4-1.3-5-3.5L4 13.5a1.4 1.4 0 0 1 2.5-1.2L8 15"/></svg><span class="km-tx"><b>Palmas</b><small class="km-st">em espera</small></span><i class="km-sw" aria-hidden="true"></i></button>
               <button class="km-tile" data-k="econ" onclick="api('toggle_econ');kmAtualiza(450)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z"/><path d="M2 21c0-3 1.9-5.4 5.1-6"/></svg><span class="km-tx"><b>Econômico</b><small class="km-st">em espera</small></span><i class="km-sw" aria-hidden="true"></i></button>
               <button class="km-tile" data-k="remoto" onclick="api('toggle_remoto');kmAtualiza(450)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="1.5"/><path d="M8 21h8M12 17v4"/></svg><span class="km-tx"><b>Controle remoto</b><small class="km-st">em espera</small></span><i class="km-sw" aria-hidden="true"></i></button>
             </div>
-            <div class="km-sec"><div class="km-lbl"><span>02</span>Kemy</div>
+            <div class="km-sec"><div class="km-lbl">Kemy</div>
               <button class="km-it" onclick="setL2DModel();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/></svg><span class="km-tx"><b>Avatar</b></span><small class="km-dica">personagem</small></button>
               <button class="km-it" onclick="toggleVisual();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 20V9"/></svg><span class="km-tx"><b id="visLab">Visual completo</b></span><small class="km-dica">painéis</small></button>
               <button class="km-it" onclick="openVoice();closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/></svg><span class="km-tx"><b>Voz</b></span><small class="km-dica">timbre</small></button>
               <button class="km-it" onclick="api('me_panel');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg><span class="km-tx"><b>Memória</b></span><small class="km-dica">sobre você</small></button>
             </div>
-            <div class="km-sec"><div class="km-lbl"><span>03</span>Conexões</div>
+            <div class="km-sec"><div class="km-lbl">Conexões</div>
               <button class="km-it" onclick="api('connect_mobile');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg><span class="km-tx"><b>Celular</b></span><small class="km-dica">parear</small></button>
               <button class="km-it" onclick="api('cloud_sync');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a4 4 0 0 0-7.7-1.3A3.5 3.5 0 1 0 8 16h9a3 3 0 0 0 1-5.8z"/></svg><span class="km-tx"><b>Nuvem</b></span><small class="km-dica">sincronizar</small></button>
             </div>
-            <div class="km-sec"><div class="km-lbl"><span>04</span>Projeto</div>
+            <div class="km-sec"><div class="km-lbl">Projeto</div>
               <button class="km-it" onclick="api('preview');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span class="km-tx"><b>Ver o site</b></span><small class="km-dica">prévia</small></button>
               <button class="km-it" onclick="api('deploy_site');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg><span class="km-tx"><b>Publicar</b></span><small class="km-dica">no ar</small></button>
               <button class="km-it" onclick="api('list_versions');closeMenu()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span class="km-tx"><b>Versões</b></span><small class="km-dica">histórico</small></button>
@@ -1261,9 +1270,8 @@
         <span class="cy-ring" aria-hidden="true"></span><span class="cy-ring cy-ticks" aria-hidden="true"></span>
         <span class="cy-corners" aria-hidden="true"></span>
         <div class="l2dwrap" id="l2dwrap" style="display:none"><canvas id="l2d"></canvas></div>
-        <div class="avatar has-chibi" id="svgAvatar">
+        <div class="avatar" id="svgAvatar">
           <div class="halo"></div>
-          <img class="kemy-chibi" src="assets/kemy-avatar-goth.jpg" alt="Kemy, assistente virtual">
           <span class="chibi-mouth" aria-hidden="true"></span>
           <svg viewBox="0 0 200 200" aria-hidden="true">
             <defs>
@@ -2180,7 +2188,7 @@
       var dica={wake:["em espera","ouvindo"],clap:["em espera","ouvindo palmas"],
         econ:["em espera","poupando tokens"],remoto:["fechado",e.internet?"wi-fi + internet":"só wi-fi"]};
       var ativos=["wake","clap","econ","remoto"].filter(function(k){return e[k];}).length,st=document.getElementById("kmStatus");
-      if(st) st.textContent=ativos+" de 4 módulos ativos";
+      if(st) st.textContent=ativos?(ativos+(ativos>1?" recursos ligados":" recurso ligado")):"nada ligado";
       var h=document.getElementById("kmHora"); if(h) h.textContent=new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
       document.querySelectorAll(".km-tile").forEach(function(t){ var k=t.dataset.k,on=!!e[k];
         t.classList.toggle("on",on); t.setAttribute("aria-pressed",on?"true":"false");
@@ -2324,6 +2332,8 @@
     }catch(e){ console.log('Live2D init falhou, mantendo o avatar leve:',e); }
   }
   // carrega (ou TROCA) o modelo sem recarregar o app; se o novo falhar, mantém o anterior
+  (function(){ var box=document.getElementById('l2dwrap');
+    if(box&&window.ResizeObserver){ new ResizeObserver(function(){ _refitAvatar(); }).observe(box); } })();
   function _l2dLoadModel(url){
     var app=window._l2dApp, box=document.getElementById('l2dwrap'); if(!app) return;
     PIXI.live2d.Live2DModel.from(url).then(function(model){
@@ -2334,8 +2344,10 @@
       window._l2dModel=model; document.documentElement.classList.add('l2d-on');
       // peças a esconder declaradas no próprio model3.json (ex.: versão futurista sem chapéu)
       window._l2dHide=((model.internalModel.settings.json||{}).Kemy||{}).HideParts||[];
+      var bw=model.width/model.scale.x, bh=model.height/model.scale.y;   // tamanho real (sem escala)
       window._l2dFit=function(){ var w=app.renderer.width,h=app.renderer.height;
-        model.anchor.set(0.5,0.0); var s=(w/model.width)*1.3; model.scale.set(s); model.x=w/2; model.y=-h*0.05; };
+        if(h>w*1.35){ var s=Math.min(w/bw, h/bh)*0.98; model.anchor.set(0.5,1); model.scale.set(s); model.x=w/2; model.y=h; }  // de corpo inteiro
+        else { model.anchor.set(0.5,0.0); model.scale.set((w/bw)*1.3); model.x=w/2; model.y=-h*0.05; } };
         window._l2dFit();
     }).catch(function(e){ console.log('Live2D model falhou:',e);
       addMsg('sys','Esse modelo Live2D não abriu (arquivo faltando ou versão antiga Cubism 2). '+(window._l2dModel?'Mantive o anterior.':'Mantive o avatar leve.')); });
