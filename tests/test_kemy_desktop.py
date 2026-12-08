@@ -1203,6 +1203,26 @@ class VozTests(unittest.TestCase):
         self.assertGreaterEqual(len(inicio), 2)
         self.assertLess(inicio[1] - inicio[0], 0.75, "não pode haver buraco entre as frases")
 
+    def test_mudo_nao_toca_mas_avisa_que_terminou(self):
+        import queue
+        import threading
+        S = K.Speaker.__new__(K.Speaker)
+        S.log = None
+        S._el_warned, S._queue, S._audio_q = False, queue.Queue(), queue.Queue(maxsize=2)
+        S._gen, S._synth_busy, S._el_fails, S._el_pause_until = 0, False, 0, 0.0
+        S._engine, S._speaking, S._last_word = None, False, 0
+        S.voice, S.el_key, S.el_voice, S.el_model, S._edge_ok, S.available = "x", None, "v", "m", True, True
+        S.muted = True
+        tocou, fim = [], threading.Event()
+        S.on_start, S.on_done = None, fim.set
+        S._synth_edge = lambda t, e: (tocou.append("synth"), "x")[1]
+        S._play_mp3 = lambda p: tocou.append(p)
+        with um.patch.dict(sys.modules, {"pyttsx3": um.MagicMock()}):
+            threading.Thread(target=S._loop, daemon=True).start()
+            S.say("Oi, tudo bem com você hoje? Espero que sim, viu.")
+            self.assertTrue(fim.wait(2), "no mudo ela precisa sinalizar o fim (senão o modo conversa trava)")
+        self.assertEqual(tocou, [], "no mudo não gera nem toca áudio")
+
 
 if __name__ == "__main__":
     unittest.main()

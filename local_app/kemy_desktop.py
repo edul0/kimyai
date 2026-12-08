@@ -4436,6 +4436,7 @@ class Speaker:
         self.el_voice = os.environ.get("KEMY_ELEVENLABS_VOICE", "EXAVITQu4vr4xnSDxMaL")
         self.el_model = os.environ.get("KEMY_ELEVENLABS_MODEL", "eleven_multilingual_v2")
         self._edge_ok = False
+        self.muted = False         # mudo: ela continua respondendo por escrito, só não fala
         if os.name == "nt" and os.environ.get("KEMY_VOICE_ENGINE", "edge") != "sapi":
             try:
                 import edge_tts  # noqa: F401
@@ -4499,6 +4500,10 @@ class Speaker:
                     except Exception:
                         pass
                 continue
+            if kind == "mudo":
+                if self.on_done and self._queue.empty() and self._audio_q.empty() and not self._synth_busy:
+                    self.on_done()
+                continue
             self._speaking = True
             self._last_word = time.time()
             if self.on_start:
@@ -4528,6 +4533,9 @@ class Speaker:
             if not text:
                 continue
             gen = self._gen
+            if getattr(self, "muted", False):   # mudo: nem gera áudio, só avisa o tocador (o fim da "fala" continua sendo sinalizado)
+                self._audio_q.put((gen, "mudo", ""))
+                continue
             self._synth_busy = True
             try:
                 path = None
@@ -7536,6 +7544,7 @@ class WebApi:
         self._load_convos()
         self.speaker = Speaker()
         self.speaker.log = lambda m: self._msg("sys", m, store=False)
+        self.speaker.muted = (config_dir() / "kemy_mudo").exists()   # mudo fica salvo entre aberturas
         self.vts = VTubeStudio(lambda m: self._msg("sys", m, store=False))
         self.vts.mouth_provider = self.speaker.mouth_level
         self.vts.on_connect = lambda: self._js("vtsConnected()")
@@ -7795,7 +7804,7 @@ class WebApi:
         return {"state": "idle" if self.connected else "offline", "active": self.active_id,
                 "convos": [{"id": c["id"], "title": c.get("title") or "Nova conversa"} for c in self.convos],
                 "log": it.get("log", []), "ai": self.get_ai_status(),
-                "performance_profile": self.performance_profile}
+                "performance_profile": self.performance_profile, "mudo": self.speaker.muted}
 
     def get_ai_status(self) -> dict:
         """Resumo seguro para a UI: nunca inclui chaves, tokens ou credenciais."""
@@ -11668,6 +11677,23 @@ class WebApi:
 
     def stop_speak(self) -> None:
         self.speaker.stop()
+
+    def toggle_mute(self) -> bool:
+        """Mudo de verdade (liga/desliga e fica salvo): ela responde só por escrito."""
+        mudo = not self.speaker.muted
+        self.speaker.muted = mudo
+        if mudo:
+            self.speaker.stop()
+        flag = config_dir() / "kemy_mudo"
+        try:
+            if mudo:
+                flag.write_text("1", encoding="utf-8")
+            else:
+                flag.unlink(missing_ok=True)
+        except Exception:
+            pass
+        self._js(f"setMudo({json.dumps(mudo)})")
+        return mudo
 
     def open_folder(self) -> None:
         it = self._cur()

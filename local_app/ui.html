@@ -1171,6 +1171,9 @@
   /* avatar oculto: some de verdade e o chat volta a ocupar o espaço (no modo voz ela sempre aparece) */
   html.noavatar:not(.falando) .stage{display:none!important}
   html.noavatar .main:has(#chat .msg) .chat{padding-right:max(32px,calc((100% - 900px)/2))!important}
+
+  #btnMudo .som-off{display:none}#btnMudo.mudo .som-off{display:inline}#btnMudo.mudo .som-on{display:none}
+  #btnMudo.mudo{color:#ff8f8f!important;border-color:rgba(255,120,120,.35)!important}
 </style>
 </head>
 <body class="idle">
@@ -1325,7 +1328,7 @@
             <button class="tg auto" id="tgAuto" onclick="toggle('auto')"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10"/></svg><span class="lab">Auto</span></button>
             <button class="tg boost on" id="tgBoost" onclick="cycleProfile()" title="Alternar velocidade e profundidade"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg><span class="lab">Equilibrado</span></button>
           </div>
-          <button class="tg mute" onclick="api('stop_speak')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 3 9 3 15 6 15 11 19" fill="currentColor"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>Silenciar</button>
+          <button class="tg mute" id="btnMudo" onclick="api('toggle_mute')" title="Silenciar a voz da Kemy (ela continua respondendo por escrito)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 3 9 3 15 6 15 11 19" fill="currentColor"/><path class="som-on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/><g class="som-off"><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></g></svg>Som</button>
           <button class="tg maisModos" onclick="document.documentElement.classList.toggle('modos')" title="Modos: conversa, auto, velocidade, silenciar"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/><circle cx="15" cy="17" r="2.2" fill="currentColor"/></svg><span class="lab">Modos</span></button>
         </div>
       </div>
@@ -2099,6 +2102,10 @@
     if(lab)lab.textContent=names[profile]||'Equilibrado';
     if(b){b.dataset.profile=profile;b.classList.toggle('on',profile!=='fast');}
   }
+  function setMudo(on){ var b=document.getElementById('btnMudo'); if(!b) return; b.classList.toggle('mudo',!!on);
+    b.title=on?'Mudo ligado — clique pra ela voltar a falar':'Silenciar a voz da Kemy (ela continua respondendo por escrito)';
+    if(on!==undefined && window._mudoAnt!==undefined && window._mudoAnt!==!!on) addMsg('sys', on?'🔇 Mudo ligado: respondo só por escrito.':'🔊 Som ligado: voltei a falar.');
+    window._mudoAnt=!!on; }
   function cycleProfile(){api('cycle_performance_profile');}
   var _hist=[], _hi=-1;
   function sendText(){ const i=document.getElementById("inp"); const t=i.value.trim(); if(!t)return;
@@ -2211,7 +2218,7 @@
     pywebview.api.bootstrap().then(function(st){
       renderConvos(st.convos,st.active); kemyState(st.state||"idle");
       renderAIStatus(st.ai);
-      setPerformanceProfile(st.performance_profile||'balanced');
+      setPerformanceProfile(st.performance_profile||'balanced'); setMudo(!!st.mudo);
       (st.log||[]).forEach(function(m){ addMsg(m.r,m.t); });
       if(!(st.log&&st.log.length)) showWelcome();
       // rede de seguranca: se continuar "Conectando", consulta o estado
@@ -2319,6 +2326,7 @@
       app.ticker.maxFPS=30;   // avatar pequeno: 30 fps sobra e poupa GPU
       document.addEventListener('visibilitychange', function(){ if(document.hidden) app.ticker.stop(); else app.ticker.start(); });
       app.ticker.add(function(){ var m=window._l2dModel; if(!m) return;
+        try{ var fc=m.internalModel.focusController; if(!isFinite(fc.x)||!isFinite(fc.y)||!isFinite(fc.targetX)||!isFinite(fc.targetY)){ fc.x=fc.y=fc.targetX=fc.targetY=0; fc.vx=fc.vy=0; } }catch(e){}
         try{ m.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', window._l2dMouth); }catch(e){}
         (window._l2dHide||[]).forEach(function(id){ try{ m.internalModel.coreModel.setPartOpacityById(id,0); }catch(e){} }); });
       _l2dAlive(app);
@@ -2330,7 +2338,7 @@
     if(box&&window.ResizeObserver){ new ResizeObserver(function(){ _refitAvatar(); }).observe(box); } })();
   function _l2dLoadModel(url){
     var app=window._l2dApp, box=document.getElementById('l2dwrap'); if(!app) return;
-    PIXI.live2d.Live2DModel.from(url).then(function(model){
+    PIXI.live2d.Live2DModel.from(url,{autoInteract:false}).then(function(model){
       var velho=window._l2dModel;
       if(velho){ app.stage.removeChild(velho); try{ velho.destroy(); }catch(e){} }
       app.stage.addChild(model);
@@ -2338,11 +2346,13 @@
       window._l2dModel=model; document.documentElement.classList.add('l2d-on');
       // peças a esconder declaradas no próprio model3.json (ex.: versão futurista sem chapéu)
       window._l2dHide=((model.internalModel.settings.json||{}).Kemy||{}).HideParts||[];
+      try{ var ids=(model.internalModel.coreModel.getModel?model.internalModel.coreModel.getModel():model.internalModel.coreModel._model).parts.ids;
+        for(var pi=0;pi<ids.length;pi++){ if(/water|wm\b|logo|sign|credit|水印|签名|署名|文字|字/i.test(ids[pi]) && window._l2dHide.indexOf(ids[pi])<0) window._l2dHide.push(ids[pi]); } }catch(e){}
       var bw=model.width/model.scale.x, bh=model.height/model.scale.y;   // tamanho real (sem escala)
       window._l2dFit=function(){ var w=app.renderer.width,h=app.renderer.height;
         if(document.documentElement.classList.contains('falando')){   // modo voz: close no rosto
           var sf=Math.max(w/(bw*0.75), h/(bh*0.50)); model.anchor.set(0.5,0); model.scale.set(sf); model.x=w/2; model.y=-h*0.12; return; }
-        if(h>w*1.35){ var s=Math.min(w/bw, h/bh)*0.98; model.anchor.set(0.5,1); model.scale.set(s); model.x=w/2; model.y=h; }  // de corpo inteiro
+        if(h>w*1.35 || w>=200){ var s=Math.min(w/bw, h/bh)*0.98; model.anchor.set(0.5,1); model.scale.set(s); model.x=w/2; model.y=h; }  // de corpo inteiro
         else { model.anchor.set(0.5,0.0); model.scale.set((w/bw)*1.3); model.x=w/2; model.y=-h*0.05; } };
         window._l2dFit();
     }).catch(function(e){ console.log('Live2D model falhou:',e);
