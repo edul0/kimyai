@@ -157,6 +157,11 @@ public class MainActivity extends AppCompatActivity {
         js("kemyHttpCb(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(body == null ? "" : body) + ")");
     }
 
+    private static String normaliza(String s) {
+        return java.text.Normalizer.normalize(s == null ? "" : s, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+    }
+
     private void abrirFora(String url) {
         try {
             if (url.startsWith("https://") || url.startsWith("http://")) {
@@ -643,6 +648,49 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void openUrl(String url) {
             if (url != null && url.startsWith("https://")) runOnUiThread(() -> abrirFora(url));
+        }
+
+        /** Abre um app INSTALADO: tenta os pacotes conhecidos e depois procura pelo nome que aparece na tela inicial.
+         *  Devolve o nome do app aberto, ou "" se não achou. */
+        @JavascriptInterface
+        public String abrirApp(String pacotes, String nome) {
+            try {
+                android.content.pm.PackageManager pm = getPackageManager();
+                Intent alvo = null;
+                String rotulo = "";
+                for (String pk : (pacotes == null ? "" : pacotes).split(",")) {
+                    pk = pk.trim();
+                    if (!pk.matches("[\\w.]{3,120}")) continue;
+                    Intent i = pm.getLaunchIntentForPackage(pk);
+                    if (i != null) {
+                        alvo = i;
+                        try { rotulo = pm.getApplicationLabel(pm.getApplicationInfo(pk, 0)).toString(); } catch (Exception ignored) {}
+                        break;
+                    }
+                }
+                if (alvo == null && nome != null && nome.trim().length() >= 2) {
+                    String busca = normaliza(nome);
+                    Intent m = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                    int melhor = 0;
+                    for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(m, 0)) {
+                        String lb = ri.loadLabel(pm).toString(), n = normaliza(lb);
+                        int nota = n.equals(busca) ? 3 : busca.length() < 3 ? 0 : n.startsWith(busca) ? 2 : n.contains(busca) ? 1 : 0;
+                        if (nota > melhor) {
+                            melhor = nota;
+                            rotulo = lb;
+                            alvo = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                                    .setClassName(ri.activityInfo.packageName, ri.activityInfo.name);
+                        }
+                    }
+                }
+                if (alvo == null) return "";
+                alvo.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                final Intent fim = alvo;
+                runOnUiThread(() -> { try { startActivity(fim); } catch (Exception ignored) {} });
+                return rotulo.isEmpty() ? nome : rotulo;
+            } catch (Exception e) {
+                return "";
+            }
         }
     }
 }

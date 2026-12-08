@@ -106,7 +106,7 @@ var N = window.KemyNative || {
   installUpdate:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   pcFrame:function(id){setTimeout(function(){kemyHttpCb(id,0,"")},100)},
   setKey:function(){}, providers:function(){return "[]"}, pcInfo:function(){return "{}"},
-  listen:function(){}, speak:function(){}, stopSpeak:function(){}, setClap:function(){}, openUrl:function(u){window.open(u)},
+  listen:function(){}, speak:function(){}, stopSpeak:function(){}, setClap:function(){}, openUrl:function(u){window.open(u)}, abrirApp:function(){return ""},
   lembrete:function(){return true}
 };
 var cbs={}, seqcb=0;
@@ -151,17 +151,69 @@ function acts(itens){var a=el("div","acts");a.style.cssText="display:flex;flex-w
 var porVoz=false;
 function responde(t){add("kemy",t);ultimaFoiVoz=porVoz;if(porVoz&&P.falar)N.speak(t.replace(/\*\*/g,"").slice(0,600));porVoz=false;}
 function norm(s){return (s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^\w ]+/g," ").replace(/\s+/g," ").trim();}
+/* ============ abrir apps NO CELULAR (qualquer jeito de pedir) ============ */
+var APPS=[
+ [/^(yt music|youtube music|youtube musica|you tube music|musica do youtube)$/,"com.google.android.apps.youtube.music","https://music.youtube.com","YouTube Music"],
+ [/^(youtube|yt|you tube)$/,"com.google.android.youtube","https://www.youtube.com","YouTube"],
+ [/^spotify$/,"com.spotify.music","https://open.spotify.com","Spotify"],
+ [/^netflix$/,"com.netflix.mediaclient","https://www.netflix.com","Netflix"],
+ [/^(prime video|amazon prime|prime)$/,"com.amazon.avod.thirdpartyclient","https://www.primevideo.com","Prime Video"],
+ [/^(disney|disney plus|disney\+)$/,"com.disney.disneyplus","https://www.disneyplus.com","Disney+"],
+ [/^(max|hbo max|hbo)$/,"com.wbd.stream,com.hbo.hbonow","https://play.max.com","Max"],
+ [/^globoplay$/,"com.globo.globotv","https://globoplay.globo.com","Globoplay"],
+ [/^(whatsapp|zap|wpp|whats)$/,"com.whatsapp,com.whatsapp.w4b","https://wa.me/","WhatsApp"],
+ [/^(instagram|insta)$/,"com.instagram.android","https://www.instagram.com","Instagram"],
+ [/^tiktok$/,"com.zhiliaoapp.musically,com.ss.android.ugc.trill","https://www.tiktok.com","TikTok"],
+ [/^(twitter|x)$/,"com.twitter.android","https://x.com","X"],
+ [/^twitch$/,"tv.twitch.android.app","https://www.twitch.tv","Twitch"],
+ [/^(maps|google maps|mapa|mapas)$/,"com.google.android.apps.maps","https://maps.google.com","Maps"],
+ [/^(gmail|email|e mail)$/,"com.google.android.gm","https://mail.google.com","Gmail"],
+ [/^(chrome|navegador)$/,"com.android.chrome","https://www.google.com","Chrome"],
+ [/^(camera|câmera)$/,"com.android.camera,com.sec.android.app.camera,com.google.android.GoogleCamera",null,"Câmera"],
+ [/^(calculadora)$/,"com.google.android.calculator,com.sec.android.app.popupcalculator",null,"Calculadora"],
+ [/^(configuracoes|ajustes do celular)$/,"com.android.settings",null,"Configurações"]];
+function abrirNoCel(nome){var n=norm(nome).replace(/^(o|a|os|as|meu|minha|app( do| da)?|aplicativo( do| da)?)\s+/,"").replace(/\s+(app|aplicativo)$/,"").trim();
+  if(!n)return false;
+  for(var i=0;i<APPS.length;i++){var a=APPS[i];if(a[0].test(n)){var r=N.abrirApp(a[1],a[3])||"";
+      if(!r&&a[2]){N.openUrl(a[2]);r=a[3];}
+      if(r){responde("Abrindo "+r+(P.trat?", "+P.trat:"")+".");return true;}}}
+  var achou=N.abrirApp("",n);if(achou){responde("Abrindo "+achou+(P.trat?", "+P.trat:"")+".");return true;}
+  var site=n.match(/^([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|com\.br|net|org|br|tv|io|app|gg|me))$/);
+  if(site){N.openUrl("https://"+site[1].replace(/ /g,""));responde("Abrindo "+site[1]+".");return true;}
+  return false;}
+var CU_RX=/^(pausa|pausar|pause|continua|continuar|continue|retoma|retomar|para|parar|cancela|cancelar)( (a kemy|kemy|o pc|de usar o pc|de mexer|tudo))?$/;
+var cuAte=0;   // a Kemy está mexendo no PC sozinha (até quando aceitar pausa/continua por aqui)
 var PC_RX=/\b(no pc|no computador|pc,)|^(otimiza|abre|abra|fecha|desliga|bloqueia|tira um print|acha o arquivo|procura o arquivo|agente)\b|\b(meu pc|o pc|computador)\b/;
 async function enviar(txt,voz){txt=(txt||"").trim();if(!txt||ocupado)return;porVoz=!!voz;add("user",txt);var n=norm(txt);
   // música no próprio celular
   var mm=n.match(/^(?:toca|toque|coloca|bota|play)\s+(.+?)(?:\s+(?:no|pelo)\s+(?:meu\s+)?celular)?$/);
-  if(mm&&!/\b(no pc|no computador)\b/.test(n)){await tocar(mm[1]);return;}
+  if(mm&&!/\b(no pc|no computador|netflix|prime video|disney|globoplay|hbo|twitch|filme|serie|episodio)\b/.test(n)){await tocar(mm[1]);return;}
   if(/^(que horas sao|que hora e|horas)$/.test(n)){responde("São "+new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+".");return;}
   if(/^(que dia e hoje|data de hoje|que dia e)$/.test(n)){responde("Hoje é "+new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"})+".");return;}
   if(voz&&/^(para|parar|chega|tchau|obrigad[oa]|valeu|so isso)$/.test(n)){ultimaFoiVoz=false;responde("Tô aqui se precisar.");ultimaFoiVoz=false;return;}
   var ml=txt.match(/^\s*(?:lembra|lembre|anota|guarda)\s+que\s+(.{3,200})$/i);
   if(ml){P.mem.push(ml[1]);P.memNovas.push(ml[1]);salva();responde("Guardado. Vou lembrar disso"+(P.trat?", "+P.trat:"")+".");return;}
-  if(/^(controlar o pc|controla o pc|abre a tela do pc|tela do pc|controle remoto|acessar o pc)$/.test(n)){abrirRc();return;}
+  if(/^(controlar o pc|controla o pc|abre a tela do pc|tela do pc|controle remoto|acessar o pc|ver ao vivo|ver o pc|mostra o pc|mostra a tela)$/.test(n)){abrirRc();return;}
+  // pausar/continuar a Kemy que está mexendo sozinha no PC
+  if(CU_RX.test(n)&&Date.now()<cuAte&&pcOn){await pedirAoPc(/^(para|parar|cancela|cancelar)/.test(n)?"para de usar o pc":/^(pausa|pause)/.test(n)?"pausa":"continua");return;}
+  var naoPc=!/\b(no pc|no computador|do pc|do computador|na tv)\b/.test(n);
+  var serv=n.match(/\b(netflix|prime video|disney|globoplay|max|youtube|twitch)\b/);
+  var assistir=serv&&/\b(coloca|bota|poe|passa|assistir|ver|toca|abre|abra)\b/.test(n)&&
+    /\b(coloca|bota|poe|passa|assistir|pra (?:mim|eu) ver)\b/.test(n.replace(/^(?:kemy )?(?:abre|abra)\b/,""));
+  if(assistir&&pcOn&&!/\bno celular\b/.test(n)){   // a Kemy faz no PC e o celular mostra ao vivo
+    cuAte=Date.now()+15*60000;await pedirAoPc(txt);
+    acts([["Ver ao vivo","ver ao vivo"],["Pausar","pausa"],["Continuar","continua"],["Parar","para"]]);
+    if(JSON.parse(N.pcInfo()||"{}").url)setTimeout(abrirRc,1500);return;}
+  if(assistir){   // sem o PC: abre a busca no app do próprio celular
+    var oque=n.replace(/\b(kemy|abre|abra|a|o|e|coloca|bota|poe|passa|assistir|pra|mim|eu|ver|na|no|celular|netflix|prime video|disney|globoplay|max|youtube|twitch)\b/g," ").replace(/\s+/g," ").trim();
+    var BUSCA={netflix:"https://www.netflix.com/search?q=",youtube:"https://www.youtube.com/results?search_query=","prime video":"https://www.primevideo.com/search?phrase=",
+      disney:"https://www.disneyplus.com/search?q=",globoplay:"https://globoplay.globo.com/busca/?q=",max:"https://play.max.com/search?q=",twitch:"https://www.twitch.tv/search?term="};
+    N.openUrl(BUSCA[serv[1]]+encodeURIComponent(oque));responde("Abri "+serv[1]+" aqui no celular"+(oque?" buscando “"+oque+"”":"")+
+      (pcOn?"":". (O PC está fora do alcance — por isso fiz no celular.)"));return;}
+  // 'abre o youtube music' / 'abre o spotify' / 'entra no insta' -> abre AQUI no celular
+  var ma=n.match(/^(?:kemy )?(?:abre|abra|abrir|abri|entra|entrar|vai|inicia|iniciar|liga|me (?:abre|mostra)|quero (?:abrir|usar|ver)|bota|coloca)(?: no| na| em| o| a| pro| pra)? (.+?)(?: (?:no|pelo|aqui no) (?:meu )?celular| aqui| pra mim| por favor| pf)*$/);
+  if(ma&&naoPc&&!/\b(e (?:coloca|bota|poe|passa|toca)|pra (?:eu )?(?:ver|assistir))\b/.test(n)&&abrirNoCel(ma[1]))return;
+  // 'abre a netflix NO PC e coloca scott pilgrim' -> a Kemy faz no PC e o celular mostra ao vivo
   if(/^(liga|ligar|acorda|acordar|inicia|iniciar)( o| meu)? (pc|computador)$/.test(n)){
     if(!P.mac){responde("Ainda não sei o endereço da placa de rede do PC — sincronize com ele uma vez (⚙ › Sincronizar agora).");return;}
     N.wol(P.mac);responde("Mandei o sinal pra ligar o PC. Se ele estiver configurado (Wake-on-LAN) e você estiver no Wi-Fi de casa, liga em alguns segundos.");
@@ -176,7 +228,9 @@ async function enviar(txt,voz){txt=(txt||"").trim();if(!txt||ocupado)return;porV
   await pensar();}
 function sistema(){var d=new Date();return "Você é a Kemy, assistente pessoal brasileira, calorosa, direta e inteligente (estilo Jarvis)."+
   (P.trat?" Chame a pessoa de '"+P.trat+"'.":"")+" Responda em português, curto e natural quando for papo; completo quando pedirem."+
-  " Agora: "+d.toLocaleString("pt-BR")+". Você está no CELULAR (sem acesso ao PC neste momento)."+
+  " Agora: "+d.toLocaleString("pt-BR")+". Você está no CELULAR da pessoa."+
+  " Você CONSEGUE abrir apps e sites no celular: quando pedirem pra abrir/usar/mostrar um app ou site, responda curto e coloque no fim [[abrir:NOME DO APP]] (ex.: [[abrir:YouTube Music]]). Nunca diga que não consegue abrir apps."+
+  " Pra música: [[tocar:artista ou música]]. Coisas no computador da pessoa: [[pc:pedido]]."+
   (P.instr?"\nInstruções da pessoa: "+P.instr:"")+(P.mem.length?"\nO que você sabe dela: - "+P.mem.slice(-60).join("\n- "):"")+
   (resumoOutras()?"\nConversas anteriores: "+resumoOutras():"");}
 function resumoOutras(){return P.convos.filter(function(c){return c.id!==P.ativa&&c.log.length;}).slice(0,3).map(function(c){
@@ -184,7 +238,12 @@ function resumoOutras(){return P.convos.filter(function(c){return c.id!==P.ativa
 async function pensar(){ocupado=true;status();var c=atual();
   var msgs=[{role:"system",content:sistema()}].concat(c.log.slice(-16).map(function(m){return {role:m.r==="user"?"user":"assistant",content:m.t};}));
   var r=await chama("ai",[JSON.stringify(msgs),900]);ocupado=false;
-  if(r.ok&&r.txt)responde(r.txt.replace(/<think>[\s\S]*?<\/think>/g,"").trim());
+  if(r.ok&&r.txt){var tx=r.txt.replace(/<think>[\s\S]*?<\/think>/g,"").trim(),ab=tx.match(/\[\[(abrir|tocar|pc):([^\]]{1,120})\]\]/);
+    tx=tx.replace(/\[\[(abrir|tocar|pc):[^\]]*\]\]/g,"").trim();
+    if(ab&&ab[1]==="abrir"){if(!abrirNoCel(ab[2]))responde((tx?tx+"\n":"")+"Não achei “"+ab[2]+"” instalado no celular.");}
+    else if(ab&&ab[1]==="tocar"){if(tx)responde(tx);await tocar(ab[2]);}
+    else if(ab&&ab[1]==="pc"){if(tx)responde(tx);if(pcOn)await pedirAoPc(ab[2]);else{P.fila.push({t:ab[2],ts:Date.now()});salva();responde("Anotei pro PC — faço quando ele estiver online.");}}
+    else responde(tx||r.txt);}
   else responde("Fiquei sem IA agora "+(r.txt?"("+r.txt.slice(0,120)+")":"")+". Configure as chaves em ⚙ ou traga do PC.");
   status();}
 async function tocar(q){status("procurando música…");

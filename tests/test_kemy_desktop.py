@@ -668,6 +668,56 @@ class RemotoEntradaTests(Base):
         self.assertNotIn("<Triggers>", xmls[0])
 
 
+class AbrirAppsTests(Base):
+    def test_abre_do_jeito_que_pedir(self):
+        o = self.o
+        o._apps_windows = lambda: [("Netflix", "4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App"), ("Spotify", "SpotifyAB.SpotifyMusic!Spotify"),
+                                   ("Desinstalar Spotify", "x!y"), ("Calculadora", "Microsoft.WindowsCalculator!App")]
+        abertos = []
+        with um.patch.object(K.webbrowser, "open", lambda u: abertos.append(u)), \
+                um.patch.object(K.subprocess, "Popen", lambda a, **k: abertos.append(a)):
+            for frase in ("abre o youtube music", "Kemy, abre o YT Music pra mim", "entra no youtube music", "vai no yt music por favor"):
+                self.assertIn("abri", o._try_open_intent(frase).lower(), frase)
+            self.assertTrue(all(u == "https://music.youtube.com" for u in abertos), abertos)
+            abertos.clear()
+            o._try_open_intent("abre o spotify")
+            self.assertEqual(abertos, [["explorer.exe", "shell:AppsFolder\\SpotifyAB.SpotifyMusic!Spotify"]])
+            abertos.clear()
+            o._apps_windows = lambda: []
+            with um.patch.object(K.os, "name", "nt"), um.patch.object(K.shutil, "which", lambda a: None):
+                r = o._try_open_intent("abre o spotify")
+            self.assertEqual(abertos, ["https://open.spotify.com"])
+            self.assertIn("versão web", r)
+            # AppID que não veio do Windows nunca roda
+            self.assertIn("Não sei", o._open_exec({"kind": "startapp", "value": "evil!x", "label": "x"}))
+
+    def test_remoto_pausa_a_kemy_quando_voce_assume(self):
+        o = novo_app(self.cfg)
+        ev = []
+        o.cu_pausar = lambda: (ev.append("pausa"), setattr(o, "_cu_pause", True))
+        o.cu_continuar = lambda: (ev.append("continua"), setattr(o, "_cu_pause", False))
+        o.stop_computer = lambda: ev.append("para")
+        o._cu_running, o._cu_pause = True, False
+        o._rc_pos_mouse, o._rc_mon_atual = (lambda: (10, 10)), (lambda: dict(left=0, top=0, width=1920, height=1080))
+        with um.patch.object(K.os, "name", "nt"), um.patch.dict("sys.modules", {"ctypes": um.MagicMock()}):
+            o.rc_input({"t": "rel", "dx": 0.01, "dy": 0})
+            self.assertEqual(ev, ["pausa"])
+            o.rc_input({"t": "rel", "dx": 0.01, "dy": 0})   # já pausada: não repete
+            self.assertEqual(ev, ["pausa"])
+            o.rc_input({"t": "cu", "a": "continua"})
+            o.rc_input({"t": "cu", "a": "para"})
+        self.assertEqual(ev, ["pausa", "continua", "para"])
+
+    def test_abrir_netflix_so_abre_e_pedir_filme_pilota(self):
+        o = self.o
+        usou = []
+        o.computer_use = lambda pedido: usou.append(pedido)
+        self.assertFalse(o._maybe_assistir("abre a netflix"))
+        self.assertFalse(o._maybe_assistir("Kemy abre a Netflix pra mim"))
+        self.assertTrue(o._maybe_assistir("abre a netflix e coloca scott pilgrim pra mim ver"))
+        self.assertIn("scott pilgrim", usou[0])
+
+
 class VideoRemotoTests(Base):
     def test_webrtc_h264_quadros_e_entrada(self):
         try:

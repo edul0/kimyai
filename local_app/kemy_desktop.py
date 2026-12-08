@@ -5915,7 +5915,7 @@ class KemyRTC:
         @pc.on("datachannel")
         def _canal(ch):
             async def cursor():
-                ult, enc, adm, t_adm, mon_ult = None, "", None, 0.0, None
+                ult, enc, adm, t_adm, mon_ult, cu_ult = None, "", None, 0.0, None, None
                 while ch.readyState == "open":
                     c = api.rc_cursor_norm()
                     if c and c != ult:
@@ -5934,6 +5934,11 @@ class KemyRTC:
                         if mon != mon_ult:
                             mon_ult = mon
                             ch.send(json.dumps({"mon": mon}))
+                        cu = ("pausado" if getattr(api, "_cu_pause", False) else "rodando") if getattr(api, "_cu_running", False) else ""
+                        if cu != cu_ult:
+                            cu_ult = cu
+                            ch.send(json.dumps({"cu": cu, "assumiu": bool(getattr(api, "_rc_assumiu", False))}))
+                            api._rc_assumiu = False
                         clip = await asyncio.get_running_loop().run_in_executor(None, api.rc_clip_novo)
                         if clip:   # copiou algo no PC: aparece no celular pra copiar de lá
                             ch.send(json.dumps({"clip": clip}))
@@ -6076,6 +6081,10 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  #adm{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:none;align-items:center;gap:8px;max-width:92vw;
    padding:6px 6px 6px 12px;border-radius:999px;background:rgba(40,22,30,.9);border:1px solid rgba(255,140,140,.35);font-size:12px;color:#f3d9de;z-index:6;
    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+ #cub{position:fixed;left:50%;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 56px);transform:translateX(-50%);display:none;align-items:center;gap:6px;
+   padding:6px 6px 6px 12px;border-radius:999px;background:rgba(18,18,23,.92);border:1px solid rgba(157,123,255,.5);font-size:12px;color:#ece9f6;z-index:6;white-space:nowrap}
+ #cub button{border:0;border-radius:999px;padding:6px 11px;background:#8461f5;color:#fff;font:600 12px inherit}
+ #cub button.sec{background:rgba(255,255,255,.12)}
  #clipt{position:fixed;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 42px);transform:translateX(-50%);display:none;align-items:center;gap:8px;
    max-width:92vw;padding:6px 6px 6px 12px;border-radius:999px;background:rgba(18,18,23,.9);border:1px solid rgba(157,123,255,.35);font-size:12px;color:#d9d6e4;z-index:6}
  #clipt span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55vw}
@@ -6118,7 +6127,7 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  <div class="jb" data-t="shift" style="left:160px;bottom:40px;width:52px;height:52px">Correr</div>
  <div class="jb" data-k="tab" style="right:60px;top:max(10px,env(safe-area-inset-top));width:44px;height:36px;border-radius:10px">Tab</div>
  <div class="jb" id="jgx">✕</div></div>
-<div id="msg"></div><div id="clipt"><span id="clips"></span><button id="clipb">Copiar</button></div><div id="adm"><span id="admt"></span><button id="admb">Virar admin</button></div>
+<div id="msg"></div><div id="cub"><span id="cut"></span><button id="cup">Pausar</button><button id="cus" class="sec">Parar</button></div><div id="clipt"><span id="clips"></span><button id="clipb">Copiar</button></div><div id="adm"><span id="admt"></span><button id="admb">Virar admin</button></div>
 <script>
 var TOK=localStorage.getItem("kemy_tok")||"",tela=document.getElementById("tela"),toq=document.getElementById("toque"),st=document.getElementById("st");
 var ehToque=matchMedia("(pointer:coarse)").matches,modo=ehToque?"pad":"direto",hd=true,dirProx=false;
@@ -6163,6 +6172,10 @@ function copiaNoCel(t){var a=document.createElement("textarea");a.value=t;a.setA
   if(!ok&&navigator.clipboard)navigator.clipboard.writeText(t).catch(function(){});vibra();}
 function clipDoPC(t){CLIP_PC=t;$("clips").textContent="PC copiou: "+t.replace(/\\s+/g," ").slice(0,80);$("clipt").style.display="flex";
   clearTimeout(clipTimer);clipTimer=setTimeout(function(){$("clipt").style.display="none";},7000);}
+var CU="";
+function mostraCu(c,assumiu){CU=c;var b=$("cub");if(!c){b.style.display="none";return;}b.style.display="flex";
+  $("cut").textContent=c==="rodando"?"● Kemy está mexendo no PC":(assumiu?"Pausada — você assumiu":"Kemy pausada");
+  $("cup").textContent=c==="rodando"?"Pausar":"Continuar";}
 function mostraAdmin(a){var b=$("adm");if(!a){b.style.display="none";return;}
   $("admt").textContent=a==="precisa"?"Janela de administrador: o Windows bloqueia o controle":"Janela de administrador bloqueada. No PC, diga uma vez: liberar admin pelo celular";
   $("admb").style.display=a==="precisa"?"":"none";b.style.display="flex";}
@@ -6181,6 +6194,7 @@ async function tentarVideo(){ if(!window.RTCPeerConnection)return false;
       if(d.encoder){encoder=d.encoder;}
       if("admin" in d)mostraAdmin(d.admin);
       if(d.clip)clipDoPC(d.clip);
+      if("cu" in d)mostraCu(d.cu,d.assumiu);
       if(d.mon){MON=d.mon;var bm=$("bmon");if(bm){bm.style.display=MON[1]>1?"":"none";bm.innerHTML="Trocar tela<span>monitor "+(MON[0]+1)+" de "+MON[1]+"</span>";}}};
     pc.ontrack=function(e){ms.addTrack(e.track);if(vid.srcObject!==ms)vid.srcObject=ms;
       try{e.receiver.playoutDelayHint=0;}catch(x){} try{e.receiver.jitterBufferTarget=0;}catch(x){}
@@ -6339,6 +6353,8 @@ ATALHOS.forEach(function(a){var b=document.createElement("button");b.innerHTML=a
  ["Controle de jogo","analógico + botões",function(){g.classList.remove("aberta");$("batal").classList.remove("on");abreJogoCel();},ehToque?"":"bjogoc"]
 ].forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+"<span>"+a[1]+"</span>";b.onclick=a[2];
   if(a[3]){b.id=a[3];b.style.display="none";}g.appendChild(b);});
+$("cup").onclick=function(){ev({t:"cu",a:CU==="rodando"?"pausa":"continua"});vibra();};
+$("cus").onclick=function(){ev({t:"cu",a:"para"});vibra();};
 $("clipb").onclick=function(){copiaNoCel(CLIP_PC);$("clipt").style.display="none";};
 $("batal").onclick=function(){g.classList.toggle("aberta");this.classList.toggle("on",g.classList.contains("aberta"));mostraDock(true);};
 toq.addEventListener("touchstart",function(){if(g.classList.contains("aberta")){g.classList.remove("aberta");$("batal").classList.remove("on");}},{passive:true});
@@ -9637,6 +9653,20 @@ class WebApi:
             x0, y0 = 0, 0
             w, h = getattr(self, "_rc_tela", (u.GetSystemMetrics(0), u.GetSystemMetrics(1)))
         t = str(ev.get("t", ""))
+        if t == "cu":   # botões do aviso 'Kemy está mexendo' na tela ao vivo
+            a = str(ev.get("a", ""))
+            if a == "pausa":
+                self.cu_pausar()
+            elif a == "continua":
+                self.cu_continuar()
+            elif a == "para":
+                self._cu_pause = False
+                self.stop_computer()
+            return True
+        if t in ("click", "dbl", "down", "rel", "move", "keys", "text", "kd", "mrel") and getattr(self, "_cu_running", False) \
+                and not getattr(self, "_cu_pause", False):
+            self.cu_pausar()   # você mexeu pelo remoto: ela para de pilotar na hora (sem briga pelo mouse)
+            self._rc_assumiu = True
 
         def pos():
             try:
@@ -11148,7 +11178,20 @@ class WebApi:
                    "instagram": "https://www.instagram.com", "facebook": "https://www.facebook.com",
                    "twitch": "https://www.twitch.tv", "netflix": "https://www.netflix.com",
                    "github": "https://github.com", "chatgpt": "https://chatgpt.com",
-                   "tiktok": "https://www.tiktok.com", "twitter": "https://x.com", "x": "https://x.com"}
+                   "tiktok": "https://www.tiktok.com", "twitter": "https://x.com", "x": "https://x.com",
+                   "youtube music": "https://music.youtube.com", "yt music": "https://music.youtube.com",
+                   "youtube musica": "https://music.youtube.com", "musica do youtube": "https://music.youtube.com",
+                   "prime video": "https://www.primevideo.com", "amazon prime": "https://www.primevideo.com",
+                   "disney": "https://www.disneyplus.com", "disney plus": "https://www.disneyplus.com",
+                   "max": "https://play.max.com", "hbo max": "https://play.max.com", "globoplay": "https://globoplay.globo.com",
+                   "crunchyroll": "https://www.crunchyroll.com", "kick": "https://kick.com", "reddit": "https://www.reddit.com",
+                   "linkedin": "https://www.linkedin.com", "maps": "https://maps.google.com", "google maps": "https://maps.google.com",
+                   "drive": "https://drive.google.com", "google drive": "https://drive.google.com",
+                   "outlook": "https://outlook.live.com", "pinterest": "https://www.pinterest.com", "zap": "https://web.whatsapp.com",
+                   "insta": "https://www.instagram.com"}
+    # app sem instalar -> versão web (nunca fica 'não consegui')
+    _WEB_DE_APP = {"spotify": "https://open.spotify.com", "discord": "https://discord.com/app",
+                   "steam": "https://store.steampowered.com"}
     _OPEN_APPS = {"notepad": "notepad", "bloco de notas": "notepad", "calculadora": "calc", "calc": "calc",
                   "paint": "mspaint", "explorador": "explorer", "explorador de arquivos": "explorer",
                   "cmd": "cmd", "terminal": "cmd", "spotify": "spotify", "discord": "discord",
@@ -11176,9 +11219,14 @@ class WebApi:
         'key' é a ação CANÔNICA (host da URL ou ID do app da lista) — base das permissões."""
         target = re.sub(r"(?i)^(?:o|a|os|as|um|uma|meu|minha|o\s+app|app|site|aba)\s+", "",
                         (target or "").strip().strip("?.!")).strip()
+        target = re.sub(r"(?i)(?:\s+(?:pra mim|para mim|por favor|pf|a[ií]|aqui|agora|no pc|no computador|kemy|app|aplicativo))+$",
+                        "", target).strip(" ,")
         low = target.lower()
         if not low:
             return None
+        norm = self._norm(target)
+        if norm in self._OPEN_SITES and low not in self._OPEN_SITES:
+            low = norm
         ym = re.search(r"(?i)(?:canal|v[ií]deo|m[uú]sica|playlist|live)?\s*(.+?)\s+n[oa]\s+youtube", low)
         if "youtube" in low and ym and ym.group(1).strip() not in ("", "o", "a"):
             q = ym.group(1).strip()
@@ -11186,6 +11234,9 @@ class WebApi:
             return {"kind": "url", "value": url, "label": f"{q} no YouTube", "key": "site:youtube"}
         if low in self._OPEN_SITES:
             return {"kind": "url", "value": self._OPEN_SITES[low], "label": target, "key": "site:" + low}
+        inst = self._app_instalado(norm) if norm not in ("cmd", "terminal") else None
+        if inst:   # qualquer app instalado no Windows (inclusive da Microsoft Store: Netflix, Spotify, WhatsApp...)
+            return {"kind": "startapp", "value": inst[1], "label": inst[0], "key": "startapp:" + inst[1]}
         if low in self._OPEN_APPS:
             return {"kind": "app", "value": self._OPEN_APPS[low], "label": target,
                     "key": "app:" + self._OPEN_APPS[low]}
@@ -11198,16 +11249,56 @@ class WebApi:
         url = "https://www.google.com/search?q=" + urllib.parse.quote(target)
         return {"kind": "url", "value": url, "label": f"uma busca por '{target}'", "key": "site:google"}
 
+    def _apps_windows(self) -> list:
+        """[(nome, AppID)] de TUDO que aparece no menu Iniciar (Get-StartApps). Cache de 10 min."""
+        if os.name != "nt":
+            return []
+        if time.time() - getattr(self, "_apps_win_ts", 0) < 600 and getattr(self, "_apps_win", None):
+            return self._apps_win
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"],
+                               capture_output=True, timeout=12, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            d = json.loads((r.stdout or b"").decode("utf-8", "ignore") or "[]")
+            d = [d] if isinstance(d, dict) else d
+            self._apps_win = [(str(x.get("Name") or ""), str(x.get("AppID") or "")) for x in d if x.get("Name") and x.get("AppID")]
+        except Exception:
+            self._apps_win = getattr(self, "_apps_win", None) or []
+        self._apps_win_ts = time.time()
+        return self._apps_win
+
+    def _app_instalado(self, nome_norm: str):
+        """Melhor app instalado pro nome pedido: igual > começa com > contém (mín. 3 letras). Desinstaladores fora."""
+        if len(nome_norm) < 2:
+            return None
+        melhor, nota_m = None, 0
+        for nome, appid in self._apps_windows():
+            n = self._norm(nome)
+            if re.search(r"\b(uninstall|desinstalar|remover)\b", n):
+                continue
+            nota = 3 if n == nome_norm else 0 if len(nome_norm) < 3 else 2 if n.startswith(nome_norm + " ") or n.startswith(nome_norm) \
+                else 1 if f" {nome_norm}" in f" {n}" else 0
+            if nota > nota_m:
+                melhor, nota_m = (nome, appid), nota
+        return melhor
+
     def _open_exec(self, plan: dict) -> str:
         """Executa o plano SEM shell pra URL (webbrowser). App só da lista fixa (valor nosso, não do texto)."""
         label = plan.get("label", "")
         try:
             if plan["kind"] == "url":
                 webbrowser.open(plan["value"])
+            elif plan["kind"] == "startapp":   # AppID tem que estar na lista do próprio Windows (nunca do texto)
+                if plan["value"] not in {a for _, a in self._apps_windows()}:
+                    return f"Não sei abrir '{label}'."
+                subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + plan["value"]])
             else:
                 a = plan["value"]
                 if a not in self._OPEN_APPS.values():
                     return f"Não sei abrir '{label}'."
+                if a in self._WEB_DE_APP and os.name == "nt" and not shutil.which(a):   # não instalado: abre a versão web
+                    webbrowser.open(self._WEB_DE_APP[a])
+                    return f"Pronto, abri {label} (versão web — o app não está instalado)! 👍"
                 if os.name == "nt":
                     os.startfile(a) if a.endswith(":") else subprocess.Popen(["cmd", "/c", "start", "", a])
                 else:
@@ -11219,7 +11310,9 @@ class WebApi:
     def _try_open_intent(self, text: str):
         """Abre site/app de verdade quando o usuario pede 'abra ...'. Retorna a resposta
         ou None se nao for um pedido de abrir."""
-        m = re.match(r"(?i)^\s*(?:(?:pode|poderia|voc[eê]|vc|me|por\s*favor|pf|ai|a[ií])\s+)*(?:abr(?:a|ir|e)|abre|inicia[r]?|executa[r]?|p[oô]e|coloca)\s+(.+)$", text.strip())
+        m = re.match(r"(?i)^\s*(?:kemy[,!]?\s+)?(?:(?:pode|poderia|voc[eê]|vc|me|por\s*favor|pf|ai|a[ií])\s+)*"
+                     r"(?:abr(?:a|ir|e|i)|abre|inicia[r]?|executa[r]?|p[oô]e|coloca|entra[r]?\s+n[oa]|vai\s+(?:n[oa]|pr[oa])|"
+                     r"quero\s+(?:abrir|usar)|mostra)\s+(.+)$", text.strip())
         if not m:
             return None
         plan = self._open_plan(m.group(1))
@@ -11636,6 +11729,10 @@ class WebApi:
                       r"globoplay|max)\b.*\b(coloca|bota|p[õo]e|passa|assistir|ver)\b", t)
         if not m or len(t) > 160:
             return False
+        if re.fullmatch(r"(?:kemy )?(?:abre|abra|abrir|abri|entra no|entra na|vai no|vai na)(?: o| a)? (?:netflix|prime video|amazon prime|"
+                        r"disney\+?|disney plus|max|hbo max|globoplay|youtube(?: music)?)(?: (?:pra mim|por favor|no pc|ai|aqui))*",
+                        self._norm(t)):
+            return False   # só abrir (sem pedir filme): abre na hora, sem a Kemy 'pilotar' o PC
         servico = (m.group(1) or m.group(2) or "").lower()
         if servico == "youtube" and not re.search(r"(?i)\b(filme|s[ée]rie|epis[óo]dio|assistir)\b", t):
             return False   # 'toca X no youtube' continua indo pro tocador de música
