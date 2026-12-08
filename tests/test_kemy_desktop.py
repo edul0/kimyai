@@ -1293,5 +1293,37 @@ class TemperaturaTests(unittest.TestCase):
         self.assertEqual(K.frase_temperaturas({}), "")
 
 
+class VozEscolhaTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.p = um.patch.object(K, "config_dir", return_value=Path(self.tmp.name))
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        self.tmp.cleanup()
+
+    def _api(self):
+        o = K.WebApi.__new__(K.WebApi)
+        o.speaker = um.MagicMock(voice=K.VOZ_PADRAO, el_key=None)
+        o.falas, o.botoes = [], []
+        o._say_reply = o.falas.append
+        o._actions = o.botoes.append
+        return o
+
+    def test_lista_e_troca_de_voz(self):
+        o = self._api()
+        self.assertTrue(o._maybe_voz("Kemy, muda a voz"))
+        self.assertIn("Thalita", o.falas[-1])
+        self.assertEqual(len(o.botoes[-1]), len(K.VOZES))
+        self.assertTrue(o._maybe_voz("voz antônio"))
+        self.assertEqual(o.speaker.voice, "pt-BR-AntonioNeural")
+        self.assertEqual(K.voz_salva(), "pt-BR-AntonioNeural")      # fica salva
+        self.assertTrue(o._maybe_voz("usa a voz da Thalita"))
+        self.assertEqual(o.speaker.voice, K.VOZ_PADRAO)
+        for nada in ("aprende minha voz", "voz alta por favor agora", "abaixa o volume da voz", "voz xyz"):
+            self.assertFalse(o._maybe_voz(nada), nada)
+
+
 if __name__ == "__main__":
     unittest.main()

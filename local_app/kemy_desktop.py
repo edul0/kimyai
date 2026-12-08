@@ -4471,6 +4471,27 @@ def detect_emotion(text: str) -> str:
     return "neutro"
 
 
+# Vozes neurais grátis (Microsoft Edge). A Thalita é a mais natural/expressiva em pt-BR; a Francisca fica de reserva.
+VOZES = [
+    ("pt-BR-ThalitaMultilingualNeural", "Thalita", "natural e expressiva (padrão)"),
+    ("pt-BR-FranciscaNeural", "Francisca", "clássica e bem clara"),
+    ("en-US-AvaMultilingualNeural", "Ava", "suave, com um sotaque leve"),
+    ("en-US-EmmaMultilingualNeural", "Emma", "jovem e animada, sotaque leve"),
+    ("pt-BR-AntonioNeural", "Antônio", "masculina"),
+]
+VOZ_PADRAO, VOZ_RESERVA = VOZES[0][0], "pt-BR-FranciscaNeural"
+
+
+def voz_salva() -> str:
+    try:
+        v = (config_dir() / "kemy_voz.txt").read_text(encoding="utf-8").strip()
+        if any(v == x[0] for x in VOZES):
+            return v
+    except Exception:
+        pass
+    return VOZ_PADRAO
+
+
 # Ajuste de voz por emocao. Edge TTS aceita rate/pitch; ElevenLabs, stability/style.
 EMO_EDGE = {
     "animada":   {"rate": "+14%", "pitch": "+18Hz"},
@@ -4529,7 +4550,7 @@ class Speaker:
         self._engine = None
         self._speaking = False
         self._last_word = 0.0
-        self.voice = os.environ.get("KEMY_VOICE", "pt-BR-FranciscaNeural")
+        self.voice = os.environ.get("KEMY_VOICE") or voz_salva()
         # ElevenLabs (voz de personagem premium) — se houver chave.
         self.el_key = os.environ.get("KEMY_ELEVENLABS_KEY") or os.environ.get("ELEVENLABS_API_KEY")
         self.el_voice = os.environ.get("KEMY_ELEVENLABS_VOICE", "EXAVITQu4vr4xnSDxMaL")
@@ -4679,12 +4700,22 @@ class Speaker:
         path = os.path.join(tempfile.gettempdir(), f"kemy_tts_{uuid.uuid4().hex[:8]}.mp3")
         p = EMO_EDGE.get(emotion, EMO_EDGE["neutro"])
 
-        async def _gen() -> None:
-            await asyncio.wait_for(edge_tts.Communicate(text, self.voice, rate=p["rate"], pitch=p["pitch"]).save(path), 12)
+        async def _gen(voz: str) -> None:
+            await asyncio.wait_for(edge_tts.Communicate(text, voz, rate=p["rate"], pitch=p["pitch"]).save(path), 12)
 
-        asyncio.run(_gen())
-        if not os.path.exists(path) or os.path.getsize(path) < 256:
-            raise RuntimeError("edge-tts falhou")
+        try:
+            asyncio.run(_gen(self.voice))
+            if not os.path.exists(path) or os.path.getsize(path) < 256:
+                raise RuntimeError("edge-tts falhou")
+        except Exception:
+            if self.voice == VOZ_RESERVA:
+                raise
+            if self.log:   # voz escolhida indisponível: volta pra reserva (e avisa uma vez)
+                self.log("A voz escolhida não respondeu agora; usei a Francisca.")
+            self.voice = VOZ_RESERVA
+            asyncio.run(_gen(self.voice))
+            if not os.path.exists(path) or os.path.getsize(path) < 256:
+                raise RuntimeError("edge-tts falhou")
         return path
 
     def _synth_eleven(self, text: str, emotion: str = "neutro") -> str:
@@ -11438,6 +11469,36 @@ class WebApi:
                 return True
         return False
 
+    _VOZ_LISTA_RE = re.compile(r"^(?:kemy,? )?(?:(?:muda|mude|troca|troque|mudar|trocar)(?: a| sua| de)? voz|(?:quais|outras|ver as?) vozes|vozes|escolher (?:a )?voz)\b")
+    _VOZ_USA_RE = re.compile(r"^(?:kemy,? )?(?:(?:usa|usar|use|coloca|bota|quero)(?: a)? )?voz (?:da |do |de )?(\w+)$")
+
+    def _maybe_voz(self, text: str) -> bool:
+        t = re.sub(r"\s+", " ", self._norm(text))
+        m = self._VOZ_USA_RE.match(t)
+        alvo = None
+        if m:
+            nome = m.group(1)
+            alvo = next((v for v in VOZES if self._norm(v[1]) == nome), None)
+            if not alvo:
+                return False
+        elif not self._VOZ_LISTA_RE.match(t):
+            return False
+        if alvo is None:
+            atual = getattr(self.speaker, "voice", "")
+            linhas = [f"- **{n}** — {d}" + (" ← atual" if v == atual else "") for v, n, d in VOZES]
+            self._say_reply("Tenho estas vozes (grátis, neurais):\n" + "\n".join(linhas) + "\n\nToca numa pra ouvir e já trocar.")
+            self._actions([(f"Voz {n}", f"voz {n.lower()}") for v, n, d in VOZES])
+            return True
+        self.speaker.voice = alvo[0]
+        try:
+            (config_dir() / "kemy_voz.txt").write_text(alvo[0], encoding="utf-8")
+        except Exception:
+            pass
+        extra = (" (obs.: você tem a voz da ElevenLabs configurada, ela tem prioridade quando funciona)"
+                 if getattr(self.speaker, "el_key", None) else "")
+        self._say_reply(f"Prontinho, agora eu falo com a voz {alvo[1]}! O que achou?{extra}")
+        return True
+
     def _say_reply(self, msg: str) -> None:
         """Responde no chat + voz e volta pro idle (atalho pros handlers do Jarvis)."""
         self._msg("kemy", msg)
@@ -13925,6 +13986,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         if self._maybe_util(text):   # senha forte, print da tela, cara ou coroa, dado, sorteio, 'escolhe entre A ou B'
             return
         if self._maybe_autostart(text):   # 'inicia com o windows' / 'desliga iniciar com o windows'
+            return
+        if self._maybe_voz(text):   # 'muda a voz' / 'voz thalita' / 'quais vozes'
             return
         if re.fullmatch(r"(?i)\s*(?:desconecta|desconectar|desliga|remove|esquece)(?:r)?(?: os| todos os| o)? celular(?:es)?\s*", text or ""):
             self._mob_tokens = set()

@@ -85,6 +85,8 @@ public class MainActivity extends AppCompatActivity {
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
                 tts.setLanguage(new Locale("pt", "BR"));
+                escolherVoz(prefs.getString("tts_voz", ""));
+                tts.setSpeechRate(1.04f);   // um tiquinho mais viva que o padrão robótico
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     public void onStart(String id) {}
                     public void onDone(String id) { js("window.onSpeakDone&&onSpeakDone()"); }   // conversa contínua
@@ -217,6 +219,31 @@ public class MainActivity extends AppCompatActivity {
         web.evaluateJavascript("(window.vozVoltar?window.vozVoltar():0)", v -> {
             if (!"1".equals(v)) MainActivity.super.onBackPressed();
         });
+    }
+
+    // ---------------------------------------------------------------- voz do celular
+    /** Vozes pt-BR instaladas, da melhor qualidade pra pior (as "notInstalled" ficam de fora). */
+    private List<android.speech.tts.Voice> vozesPt() {
+        List<android.speech.tts.Voice> out = new ArrayList<>();
+        try {
+            for (android.speech.tts.Voice v : tts.getVoices()) {
+                Locale l = v.getLocale();
+                if (l == null || !"pt".equals(l.getLanguage()) || !"BR".equalsIgnoreCase(l.getCountry())) continue;
+                if (v.getFeatures() != null && v.getFeatures().contains("notInstalled")) continue;
+                out.add(v);
+            }
+            java.util.Collections.sort(out, (a, b) -> b.getQuality() != a.getQuality() ? b.getQuality() - a.getQuality()
+                    : Boolean.compare(a.isNetworkConnectionRequired(), b.isNetworkConnectionRequired()));
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private void escolherVoz(String nome) {
+        try {
+            List<android.speech.tts.Voice> vs = vozesPt();
+            for (android.speech.tts.Voice v : vs) if (v.getName().equals(nome)) { tts.setVoice(v); return; }
+            if (!vs.isEmpty()) tts.setVoice(vs.get(0));   // sem escolha: a melhor que tiver
+        } catch (Exception ignored) { }
     }
 
     // ---------------------------------------------------------------- utilidades
@@ -1019,6 +1046,36 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void speak(String text) {
             if (ttsOk && text != null) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "kemy");
+        }
+
+        /** [{"nome","rotulo","atual"}] — vozes pt-BR do aparelho pra escolher nos ajustes. */
+        @JavascriptInterface
+        public String vozes() {
+            JSONArray a = new JSONArray();
+            if (!ttsOk) return a.toString();
+            String atual = "";
+            try { atual = tts.getVoice() != null ? tts.getVoice().getName() : ""; } catch (Exception ignored) { }
+            int i = 1;
+            for (android.speech.tts.Voice v : vozesPt()) {
+                try {
+                    String q = v.getQuality() >= android.speech.tts.Voice.QUALITY_VERY_HIGH ? "ótima"
+                            : v.getQuality() >= android.speech.tts.Voice.QUALITY_HIGH ? "boa" : "simples";
+                    a.put(new JSONObject().put("nome", v.getName())
+                            .put("rotulo", "Voz " + (i++) + " · " + q + (v.isNetworkConnectionRequired() ? " · precisa de internet" : ""))
+                            .put("atual", v.getName().equals(atual)));
+                } catch (Exception ignored) { }
+                if (i > 12) break;
+            }
+            return a.toString();
+        }
+
+        @JavascriptInterface
+        public void setVoz(String nome) {
+            prefs.edit().putString("tts_voz", nome == null ? "" : nome).apply();
+            runOnUiThread(() -> {
+                escolherVoz(nome);
+                if (ttsOk) tts.speak("Oi! Essa é a minha voz aqui no celular. Gostou?", TextToSpeech.QUEUE_FLUSH, null, "amostra");
+            });
         }
 
         @JavascriptInterface
