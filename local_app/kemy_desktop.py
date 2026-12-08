@@ -6686,6 +6686,12 @@ def relay_kid(tok: str) -> str:
     return hashlib.sha256(("kemy-kid-v1|" + tok).encode()).hexdigest()[:12]
 
 
+def relay_eco(tok: str, nonce: str) -> str:
+    """Prova de que este PC conhece a chave do celular, sem revelar a chave (HMAC-SHA256)."""
+    import hmac
+    return hmac.new(tok.encode(), ("kemy-eco|" + nonce).encode(), hashlib.sha256).hexdigest()
+
+
 def relay_topico() -> str:
     """Caixa de entrada deste PC no ntfy (nome aleatório e secreto, criado 1x)."""
     f = config_dir() / "kemy_relay.json"
@@ -6987,6 +6993,14 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                     return self._send(200, fr, "image/jpeg", extra)
                 except Exception:
                     return self._send(500, {"error": "não consegui capturar a tela"})
+            if u.path == "/m/eco":   # o celular procura o PC na rede SEM mandar a chave: o PC prova que conhece a chave
+                k, nonce = (q.get("k") or [""])[0], (q.get("n") or [""])[0]
+                if not (re.fullmatch(r"[0-9a-f]{12}", k) and re.fullmatch(r"[\w-]{16,64}", nonce)):
+                    return self._send(400, {"error": "?"})
+                tok = next((t for t in list(getattr(api, "_mob_tokens", set())) if relay_kid(t) == k), None)
+                if not tok:
+                    return self._send(404, {"error": "?"})
+                return self._send(200, {"h": relay_eco(tok, nonce)})
             if u.path == "/m/relay":   # o celular guarda a caixa de entrada do PC pra conectar pela internet
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado"})

@@ -1041,6 +1041,20 @@ class InternetRemotoTests(Base):
                              {"st": 403})
         self.assertEqual(api._rtc.oferta.call_count, 1)
 
+    def test_eco_prova_a_chave_sem_revelar(self):
+        import hmac, hashlib, urllib.request, urllib.error
+        o = novo_app(self.cfg)
+        o._mob_tokens = {"tokSecreto"}
+        o._relay_on = True
+        port = K.start_mobile_server(o, 18970)
+        nonce = "abcdefghijklmnop1234"
+        url = f"http://127.0.0.1:{port}/m/eco?k={K.relay_kid('tokSecreto')}&n={nonce}"
+        h = json.loads(urllib.request.urlopen(url, timeout=5).read())["h"]
+        self.assertEqual(h, hmac.new(b"tokSecreto", ("kemy-eco|" + nonce).encode(), hashlib.sha256).hexdigest())
+        self.assertNotIn("tokSecreto", h)
+        with self.assertRaises(urllib.error.HTTPError):   # apelido de chave que não é deste PC
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/m/eco?k=000000000000&n={nonce}", timeout=5)
+
     def test_pagina_do_app_igual_a_do_pc(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("gerar_rc", ROOT / "tools" / "gerar_rc_mobile.py")
