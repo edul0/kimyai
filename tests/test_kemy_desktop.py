@@ -26,6 +26,7 @@ except Exception:
         sys.modules[_m] = _tk
 
 import kemy_desktop as K  # noqa: E402
+K.windows_admin = lambda: False   # o runner do CI roda como admin; os testes que precisam do caminho admin forçam
 
 API = next(c for c in vars(K).values() if isinstance(c, type) and hasattr(c, "_agent_cycle"))
 
