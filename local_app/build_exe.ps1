@@ -40,6 +40,7 @@ if (-not (Test-Path kemy_version.txt)) { New-Item -ItemType File kemy_version.tx
   --hidden-import "mss" `
   --collect-submodules "dxcam" `
   --hidden-import "cv2" `
+  --collect-all "soundcard" `
   --collect-all "clr_loader" `
   --collect-submodules "app" `
   --collect-submodules "uvicorn" `

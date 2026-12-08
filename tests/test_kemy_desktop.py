@@ -631,6 +631,10 @@ class VideoRemotoTests(Base):
             a[:, :, 2] = (n[0] * 9) % 255
             return 1280, 720, a.tobytes(), "bgra"
         o._rc_capturar_bruto = bruto
+        # no Windows do CI a captura real (DXGI) e o som de verdade pegariam a tela/áudio do servidor
+        env = um.patch.dict(K.os.environ, {"KEMY_RC_DXGI": "0", "KEMY_RC_SOM": "0"})
+        env.start()
+        self.addCleanup(env.stop)
         avisos = []
         real_sinal = API._rc_sinal.__get__(o)
         o._rc_sinal = lambda quem: (avisos.append(quem), real_sinal(quem))
@@ -648,15 +652,20 @@ class VideoRemotoTests(Base):
         async def cliente():
             pc = RTCPeerConnection()
             pc.addTransceiver("video", direction="recvonly")
+            pc.addTransceiver("audio", direction="recvonly")
             ch = pc.createDataChannel("input")
-            quadros = []
+            quadros, sons = [], []
 
             @pc.on("track")
             def _t(track):
                 async def ler():
                     while len(quadros) < 10:
                         quadros.append(await track.recv())
-                asyncio.ensure_future(ler())
+
+                async def ouvir():
+                    while len(sons) < 5:
+                        sons.append(await track.recv())
+                asyncio.ensure_future(ler() if track.kind == "video" else ouvir())
             await pc.setLocalDescription(await pc.createOffer())
             while pc.iceGatheringState != "complete":
                 await asyncio.sleep(0.05)
@@ -677,6 +686,7 @@ class VideoRemotoTests(Base):
                 await asyncio.sleep(0.05)
             await asyncio.sleep(0.3)
             res["quadros"] = len(quadros)
+            res["som"] = len(sons)
             res["tam"] = (quadros[-1].width, quadros[-1].height) if quadros else None
             o._rc_set(False)   # bloquear derruba o vídeo
             for _ in range(60):
@@ -689,6 +699,7 @@ class VideoRemotoTests(Base):
         self.assertTrue(res["h264"], "tem que negociar H.264 (placa de vídeo / decodificação em hardware)")
         self.assertGreaterEqual(res["quadros"], 10)
         self.assertEqual(res["tam"], (1280, 720))
+        self.assertGreaterEqual(res["som"], 5, "som do PC tem que chegar junto (silêncio quando não há áudio)")
         self.assertEqual(ev, [{"t": "click", "b": "left"}])
         self.assertTrue(any("vídeo" in a for a in avisos), "só assistir também tem que acender o aviso no PC")
 

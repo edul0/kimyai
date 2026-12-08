@@ -259,10 +259,10 @@ def instalacoes_antigas() -> list:
     atual = EXE_DIR.resolve()
     out = []
     for p in dict.fromkeys(locais):
-        if str(p) in recusadas:
-            continue
         try:
             r = p.resolve()
+            if str(p) in recusadas or str(r) in recusadas:   # resolvido também (nomes curtos do Windows: RUNNER~1)
+                continue
             if r != atual and atual not in r.parents and r not in atual.parents and (r / "KemyDesktop.exe").is_file() \
                     and (r / "_internal").is_dir() and len(r.parts) > 2 and r not in out:   # nunca raiz de disco
                 out.append(r)
@@ -5885,6 +5885,29 @@ class KemyRTC:
                     api._rc_sinal(quem)
                 return fr
 
+        from aiortc import MediaStreamTrack
+
+        class Som(MediaStreamTrack):
+            """Som do PC (o que sai nas caixas) em blocos de 20 ms. Relógio próprio: faltou áudio = silêncio, nunca trava."""
+            kind = "audio"
+
+            async def recv(self):
+                if not (api._rc_cfg() and valido()):
+                    from aiortc.mediastreams import MediaStreamError
+                    raise MediaStreamError
+                if not hasattr(self, "_t0"):
+                    self._t0, self._n = time.time(), 0
+                else:
+                    self._n += 960
+                    falta = self._t0 + self._n / 48000 - time.time()
+                    if falta > 0:
+                        await asyncio.sleep(falta)
+                    elif falta < -0.2:
+                        self._t0 = time.time() - self._n / 48000
+                fr = av.AudioFrame.from_ndarray(api.rc_audio_bloco(960).reshape(1, -1), format="s16", layout="stereo")
+                fr.sample_rate, fr.pts, fr.time_base = 48000, self._n, fractions.Fraction(1, 48000)
+                return fr
+
         pc = RTCPeerConnection()
         self.pcs.add(pc)
         rtc.largura = largura
@@ -5935,6 +5958,8 @@ class KemyRTC:
 
         await pc.setRemoteDescription(RTCSessionDescription(sdp=sdp, type=tipo))
         sender = pc.addTrack(Tela())
+        if "m=audio" in sdp:   # a página pediu som: manda o áudio do PC junto (Opus)
+            pc.addTrack(Som())
         try:   # H.264 primeiro: é o que usa a placa de vídeo e que todo celular decodifica no hardware
             from aiortc import RTCRtpSender
             caps = RTCRtpSender.getCapabilities("video").codecs
@@ -6058,6 +6083,7 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  <div class="sep"></div>
  <button class="db on" id="bmodo" title="Modo"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M12 15v4"/></svg><small id="lmodo">touchpad</small></button>
  <button class="db on" id="bhd" title="Qualidade (1080p / 720p)"><svg viewBox="0 0 24 24"><path d="M4 7v10M4 12h5M9 7v10M14 7v10h3a4 4 0 0 0 0-10z"/></svg></button>
+ <button class="db" id="bsom" title="Som do PC"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path id="som1" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" style="display:none"/><path id="som0" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
  <button class="db" id="bfull" title="Tela cheia"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
 </div>
 <div id="puxa"></div><div id="bola" title="Menu"></div>
@@ -6111,12 +6137,14 @@ document.addEventListener("DOMContentLoaded",function(){$("admb").onclick=functi
 async function tentarVideo(){ if(!window.RTCPeerConnection)return false;
   try{ pc=new RTCPeerConnection({iceServers:[]});
     pc.addTransceiver("video",{direction:"recvonly"});
+    try{pc.addTransceiver("audio",{direction:"recvonly"});}catch(x){}
+    var ms=new MediaStream();
     dc=pc.createDataChannel("input",{ordered:true});
     dc.onmessage=function(m){var d;try{d=JSON.parse(m.data);}catch(x){return;}
       if(d.c&&!movendo){CUR.x=d.c[0];CUR.y=d.c[1];desenhaCursor();}
       if(d.encoder){encoder=d.encoder;}
       if("admin" in d)mostraAdmin(d.admin);};
-    pc.ontrack=function(e){vid.srcObject=(e.streams&&e.streams[0])||new MediaStream([e.track]);
+    pc.ontrack=function(e){ms.addTrack(e.track);if(vid.srcObject!==ms)vid.srcObject=ms;
       try{e.receiver.playoutDelayHint=0;}catch(x){} try{e.receiver.jitterBufferTarget=0;}catch(x){}
       vid.play().catch(function(){});};
     await pc.setLocalDescription(await pc.createOffer());
@@ -6233,6 +6261,8 @@ $("barr").onclick=function(){segurando=!segurando;this.classList.toggle("on",seg
 $("bmodo").onclick=function(){modo=modo==="pad"?"direto":"pad";$("lmodo").textContent=modo==="pad"?"touchpad":"direto";this.classList.toggle("on",modo==="pad");};
 $("bhd").onclick=function(){hd=!hd;this.classList.toggle("on",hd);status(hd?"1080p":"720p (rede fraca)",true);
   if(modoVideo&&pc){modoVideo=false;try{pc.close();}catch(x){}pc=dc=null;rodando=false;conectar();}};
+$("bsom").onclick=function(){vid.muted=!vid.muted;vid.play().catch(function(){});
+  $("bsom").classList.toggle("on",!vid.muted);$("som1").style.display=vid.muted?"none":"";$("som0").style.display=vid.muted?"":"none";};
 $("bfull").onclick=function(){var d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen||function(){}).call(d);
   try{screen.orientation.lock("landscape").catch(function(){});}catch(e){}};
 var ATALHOS=[["Shift+Tab","voltar campo",["shift","tab"]],["Gerenciador","Ctrl+Shift+Esc",["ctrl","shift","esc"]],
@@ -9266,6 +9296,47 @@ class WebApi:
                     cam.release()
             except Exception:
                 pass
+
+    # --- som do PC no controle remoto ---
+    def rc_audio_bloco(self, n: int):
+        """n quadros estéreo int16 do som do PC (silêncio se não tiver). Guarda no máximo ~120 ms: atraso baixo."""
+        import numpy as np
+        if not getattr(self, "_rc_som_on", False):
+            self._rc_som_on = True
+            self._rc_som_buf, self._rc_som_lock = bytearray(), threading.Lock()
+            threading.Thread(target=self._rc_som_motor, daemon=True, name="kemy-rc-som").start()
+        self._rc_som_ts = time.time()
+        precisa = n * 4
+        with self._rc_som_lock:
+            buf = self._rc_som_buf
+            if len(buf) > 48000 * 4 * 0.12:   # acumulou demais: descarta o velho
+                del buf[:len(buf) - precisa * 2]
+            if len(buf) >= precisa:
+                dados = bytes(buf[:precisa])
+                del buf[:precisa]
+            else:
+                dados = bytes(precisa)
+        return np.frombuffer(dados, dtype=np.int16)
+
+    def _rc_som_motor(self) -> None:
+        import numpy as np
+        try:
+            if os.name != "nt" or os.environ.get("KEMY_RC_SOM", "1") == "0":
+                return
+            import soundcard as sc
+            mic = sc.get_microphone(str(sc.default_speaker().name), include_loopback=True)
+            with mic.recorder(samplerate=48000, channels=2, blocksize=480) as rec:
+                while time.time() - getattr(self, "_rc_som_ts", 0) < 3 and self._rc_cfg():
+                    d = rec.record(numframes=480)   # ~10 ms
+                    if d is None or not len(d):
+                        continue
+                    pcm = (np.clip(d[:, :2] if d.shape[1] >= 2 else np.repeat(d, 2, axis=1), -1, 1) * 32767).astype("<i2")
+                    with self._rc_som_lock:
+                        self._rc_som_buf += pcm.tobytes()
+        except Exception:
+            pass   # sem som (driver/sem saída de áudio): o vídeo segue normal, com silêncio
+        finally:
+            self._rc_som_on = False
 
     # --- janelas de administrador (Gerenciador de Tarefas, instaladores, regedit...) ---
     def _janela_frente_elevada(self) -> bool:
@@ -17878,7 +17949,7 @@ def _autoteste() -> int:
     """'KemyDesktop.exe --autoteste': confere que o Python embutido e os módulos principais carregam
     (o CI roda isso no .exe gerado ANTES de publicar). Escreve o resultado em kemy_autoteste.txt."""
     linhas, ok = [f"python {sys.version.split()[0]}"], True
-    for mod in ("webview", "PIL", "numpy", "mss", "dxcam", "av", "aiortc", "speech_recognition"):
+    for mod in ("webview", "PIL", "numpy", "mss", "dxcam", "soundcard", "av", "aiortc", "speech_recognition"):
         try:
             __import__(mod)
             linhas.append(f"ok {mod}")
