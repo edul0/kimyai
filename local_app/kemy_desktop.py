@@ -7868,6 +7868,16 @@ class WebApi:
         except Exception:
             return False
 
+    def menu_estado(self) -> dict:
+        """O que está ligado, pros atalhos do menu ⋯ mostrarem o estado de verdade."""
+        try:
+            ver = build_tag()
+        except Exception:
+            ver = ""
+        return {"wake": bool(getattr(self, "wake_on", False)), "clap": bool(getattr(self, "clap_on", False)),
+                "econ": bool(getattr(self, "econ", False)), "remoto": bool(self._rc_cfg()),
+                "internet": bool(self._rc_cfg()) and relay_liberado(), "versao": str(ver)[:24]}
+
     def get_state(self) -> str:
         """Consultado pela UI como rede de seguranca (caso o push de estado falhe)."""
         return "idle" if self.connected else ("offline" if self.mode == "online" else "idle")
