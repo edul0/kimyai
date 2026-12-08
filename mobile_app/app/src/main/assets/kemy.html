@@ -104,11 +104,26 @@ html.av-voz #avCv{z-index:61}
 #vzFundo{position:fixed;inset:0;z-index:59;background:#0b0b0f;display:none}
 html.av-voz #vzFundo{display:block}
 #voz{background:transparent;z-index:62}
+
+.pcpanel{display:flex;flex-direction:column}
+.pcp-top{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:6px}
+.pcp-top h3{margin:4px 0}#pcpSt{font-size:12px;color:var(--mu)}
+.pcp-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 14px}
+.pcp-c{background:#1a1920;border:1px solid var(--line);border-radius:14px;padding:12px 12px 10px}
+.pcp-c span{display:block;font-size:11.5px;color:var(--mu);margin-bottom:4px}
+.pcp-c b{font:600 22px Inter,-apple-system,Roboto,sans-serif;letter-spacing:-.4px;color:var(--tx)}
+.pcp-c small{font-size:11.5px;color:var(--mu);margin-left:4px}
+.pcp-c i{display:block;height:3px;border-radius:2px;background:rgba(255,255,255,.07);margin-top:9px;overflow:hidden}
+.pcp-c i em{display:block;height:100%;background:#8b6cff;border-radius:2px;transition:width .5s}
+.pcp-c.quente b{color:#ff8f8f}.pcp-c.quente i em{background:#ff8f8f}
+.pcp-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pcp-acts button{padding:11px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--tx);font:500 13.5px Inter,-apple-system,Roboto,sans-serif}
 </style></head><body>
 <header>
  <button class="ib" onclick="abre('conv')" aria-label="Conversas"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h16"/></svg></button>
  <div class="logobox" id="logobox"><img class="logo" src="kemy-logo.png" alt="Kemy"></div>
  <div class="hd"><b>Kemy</b><div id="st"><i></i><span>no celular</span></div></div>
+ <button class="ib" onclick="painelPc(true)" aria-label="Painel do PC"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
  <button class="ib" onclick="modoVoz(true)" aria-label="Modo voz"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></button>
  <button class="ib" onclick="abre('cfg')" aria-label="Ajustes"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </header>
@@ -117,6 +132,16 @@ html.av-voz #vzFundo{display:block}
  <input id="t" placeholder="Fala comigo…" autocomplete="off" enterkeyhint="send"><button class="go envia" aria-label="Enviar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></form>
 
 
+<div class="sheet" id="pcp" onclick="if(event.target===this)painelPc(false)"><div class="panel r pcpanel">
+ <div class="pcp-top"><h3>Seu PC</h3><span id="pcpSt">…</span></div>
+ <div class="pcp-grid" id="pcpGrid"></div>
+ <div class="pcp-acts">
+  <button onclick="painelPc(false);abrirRc()">Ver a tela</button><button onclick="painelPc(false);enviar('otimizar o pc')">Otimizar</button>
+  <button onclick="painelPc(false);enviar('bloqueia o pc')">Bloquear</button><button onclick="painelPc(false);enviar('status do pc')">Diagnóstico</button>
+ </div>
+ <div id="pcpOff" hidden><p class="note">O PC está fora do alcance (desligado, ou você está longe e o controle pela internet não está ligado).</p>
+  <button class="btn pri" onclick="painelPc(false);enviar('liga o pc')">Ligar o PC</button></div>
+</div></div>
 <canvas id="avCv" aria-hidden="true"></canvas>
 <div id="vzFundo"></div>
 <div id="voz" aria-hidden="true">
@@ -633,5 +658,35 @@ function avPosiciona(){ var h=document.documentElement, cv=document.getElementBy
 window.addEventListener("resize",function(){ setTimeout(avPosiciona,60); });
 document.getElementById("log").addEventListener("scroll",function(){ if(_avModo==="corpo") avPosiciona(); },{passive:true});
 setTimeout(avCarrega,900);   // já carrega a Miku ao abrir o app
+</script>
+
+<script>
+// ===== Painel do PC: CPU, memória, temperaturas e disco ao vivo =====
+var _pcpIv=null;
+function painelPc(on){ var sh=document.getElementById("pcp");
+  if(on){ fecha(); sh.classList.add("open"); pcpAtualiza(); clearInterval(_pcpIv); _pcpIv=setInterval(pcpAtualiza,3000); }
+  else { sh.classList.remove("open"); clearInterval(_pcpIv); _pcpIv=null; } }
+function _pcpCard(rot,val,un,pct,quente,extra){ var c=el("div","pcp-c"+(quente?" quente":"")); var sp=el("span"); sp.textContent=rot; c.appendChild(sp);
+  var b=el("b"); b.textContent=val; c.appendChild(b); if(un||extra){ var sm=el("small"); sm.textContent=(un||"")+(extra?" "+extra:""); c.appendChild(sm); }
+  if(pct!=null){ var i=el("i"), e=el("em"); e.style.width=Math.max(2,Math.min(100,pct))+"%"; i.appendChild(e); c.appendChild(i); }
+  return c; }
+function pcpAtualiza(){ if(!document.getElementById("pcp").classList.contains("open")){ clearInterval(_pcpIv); return; }
+  var info=JSON.parse(N.pcInfo()||"{}"), st=document.getElementById("pcpSt"), g=document.getElementById("pcpGrid"), off=document.getElementById("pcpOff");
+  if(!info.url){ st.textContent="não pareado"; g.innerHTML=""; off.hidden=false; return; }
+  if(pcpAtualiza.esperando) return; pcpAtualiza.esperando=true;
+  chama("pc",["GET","/m/saude",""]).then(function(r){ pcpAtualiza.esperando=false;
+    var d=null; try{ d=r.st===200?JSON.parse(r.body):null; }catch(e){}
+    if(!d){ st.textContent="fora do alcance"; g.innerHTML=""; off.hidden=false; return; }
+    off.hidden=true; st.textContent=d.busy?"a Kemy está trabalhando":(d.uptime?"ligado há "+d.uptime:"online");
+    g.innerHTML="";
+    if(d.cpu!=null) g.appendChild(_pcpCard("Processador",d.cpu,"%",d.cpu,d.cpu>=90));
+    if(d.ram!=null) g.appendChild(_pcpCard("Memória",d.ram,"%",d.ram,d.ram>=92));
+    if(d.cpu_temp!=null) g.appendChild(_pcpCard("Temp. CPU",d.cpu_temp,"°C",d.cpu_temp,d.cpu_temp>=90));
+    if(d.gpu_temp!=null) g.appendChild(_pcpCard("Temp. GPU",d.gpu_temp,"°C",d.gpu_temp,d.gpu_temp>=85,d.gpu_uso!=null?"· "+d.gpu_uso+"% uso":""));
+    if(d.disco_livre!=null) g.appendChild(_pcpCard("Disco livre",d.disco_livre,"GB",d.disco!=null?100-d.disco:null,d.disco_livre<10));
+    if(d.bat!=null) g.appendChild(_pcpCard("Bateria",d.bat,"%"+(d.tomada?" ⚡":""),d.bat,d.bat<=15&&!d.tomada));
+    if(d.cpu_temp==null&&d.gpu_temp==null){ var n=el("div","note"); n.style.gridColumn="1/-1";
+      n.textContent="Temperatura ainda não disponível. Placa NVIDIA aparece sozinha; pro processador, deixe o LibreHardwareMonitor aberto no PC."; g.appendChild(n); }
+  }); }
 </script>
 </body></html>

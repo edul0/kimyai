@@ -1276,6 +1276,10 @@
           <div><span>Bateria</span><b id="jvBat">--</b></div>
           <div><span>Ligado há</span><b id="jvUp">--</b></div>
         </div>
+        <div class="jv-grid" id="jvTempRow" hidden>
+          <div><span>Temp. CPU</span><b id="jvCpuT">--</b></div>
+          <div><span>Temp. GPU</span><b id="jvGpuT">--</b></div>
+        </div>
       </aside>
       <aside class="jv-panel jv-right" aria-label="Ambiente">
         <div class="jv-h">Ambiente</div>
@@ -2593,12 +2597,15 @@
       if(d.cpu!=null){ $('jvCpu').textContent=d.cpu+'%'; anel('Cpu',d.cpu,85); hist.c.push(d.cpu); if(hist.c.length>N) hist.c.shift(); }
       if(d.ram!=null){ $('jvRam').textContent=d.ram+'%'; anel('Ram',d.ram,90); hist.r.push(d.ram); if(hist.r.length>N) hist.r.shift(); }
       grafico();
-      var crit=(d.cpu>=85)||(d.ram>=90)||(d.disco>=92)||(d.bat!=null&&d.bat<=15&&!d.tomada);
+      var crit=(d.cpu>=85)||(d.ram>=90)||(d.disco>=92)||(d.bat!=null&&d.bat<=15&&!d.tomada)||(d.cpu_temp>=92)||(d.gpu_temp>=88);
       var st=$('jvSt'); if(st){ st.textContent=crit?'ATENÇÃO':'NOMINAL'; st.classList.toggle('alerta',!!crit); }
       muda('crit',!!crit,crit?'recursos sob pressão':'sistemas normalizados');
       if(d.disco!=null){ $('jvDisk').textContent=(d.disco_livre!=null? d.disco_livre+' GB livres':d.disco+'%'); barra('jvDiskBar',d.disco,92); }
       $('jvBat').textContent=d.bat!=null? d.bat+'%'+(d.tomada?' ⚡':'') : 'tomada';
       if(d.uptime) $('jvUp').textContent=d.uptime;
+      if($('jvTempRow')){ var tem=(d.cpu_temp!=null||d.gpu_temp!=null); $('jvTempRow').hidden=!tem;
+        if(tem){ $('jvCpuT').textContent=d.cpu_temp!=null? d.cpu_temp+'°C':'—'; $('jvGpuT').textContent=d.gpu_temp!=null? d.gpu_temp+'°C'+(d.gpu_uso!=null?' · '+d.gpu_uso+'%':''):'—';
+          $('jvCpuT').style.color=(d.cpu_temp>=90)?'#ff8f8f':''; $('jvGpuT').style.color=(d.gpu_temp>=85)?'#ff8f8f':''; } }
       if(d.clima){ $('jvTemp').textContent=d.clima.temp+'°'; $('jvClima').textContent=d.clima.desc;
         if($('jvLoc')) $('jvLoc').textContent=(d.clima.local||'LOCAL').toUpperCase(); }
       if(d.fx) $('jvFx').textContent='R$ '+String(d.fx.usd.toFixed(2)).replace('.',',')+' '+(d.fx.var>=0?'▲':'▼')+Math.abs(d.fx.var).toFixed(2)+'%';

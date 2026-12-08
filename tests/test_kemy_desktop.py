@@ -1173,6 +1173,37 @@ class InternetRemotoTests(Base):
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen(f"http://127.0.0.1:{port}/m/relay", timeout=5)
 
+    def test_painel_e_avatar_do_celular_so_pareado_e_sem_sair_da_pasta(self):
+        import urllib.request, urllib.error
+        o = novo_app(self.cfg)
+        o._mob_tokens = {"tokPainel"}
+        o.hud_data = lambda: {"cpu": 12, "ram": 40, "gpu_temp": 55, "gpu_uso": 9, "clima": {"temp": 30}}
+        mdir = K.config_dir() / "live2d" / "miku"
+        mdir.mkdir(parents=True, exist_ok=True)
+        (mdir / "miku.model3.json").write_text("{}", encoding="utf-8")
+        (K.config_dir() / "segredo.txt").write_text("não pode sair", encoding="utf-8")
+        o._l2d_pref = lambda: (lambda f: (f.write_text("miku/miku.model3.json", encoding="utf-8"), f)[1])(self.cfg / "pref.txt")
+        port = K.start_mobile_server(o, 19010)
+        base = f"http://127.0.0.1:{port}"
+
+        def get(path, tok="tokPainel"):
+            r = urllib.request.Request(base + path, headers={"X-Kemy-Token": tok} if tok else {})
+            try:
+                with urllib.request.urlopen(r, timeout=5) as resp:
+                    return resp.status, resp.read()
+            except urllib.error.HTTPError as e:
+                return e.code, b""
+        self.assertEqual(get("/m/saude", tok=None)[0], 401)
+        st, corpo = get("/m/saude")
+        d = json.loads(corpo)
+        self.assertEqual((st, d["cpu"], d["gpu_temp"]), (200, 12, 55))
+        self.assertNotIn("clima", d)                         # só dados do PC
+        self.assertEqual(json.loads(get("/m/l2d/info")[1])["modelo"], "miku/miku.model3.json")
+        self.assertEqual(get("/m/l2d/miku/miku.model3.json"), (200, b"{}"))
+        self.assertEqual(get("/m/l2d/miku/miku.model3.json", tok="errado")[0], 401)
+        self.assertEqual(get("/m/l2d/../segredo.txt")[0], 404)
+        self.assertEqual(get("/m/l2d/%2e%2e/segredo.txt")[0], 404)
+
     def test_pagina_do_app_igual_a_do_pc(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("gerar_rc", ROOT / "tools" / "gerar_rc_mobile.py")

@@ -7208,6 +7208,20 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 except Exception:
                     pass
                 return self._send(200, d)
+            if u.path == "/m/saude":   # painel do PC no celular (só pareado)
+                if not token_ok(self.headers.get("X-Kemy-Token", "")):
+                    return self._send(401, {"error": "não pareado"})
+                try:
+                    d = api.hud_data()
+                except Exception:
+                    d = {}
+                chaves = ("cpu", "ram", "cpu_temp", "gpu_temp", "gpu_uso", "disco", "disco_livre", "bat", "tomada", "uptime", "modo")
+                saida = {k: d.get(k) for k in chaves if d.get(k) is not None}
+                tc = _TEMP_CACHE["v"]
+                if tc.get("gpu_nome"):
+                    saida["gpu_nome"] = tc["gpu_nome"][:40]
+                saida["busy"] = bool(api.busy)
+                return self._send(200, saida)
             if u.path == "/m/l2d" or u.path.startswith("/m/l2d/"):   # avatar do modo voz no celular (só pareado)
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado"})
@@ -11113,6 +11127,20 @@ class WebApi:
         up = _uptime_h()
         if up:
             d["uptime"] = up
+        if agora - _TEMP_CACHE["ts"] > 30 and not getattr(self, "_temp_lendo", False):
+            self._temp_lendo = True
+
+            def _ler():
+                try:
+                    pc_temperaturas(cache_s=0)
+                finally:
+                    self._temp_lendo = False
+            threading.Thread(target=_ler, daemon=True).start()
+        tc = _TEMP_CACHE["v"] if agora - _TEMP_CACHE["ts"] < 180 else {}
+        if tc.get("cpu") is not None:
+            d["cpu_temp"] = tc["cpu"]
+        if tc.get("gpu") is not None:
+            d["gpu_temp"], d["gpu_uso"] = tc["gpu"], tc.get("gpu_uso")
         if agora - getattr(self, "_hud_fx_ts", 0) > 600:   # dólar a cada 10 min (AwesomeAPI, grátis)
             self._hud_fx_ts = agora
             try:
@@ -11163,6 +11191,17 @@ class WebApi:
                   [("Liberar espaço", "otimizar o pc")])
         elif d.get("bat") is not None and d["bat"] <= 12 and not d.get("tomada"):
             avisa("bat", f"Bateria em {d['bat']}%{vc}. Melhor ligar o carregador.", [])
+        quente = (d.get("cpu_temp") or 0) >= 92 or (d.get("gpu_temp") or 0) >= 88
+        q_desde = self.__dict__.setdefault("_quente_desde", 0)
+        if quente and not q_desde:
+            self._quente_desde = agora
+        elif not quente:
+            self._quente_desde = 0
+        if quente and self._quente_desde and agora - self._quente_desde > 60:   # quente por 1 min seguido
+            partes = ([f"processador a {d['cpu_temp']} °C"] if (d.get("cpu_temp") or 0) >= 92 else []) + \
+                     ([f"placa de vídeo a {d['gpu_temp']} °C"] if (d.get("gpu_temp") or 0) >= 88 else [])
+            avisa("calor", f"Atenção{vc}: o PC está esquentando — {' e '.join(partes)}. "
+                  "Vale fechar o que está pesando e checar a ventilação.", [("Ver o que está pesando", "otimizar o pc")])
 
     def _sensor_context(self) -> str:
         """CONSCIÊNCIA SITUACIONAL (estilo Jarvis): o que o painel está vendo AGORA (só cache, sem rede).
