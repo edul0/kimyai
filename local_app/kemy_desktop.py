@@ -181,22 +181,46 @@ def single_instance_ok() -> bool:
         return True
 
 
+def rodando_de_pasta_temporaria() -> bool:
+    """A Kemy foi aberta de dentro de uma pasta de atualização (kemy_new_*/kemy_old_*/*_anterior/kemy_upd_*)?
+    Aí NÃO limpa nada: apagar essas pastas apagaria a própria Kemy em execução (some o Tcl, o WebView...)."""
+    try:
+        for parte in EXE_DIR.resolve().parts:
+            n = parte.lower()
+            if n.startswith(("kemy_new_", "kemy_old_", "kemy_upd_")) or n.endswith("_anterior"):
+                return True
+    except Exception:
+        return True
+    return False
+
+
+def _pode_apagar(p: Path) -> bool:
+    """Nunca apaga a pasta da Kemy em execução, nem uma pasta que a contenha, nem raiz de disco."""
+    try:
+        r, atual = p.resolve(), EXE_DIR.resolve()
+        return r != atual and r not in atual.parents and len(r.parts) > 2
+    except Exception:
+        return False
+
+
 def cleanup_update_leftovers() -> None:
     """Remove sobras de atualizações antigas: kemy_old_* / kemy_new_* / <pasta>_anterior ao lado do app
     e kemy_upd_* com mais de 1 dia no TEMP."""
+    if rodando_de_pasta_temporaria():
+        return
     try:
         parent = EXE_DIR.parent
         for padrao in ("kemy_old_*", "kemy_new_*"):
             for p in parent.glob(padrao):
-                if (p / "KemyDesktop.exe").exists() or p.name.startswith(("kemy_old_", "kemy_new_")):
+                if p.is_dir() and _pode_apagar(p):
                     shutil.rmtree(p, ignore_errors=True)
         ant = parent / (EXE_DIR.name + "_anterior")
-        if ant.is_dir() and (ant / "KemyDesktop.exe").exists():
+        if ant.is_dir() and (ant / "KemyDesktop.exe").exists() and _pode_apagar(ant):
             shutil.rmtree(ant, ignore_errors=True)
         lim = time.time() - 86400
         for p in Path(tempfile.gettempdir()).glob("kemy_upd_*"):
             try:
-                if p.stat().st_mtime < lim:
+                if p.stat().st_mtime < lim and _pode_apagar(p):
                     shutil.rmtree(p, ignore_errors=True)
             except Exception:
                 pass
@@ -9270,9 +9294,9 @@ class WebApi:
 
     def _limpar_versao_antiga(self) -> None:
         """Ao abrir: achou a Kemy instalada em OUTRA pasta? Pergunta 1x e exclui (pasta inteira) + corrige o autostart."""
-        if not getattr(sys, "frozen", False):
+        if not getattr(sys, "frozen", False) or rodando_de_pasta_temporaria():
             return
-        antigas = instalacoes_antigas()
+        antigas = [v for v in instalacoes_antigas() if _pode_apagar(v)]
         apagadas, recusadas = [], []
         for velha in antigas:
             if self._confirma("Excluir a versão antiga da Kemy?",
@@ -17543,11 +17567,39 @@ def main() -> int:
         except Exception:
             import traceback
             _record_webview_error(traceback.format_exc())
-    root = tk.Tk()
+    try:
+        root = tk.Tk()
+    except Exception as exc:   # Tcl/Tk faltando = instalação danificada: avisa em vez de "Unhandled exception"
+        _aviso_instalacao_danificada(f"{exc}\n\n{WEBVIEW_ERROR or ''}")
+        return 1
     app = KemyVoiceApp(root, host=args.host, port=args.port)
     root.mainloop()
     _ = app
     return 0
+
+
+def _aviso_instalacao_danificada(detalhe: str) -> None:
+    """Janela nativa do Windows (não depende de Tcl nem WebView) explicando como consertar."""
+    msg = ("A Kemy não conseguiu abrir: faltam arquivos nesta pasta\n"
+           f"{EXE_DIR}\n\n"
+           "Isso acontece quando a pasta foi copiada pela metade (ou é uma pasta temporária de atualização "
+           "como kemy_new_...).\n\n"
+           "Como resolver:\n"
+           "1. Baixe de novo o KemyDesktop-windows.zip (vou abrir a página agora).\n"
+           "2. Extraia TUDO numa pasta fixa, ex.: C:\\Kemy (fora do OneDrive).\n"
+           "3. Abra o KemyDesktop.exe de lá. Suas conversas e memórias continuam salvas.\n\n"
+           f"Detalhe: {str(detalhe).strip()[:400]}")
+    try:
+        (config_dir() / "kemy_erro_abertura.log").write_text(msg, encoding="utf-8")
+    except Exception:
+        pass
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, msg, "Kemy — instalação incompleta", 0x30)
+        import webbrowser
+        webbrowser.open("https://github.com/edul0/kimyai/releases/tag/desktop-latest")
+    except Exception:
+        print(msg, file=sys.stderr)
 
 
 def _autoteste() -> int:
@@ -17561,6 +17613,13 @@ def _autoteste() -> int:
         except Exception as exc:
             linhas.append(f"FALHA {mod}: {exc!r}"[:300])
             ok = ok and mod not in ("webview", "PIL")   # essenciais: sem eles a Kemy não abre
+    try:   # Tcl/Tk completo (pasta extraída pela metade = falta o init.tcl)
+        import tkinter
+        tkinter.Tcl()
+        linhas.append("ok tcl")
+    except Exception as exc:
+        linhas.append(f"FALHA tcl: {exc!r}"[:300])
+        ok = False
     try:
         import av
         linhas.append("h264: " + ",".join(c for c in ("h264_nvenc", "h264_qsv", "h264_amf", "libx264")

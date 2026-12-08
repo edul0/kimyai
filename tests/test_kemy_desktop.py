@@ -147,6 +147,27 @@ class TarefasGastosTests(Base):
             self.assertEqual([velha.exists(), outra.exists(), atual.exists()], [False, True, True])
             self.assertEqual(K.instalacoes_antigas(), [], "recusada não pergunta de novo")
 
+    def test_nao_se_apaga_quando_aberta_de_pasta_de_atualizacao(self):
+        # bug real: aberta de Desktop/kemy_new_xxx, a limpeza apagava a própria pasta (sumia o _tcl_data)
+        casa = Path(tempfile.mkdtemp())
+        nova, real = casa / "kemy_new_a16132", casa / "Kemy"
+        for d in (nova, real):
+            (d / "_internal" / "_tcl_data").mkdir(parents=True)
+            (d / "KemyDesktop.exe").write_text("x")
+        self.o._confirma = lambda t, x: True
+        with um.patch.object(K, "EXE_DIR", nova), um.patch.object(K.Path, "home", return_value=casa), \
+                um.patch.object(K.sys, "frozen", True, create=True):
+            self.assertTrue(K.rodando_de_pasta_temporaria())
+            K.cleanup_update_leftovers()
+            self.o._limpar_versao_antiga()
+        self.assertTrue((nova / "_internal" / "_tcl_data").is_dir())
+        self.assertTrue(real.exists(), "não apaga a instalação de verdade a partir de uma pasta temporária")
+        with um.patch.object(K, "EXE_DIR", real):
+            self.assertFalse(K.rodando_de_pasta_temporaria())
+            K.cleanup_update_leftovers()
+        self.assertFalse(nova.exists())
+        self.assertTrue(real.exists())
+
     def test_desligar_e_cancelar(self):
         o = self.o
         cmds = []
