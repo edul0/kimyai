@@ -53,7 +53,6 @@
 
 #voz{position:fixed;inset:0;z-index:60;background:#0b0b0f;display:none;overflow:hidden}
 #voz.on{display:block}
-#vzCv{position:absolute;inset:0;width:100%;height:100%}
 #vzSombra{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(11,11,15,.55) 0,transparent 18%,transparent 52%,rgba(11,11,15,.92) 78%,#0b0b0f 100%)}
 #vzTopo{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:calc(14px + env(safe-area-inset-top)) 18px 0;color:#ececf1;font:600 15px system-ui}
 #vzTopo button{background:rgba(255,255,255,.08);border:0;color:#ececf1;width:38px;height:38px;border-radius:50%;font-size:16px}
@@ -61,27 +60,70 @@
 #vzVc{font-size:13px;color:#9a9aa5;min-height:18px;margin-bottom:8px}
 #vzLeg{font-size:17px;line-height:1.45;max-height:30vh;overflow:auto;margin-bottom:14px}
 #vzEst{font-size:12px;color:#8b6cff;letter-spacing:.3px;margin-bottom:14px;min-height:16px}
-#vzMic{width:68px;height:68px;border-radius:50%;border:0;background:#6a4fd6;color:#fff;font-size:26px}
+#vzMic{width:68px;height:68px;border-radius:50%;border:0;background:#6a4fd6;color:#fff;display:inline-grid;place-items:center}
 #vzMic.on{animation:p 1.2s infinite}
 #vzMic.off{background:#2b2a33}
+
+/* ===== visual 2: minimalista, no padrão do PC ===== */
+:root{--bg:#0d0d10;--card:#17161c;--line:rgba(255,255,255,.07);--tx:#ececf1;--mu:#8e8d98;--ac:#8b6cff}
+body{background:var(--bg)}
+header{padding:calc(8px + env(safe-area-inset-top)) 8px 8px;border-bottom:0;gap:6px}
+.ib{width:42px;height:42px;border:0;border-radius:50%;color:#c9c8d2;display:grid;place-items:center;background:none}
+.ib:active{background:rgba(255,255,255,.06)}
+.logobox{position:relative;width:36px;height:36px;flex:none}
+.logo{width:36px;height:36px;box-shadow:none}
+html.av-mini .logo{visibility:hidden}
+.hd b{font:600 16px Inter,-apple-system,Roboto,sans-serif;letter-spacing:.1px}
+#st{font-size:11.5px}
+#log{padding:8px 16px 16px;gap:14px}
+.m{max-width:88%;padding:0;border-radius:0;line-height:1.55}
+.user{background:#6a4fd6;color:#fff;padding:10px 15px;border-radius:20px;border-bottom-right-radius:20px}
+.kemy{background:none;border:0;padding:2px 2px;max-width:100%;color:#e6e6ec}
+.sys{font-size:12px;color:var(--mu)}
+.vazio{margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center}
+.vazio b{font:600 26px Inter,-apple-system,Roboto,sans-serif;letter-spacing:-.4px;margin:6px 0 4px}
+.avslot{width:min(78vw,320px);height:min(44vh,420px);display:none}
+html.av-boas .avslot{display:block}
+.chips{gap:8px;margin-top:18px}
+.chips button,.acts button{border:1px solid var(--line);background:#16151b;color:#d9d8e2;font:500 13.5px Inter,-apple-system,Roboto,sans-serif;padding:9px 14px}
+form{border-top:0;background:none;padding:6px 12px max(12px,env(safe-area-inset-bottom))}
+.pilula{flex:1;display:flex;align-items:center;gap:4px;background:#1a1920;border:1px solid var(--line);border-radius:26px;padding:5px 5px 5px 6px;min-width:0}
+#t{border:0;background:none;padding:10px 4px;font-size:16px}
+#t:focus{border:0}
+.go{width:40px;height:40px;border-radius:50%;background:none;color:#b9b8c4;display:grid;place-items:center;flex:none;font-size:0}
+.go.envia{background:#6a4fd6;color:#fff}
+#mic.on{background:#e26d6d;color:#fff}
+.panel{background:#121116}
+.panel h3,.panel h4{font-family:Inter,-apple-system,Roboto,sans-serif}
+.panel h3{font-weight:600;font-size:18px}
+.btn.pri{background:#6a4fd6}
+#avCv{position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:5;display:none}
+html.av-on #avCv{display:block}
+html.av-mini #avCv{border-radius:50%;background:#1b1a22}
+html.av-voz #avCv{z-index:61}
+#vzFundo{position:fixed;inset:0;z-index:59;background:#0b0b0f;display:none}
+html.av-voz #vzFundo{display:block}
+#voz{background:transparent;z-index:62}
 </style></head><body>
 <header>
- <button class="ib" onclick="abre('conv')" aria-label="Conversas">☰</button>
- <img class="logo" src="kemy-logo.png" alt="Kemy">
+ <button class="ib" onclick="abre('conv')" aria-label="Conversas"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h16"/></svg></button>
+ <div class="logobox" id="logobox"><img class="logo" src="kemy-logo.png" alt="Kemy"></div>
  <div class="hd"><b>Kemy</b><div id="st"><i></i><span>no celular</span></div></div>
  <button class="ib" onclick="modoVoz(true)" aria-label="Modo voz"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></button>
- <button class="ib" onclick="abre('cfg')" aria-label="Ajustes">⚙</button>
+ <button class="ib" onclick="abre('cfg')" aria-label="Ajustes"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </header>
 <div id="log"></div>
-<form id="f"><button type="button" class="go" id="mic" onclick="ouvir()" aria-label="Falar">🎙</button>
- <input id="t" placeholder="Fala comigo…" autocomplete="off" enterkeyhint="send"><button class="go" aria-label="Enviar">➤</button></form>
+<form id="f"><div class="pilula"><button type="button" class="go" id="mic" onclick="ouvir()" aria-label="Falar"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+ <input id="t" placeholder="Fala comigo…" autocomplete="off" enterkeyhint="send"><button class="go envia" aria-label="Enviar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></form>
 
 
+<canvas id="avCv" aria-hidden="true"></canvas>
+<div id="vzFundo"></div>
 <div id="voz" aria-hidden="true">
- <canvas id="vzCv"></canvas><div id="vzSombra"></div>
+ <div id="vzSombra"></div>
  <div id="vzTopo"><b>Kemy</b><button onclick="modoVoz(false)" aria-label="Sair do modo voz">✕</button></div>
  <div id="vzBaixo"><div id="vzVc"></div><div id="vzLeg">Pode falar, tô te ouvindo.</div>
-  <div id="vzEst">ouvindo</div><button id="vzMic" onclick="vozMic()" aria-label="Microfone">🎙</button></div>
+  <div id="vzEst">ouvindo</div><button id="vzMic" onclick="vozMic()" aria-label="Microfone"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
 </div>
 <div id="rc"><div id="rcw"><img id="rcimg" alt=""></div><div id="rcst">conectando…</div><input id="rckb" autocapitalize="off" autocomplete="off">
  <div id="rcbar"><button onclick="fecharRc()">✕</button><button onclick="rcTecl()">⌨</button><button onclick="rcK(['enter'])">Enter</button>
@@ -158,11 +200,11 @@ function bolha(r,t,dev){var d=el("div","m "+(r==="user"?"user":r==="kemy"?"kemy"
   if(r==="user"&&dev==="pc"){var o=el("div","dev");o.textContent="no PC";d.appendChild(o);}   // escrito no PC (mesma conversa)
   log.appendChild(d);log.scrollTop=log.scrollHeight;return d;}
 function render(){log.innerHTML="";var c=atual();
-  if(!c.log.length){var v=el("div","vazio");var vb=el("b");vb.textContent=saudacao();v.appendChild(vb);
+  if(!c.log.length){var v=el("div","vazio");v.appendChild(el("div","avslot"));var vb=el("b");vb.textContent=saudacao();v.appendChild(vb);
     v.appendChild(document.createTextNode("Como posso ajudar?"));var ch=el("div","chips");
     [["Tocar música","toca lofi pra estudar"],["Que horas são","que horas são"],["Me ajuda a planejar o dia","me ajuda a planejar meu dia"]].forEach(function(s){
       var b=el("button");b.textContent=s[0];b.onclick=function(){enviar(s[1]);};ch.appendChild(b);});v.appendChild(ch);log.appendChild(v);}
-  c.log.forEach(function(m){bolha(m.r,m.t,m.d);});listaConvs();status();}
+  c.log.forEach(function(m){bolha(m.r,m.t,m.d);});listaConvs();status();if(window.avPosiciona)setTimeout(avPosiciona,30);}
 function saudacao(){var h=new Date().getHours();return (h<12?"Bom dia":h<18?"Boa tarde":"Boa noite")+(P.trat?", "+P.trat:"")+".";}
 function listaConvs(){var l=document.getElementById("lista");l.innerHTML="";P.convos.forEach(function(c){var d=el("div","cv"+(c.id===P.ativa?" on":""));
   d.textContent=c.title||"Conversa";d.onclick=function(){P.ativa=c.id;salva();fecha();render();};l.appendChild(d);});}
@@ -510,8 +552,13 @@ render();if(P.clap)N.setClap(true);
 try{var hj=new Date().toDateString();if(localStorage.getItem("kemy_upd")!==hj){localStorage.setItem("kemy_upd",hj);setTimeout(function(){verAtualizacao(true);},4000);}}catch(e){}sincronizar(false);setInterval(function(){sincronizar(false);},60000);feedLoop();
 </script>
 <script>
-// ===== Modo voz: a Kemy de rosto, em tela cheia, conversando sem digitar =====
-var vozOn=false,_falandoK=false,_vzApp=null,_vzModel=null,_vzIniciado=false;
+// ===== Avatar (a mesma Kemy/Miku do PC) + modo voz =====
+// Um único Live2D que muda de lugar: grande na tela inicial, rostinho no círculo do topo durante a conversa
+// e o rosto em tela cheia no modo voz. Segurança: esta página tem a ponte nativa, então o motor vem de dentro
+// do APK; só o núcleo da Live2D (licença própria) vem da CDN, com checagem de integridade.
+var VZ_CORE_SRI="sha384-MeKqhuhBpq1ZqqshjOzqDOQJ/00BuDVdnNeYgPKul9hmgROzmT17WkmUeFJ9Jlrb";
+var HARU="https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@v0.4.0/test/assets/haru/haru_greeter_t03.model3.json";
+var vozOn=false,_falandoK=false,_avApp=null,_avModel=null,_avDoPc=false,_avIniciado=false,_avModo="";
 function falaK(t){ _falandoK=true; vzEstado("falando"); if(vozOn){ var l=String(t||"").trim(); document.getElementById("vzLeg").textContent=l.length>280?l.slice(0,277)+"…":l; } N.speak(t); }
 function vzEstado(e){ var el=document.getElementById("vzEst"); if(el) el.textContent=e||"";
   var m=document.getElementById("vzMic"); if(m) m.classList.toggle("on", e==="ouvindo"); }
@@ -519,7 +566,7 @@ function vzEstado(e){ var el=document.getElementById("vzEst"); if(el) el.textCon
   var _add=add; add=function(r,t){ var x=_add.apply(this,arguments);
     if(vozOn&&r==="kemy"){ var l=String(t||"").replace(/```[\s\S]*?```/g," ").replace(/[*_#>`]/g,"").trim();
       document.getElementById("vzLeg").textContent=l.length>280?l.slice(0,277)+"…":l; }
-    return x; };
+    setTimeout(avPosiciona,30); return x; };
   var _ov=window.onVoice; window.onVoice=function(t){ if(vozOn){ document.getElementById("vzVc").textContent=t?"“"+t+"”":""; vzEstado(t?"pensando":""); } return _ov&&_ov(t); };
   var _oe=window.onVoiceErr; window.onVoiceErr=function(){ var r=_oe&&_oe.apply(this,arguments); if(vozOn){ vzEstado("toque no microfone pra falar"); } return r; };
   var _sd=window.onSpeakDone; window.onSpeakDone=function(){ _falandoK=false;
@@ -530,47 +577,61 @@ function ouvirVoz(){ vzEstado("ouvindo"); ouvir(); }
 function vozMic(){ if(document.getElementById("vzMic").classList.contains("on")){ return; } N.stopSpeak(); _falandoK=false; ouvirVoz(); }
 function modoVoz(on){ vozOn=!!on; var v=document.getElementById("voz"); v.classList.toggle("on",vozOn); v.setAttribute("aria-hidden",vozOn?"false":"true");
   if(vozOn){ document.getElementById("vzLeg").textContent="Pode falar, tô te ouvindo."; document.getElementById("vzVc").textContent="";
-    vzCarrega(); setTimeout(vzAjusta,50); ouvirVoz(); }
-  else { try{N.stopSpeak();}catch(e){} _falandoK=false; document.getElementById("mic").classList.remove("on"); status(); } }
-// Segurança: esta página tem a ponte nativa (controla o PC). Por isso o motor do avatar vem DE DENTRO do APK;
-// só o núcleo da Live2D (licença própria, não vai no repositório) vem da CDN — e com checagem de integridade:
-// se o arquivo mudar, ele não roda e o modo voz segue sem avatar.
-var VZ_CORE_SRI="sha384-MeKqhuhBpq1ZqqshjOzqDOQJ/00BuDVdnNeYgPKul9hmgROzmT17WkmUeFJ9Jlrb";
+    avCarrega(); ouvirVoz(); }
+  else { try{N.stopSpeak();}catch(e){} _falandoK=false; document.getElementById("mic").classList.remove("on"); status(); }
+  avPosiciona(); }
+window.vozVoltar=function(){ if(vozOn){ modoVoz(false); return 1; } return 0; };
 function _vzScript(src,sri){ return new Promise(function(ok,erro){ var s=document.createElement("script"); s.src=src;
   if(sri){ s.integrity=sri; s.crossOrigin="anonymous"; } s.onload=ok; s.onerror=erro; document.head.appendChild(s); }); }
-function vzCarrega(){ if(_vzIniciado) return; _vzIniciado=true;
+function _avTrocaModelo(url){
+  return PIXI.live2d.Live2DModel.from(url,{autoInteract:false}).then(function(model){
+    if(_avModel){ _avApp.stage.removeChild(_avModel); try{_avModel.destroy();}catch(e){} }
+    _avModel=model; _avApp.stage.addChild(model);
+    model._bw=model.width/model.scale.x; model._bh=model.height/model.scale.y; model._esc=[];
+    try{ var ids=(model.internalModel.coreModel.getModel?model.internalModel.coreModel.getModel():model.internalModel.coreModel._model).parts.ids;
+      for(var i=0;i<ids.length;i++) if(/water|logo|sign|credit|水印|签名|署名|文字|字/i.test(ids[i])) model._esc.push(ids[i]); }catch(e){}
+    avPosiciona(); }); }
+function avCarrega(){ if(_avIniciado) return; _avIniciado=true;
   _vzScript("l2d/pixi.min.js")
   .then(function(){ return _vzScript("https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js", VZ_CORE_SRI); })
   .then(function(){ return _vzScript("l2d/cubism4.min.js"); })
   .then(function(){
-    var cv=document.getElementById("vzCv");
-    _vzApp=new PIXI.Application({view:cv,width:cv.clientWidth||360,height:cv.clientHeight||640,backgroundAlpha:0,antialias:true,resolution:Math.min(2,window.devicePixelRatio||1),autoDensity:true});
-    _vzApp.ticker.maxFPS=30;
-    _vzApp.ticker.add(function(){ var m=_vzModel; if(!m) return;
+    var cv=document.getElementById("avCv");
+    _avApp=new PIXI.Application({view:cv,width:200,height:200,backgroundAlpha:0,antialias:true,resolution:Math.min(2,window.devicePixelRatio||1),autoDensity:true});
+    _avApp.ticker.maxFPS=30;
+    document.addEventListener("visibilitychange",function(){ if(document.hidden) _avApp.ticker.stop(); else _avApp.ticker.start(); });
+    _avApp.ticker.add(function(){ var m=_avModel; if(!m) return; var cm=m.internalModel.coreModel;
       var boca=_falandoK?(0.35+0.45*Math.abs(Math.sin(Date.now()/95))):0;
-      try{ m.internalModel.coreModel.setParameterValueById("ParamMouthOpenY",boca); }catch(e){} });
-    // modelo do PC (a mesma Kemy de lá); sem PC na rede, a padrão
+      try{ cm.setParameterValueById("ParamMouthOpenY",boca); }catch(e){}
+      (m._esc||[]).forEach(function(id){ try{ cm.setPartOpacityById(id,0); }catch(e){} }); });
+    setInterval(function(){ if(!_avModel||!_avModo) return; var r=_avApp.screen;   // olha em volta, viva
+      _avModel.focus(r.width/2+(Math.random()-.5)*r.width*.6, r.height*0.3+(Math.random()-.5)*r.height*.3); },2800);
+    // a Kemy do PC (ou a cópia guardada no celular); sem ela, só o modo voz usa um modelo padrão
     return fetch("https://kemy-avatar.local/info").then(function(r){ return r.ok?r.json():{}; }).catch(function(){ return {}; })
-      .then(function(d){ var url=d&&d.modelo ? "https://kemy-avatar.local/"+d.modelo.split("/").map(encodeURIComponent).join("/")
-                                               : "https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@v0.4.0/test/assets/haru/haru_greeter_t03.model3.json";
-        return PIXI.live2d.Live2DModel.from(url,{autoInteract:false}).catch(function(){
-          return PIXI.live2d.Live2DModel.from("https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@v0.4.0/test/assets/haru/haru_greeter_t03.model3.json",{autoInteract:false}); }); });
+      .then(function(d){ if(d&&d.modelo){ _avDoPc=true;
+          return _avTrocaModelo("https://kemy-avatar.local/"+d.modelo.split("/").map(encodeURIComponent).join("/"))
+            .catch(function(){ _avDoPc=false; return _avTrocaModelo(HARU); }); }
+        return _avTrocaModelo(HARU); });
   })
-  .then(function(model){ if(!model) return; _vzModel=model; _vzApp.stage.addChild(model);
-    model._bw=model.width/model.scale.x; model._bh=model.height/model.scale.y;
-    try{ var ids=(model.internalModel.coreModel.getModel?model.internalModel.coreModel.getModel():model.internalModel.coreModel._model).parts.ids, esc=[];
-      for(var i=0;i<ids.length;i++) if(/water|logo|sign|credit|水印|签名|署名|文字|字/i.test(ids[i])) esc.push(ids[i]);
-      if(esc.length) _vzApp.ticker.add(function(){ esc.forEach(function(id){ try{ model.internalModel.coreModel.setPartOpacityById(id,0); }catch(e){} }); });
-    }catch(e){}
-    vzAjusta();
-    setInterval(function(){ if(!vozOn||!_vzModel) return; var w=_vzApp.renderer.width/_vzApp.renderer.resolution;   // olha em volta de leve
-      _vzModel.focus(w/2+(Math.random()-.5)*w*.5, _vzApp.renderer.height/_vzApp.renderer.resolution*0.3+(Math.random()-.5)*60); },2800);
-  })
-  .catch(function(){ _vzIniciado=false; vzEstado("avatar indisponível agora — a conversa funciona igual"); }); }
-function vzAjusta(){ if(!_vzApp) return; var cv=document.getElementById("vzCv"), w=cv.clientWidth, h=cv.clientHeight; if(!w||!h) return;
-  _vzApp.renderer.resize(w,h); var m=_vzModel; if(!m) return;
-  var s=Math.max(w/(m._bw*0.80), h/(m._bh*0.55)); m.anchor.set(0.5,0); m.scale.set(s); m.x=w/2; m.y=-h*0.06; }
-window.addEventListener("resize",function(){ if(vozOn) vzAjusta(); });
-window.vozVoltar=function(){ if(vozOn){ modoVoz(false); return 1; } return 0; };
+  .catch(function(){ _avIniciado=false; if(vozOn) vzEstado("avatar indisponível agora — a conversa funciona igual"); }); }
+// coloca o avatar no lugar certo e enquadra: corpo inteiro (tela inicial), rostinho (topo) ou rosto em tela cheia (voz)
+function avPosiciona(){ var h=document.documentElement, cv=document.getElementById("avCv");
+  var boas=!!document.querySelector("#log .vazio"), modo="", alvo=null;
+  if(vozOn){ modo="voz"; }
+  else if(_avDoPc&&boas){ modo="corpo"; alvo=document.querySelector("#log .avslot"); }
+  else if(_avDoPc){ modo="mini"; alvo=document.getElementById("logobox"); }
+  h.classList.toggle("av-voz",modo==="voz"); h.classList.toggle("av-boas",modo==="corpo"); h.classList.toggle("av-mini",modo==="mini"&&!!_avModel);
+  h.classList.toggle("av-on",!!modo&&!!_avModel); _avModo=modo;
+  if(!_avApp||!_avModel||!modo) return;
+  var x=0,y=0,w=window.innerWidth,hh=window.innerHeight;
+  if(alvo){ var r=alvo.getBoundingClientRect(); x=r.left; y=r.top; w=r.width; hh=r.height; if(!w||!hh) return; }
+  cv.style.left=x+"px"; cv.style.top=y+"px"; cv.style.width=w+"px"; cv.style.height=hh+"px";
+  _avApp.renderer.resize(w,hh); var m=_avModel, bw=m._bw, bh=m._bh;
+  if(modo==="voz"){ var s=Math.max(w/(bw*0.80), hh/(bh*0.55)); m.anchor.set(0.5,0); m.scale.set(s); m.x=w/2; m.y=-hh*0.06; }
+  else if(modo==="mini"){ var s2=w/(bw*0.42); m.anchor.set(0.5,0); m.scale.set(s2); m.x=w/2; m.y=-hh*0.12; }
+  else { var s3=Math.min(w/bw, hh/bh)*0.98; m.anchor.set(0.5,1); m.scale.set(s3); m.x=w/2; m.y=hh; } }
+window.addEventListener("resize",function(){ setTimeout(avPosiciona,60); });
+document.getElementById("log").addEventListener("scroll",function(){ if(_avModo==="corpo") avPosiciona(); },{passive:true});
+setTimeout(avCarrega,900);   // já carrega a Miku ao abrir o app
 </script>
 </body></html>

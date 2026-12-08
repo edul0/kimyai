@@ -119,25 +119,7 @@ public class MainActivity extends AppCompatActivity {
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
                 Uri u = req.getUrl();
                 if (!"kemy-avatar.local".equals(u.getHost())) return null;
-                java.util.Map<String, String> h = new java.util.HashMap<>();
-                h.put("Access-Control-Allow-Origin", "*");
-                String base = prefs.getString("pc_url", ""), tok = prefs.getString("pc_token", "");
-                String caminho = u.getEncodedPath() == null ? "/" : u.getEncodedPath();
-                if (base.isEmpty() || tok.isEmpty() || caminho.contains("..")) {
-                    return new WebResourceResponse("text/plain", "utf-8", 404, "sem PC", h, new java.io.ByteArrayInputStream(new byte[0]));
-                }
-                try {
-                    HttpURLConnection c = (HttpURLConnection) new URL(base.replaceAll("/+$", "") + "/m/l2d" + caminho).openConnection();
-                    c.setRequestProperty("X-Kemy-Token", tok);
-                    c.setConnectTimeout(4000);
-                    c.setReadTimeout(20000);
-                    int st = c.getResponseCode();
-                    String tipo = c.getContentType() == null ? "application/octet-stream" : c.getContentType().split(";")[0];
-                    InputStream in = st == 200 ? c.getInputStream() : new java.io.ByteArrayInputStream(new byte[0]);
-                    return new WebResourceResponse(tipo, null, st == 200 ? 200 : 404, st == 200 ? "OK" : "erro", h, in);
-                } catch (Exception e) {
-                    return new WebResourceResponse("text/plain", "utf-8", 404, "offline", h, new java.io.ByteArrayInputStream(new byte[0]));
-                }
+                return avatarArquivo(u.getEncodedPath() == null ? "/" : u.getEncodedPath());
             }
         });
         web.loadUrl("file:///android_asset/kemy.html");
@@ -175,6 +157,57 @@ public class MainActivity extends AppCompatActivity {
         if (tts != null) tts.shutdown();
         if (recognizer != null) recognizer.destroy();
         super.onDestroy();
+    }
+
+    // Avatar (Live2D) que mora no PC: busca com a chave de pareamento (que nunca vai pro JavaScript) e guarda
+    // uma cópia no aparelho — assim a Miku aparece mesmo longe de casa / com o PC desligado.
+    private WebResourceResponse avatarArquivo(String caminho) {
+        java.util.Map<String, String> h = new java.util.HashMap<>();
+        h.put("Access-Control-Allow-Origin", "*");
+        String base = prefs.getString("pc_url", ""), tok = prefs.getString("pc_token", "");
+        if (caminho.contains("..") || caminho.contains("%2e%2e") || caminho.contains("%2E%2E")) return vazio(h);
+        File cache = new File(new File(getFilesDir(), "avatar"), caminho.replaceAll("^/+", "").replace("%20", " "));
+        String tipo = caminho.endsWith(".json") || caminho.endsWith("/info") ? "application/json"
+                : caminho.endsWith(".png") ? "image/png" : "application/octet-stream";
+        if (!base.isEmpty() && !tok.isEmpty()) {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(base.replaceAll("/+$", "") + "/m/l2d" + caminho).openConnection();
+                c.setRequestProperty("X-Kemy-Token", tok);
+                c.setConnectTimeout(2500);
+                c.setReadTimeout(20000);
+                if (c.getResponseCode() == 200) {
+                    InputStream in = c.getInputStream();
+                    ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        bo.write(buf, 0, n);
+                        if (bo.size() > 40 * 1024 * 1024) throw new Exception("grande demais");
+                    }
+                    byte[] dados = bo.toByteArray();
+                    try {   // guarda a cópia (só dentro da pasta do app)
+                        File dir = cache.getParentFile();
+                        if (dir != null && cache.getCanonicalPath().startsWith(new File(getFilesDir(), "avatar").getCanonicalPath())) {
+                            dir.mkdirs();
+                            FileOutputStream fo = new FileOutputStream(cache);
+                            fo.write(dados);
+                            fo.close();
+                        }
+                    } catch (Exception ignored) { }
+                    return new WebResourceResponse(tipo, null, 200, "OK", h, new java.io.ByteArrayInputStream(dados));
+                }
+            } catch (Exception ignored) { }
+        }
+        try {   // PC fora do alcance: usa a cópia guardada
+            if (cache.isFile() && cache.getCanonicalPath().startsWith(new File(getFilesDir(), "avatar").getCanonicalPath())) {
+                return new WebResourceResponse(tipo, null, 200, "OK", h, new java.io.FileInputStream(cache));
+            }
+        } catch (Exception ignored) { }
+        return vazio(h);
+    }
+
+    private static WebResourceResponse vazio(java.util.Map<String, String> h) {
+        return new WebResourceResponse("text/plain", "utf-8", 404, "sem avatar", h, new java.io.ByteArrayInputStream(new byte[0]));
     }
 
     // voltar do Android: primeiro sai do modo voz (se estiver nele), depois o comportamento normal
