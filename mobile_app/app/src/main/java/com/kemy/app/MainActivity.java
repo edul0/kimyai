@@ -153,6 +153,32 @@ public class MainActivity extends AppCompatActivity {
         runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); });
     }
 
+    private static byte[] zip(byte[] in) {
+        java.util.zip.Deflater d = new java.util.zip.Deflater();
+        d.setInput(in);
+        d.finish();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        while (!d.finished()) out.write(buf, 0, d.deflate(buf));
+        d.end();
+        return out.toByteArray();
+    }
+
+    private static byte[] unzip(byte[] in) throws Exception {
+        java.util.zip.Inflater f = new java.util.zip.Inflater();
+        f.setInput(in);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        while (!f.finished()) {
+            int k = f.inflate(buf);
+            if (k == 0 && (f.needsInput() || f.needsDictionary())) break;
+            out.write(buf, 0, k);
+            if (out.size() > 300_000) throw new Exception("grande demais");
+        }
+        f.end();
+        return out.toByteArray();
+    }
+
     private void cbHttp(String id, int status, String body) {
         js("kemyHttpCb(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(body == null ? "" : body) + ")");
     }
@@ -630,6 +656,89 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 if (!respondeu) cbHttp(id, 504, "estacao_offline");
+            }).start();
+        }
+
+        /** O PC está alcançável pela internet? (ele liberou e mandou a caixa de entrada na última sincronização) */
+        @JavascriptInterface
+        public boolean temRelay() { return Casa.topicoOk(prefs.getString("relay_topic", "")) && !prefs.getString("pc_token", "").isEmpty(); }
+
+        /** Pedido de texto pro PC PELA INTERNET (fora do Wi-Fi de casa): cifrado com a chave deste aparelho,
+         *  vai pela caixa de entrada do PC no ntfy; a resposta volta cifrada num tópico aleatório só desta conversa. */
+        @JavascriptInterface
+        public void pcNet(String id, String txt, String cid, String titulo) {
+            new Thread(() -> {
+                String topico = prefs.getString("relay_topic", ""), tok = prefs.getString("pc_token", "");
+                if (!Casa.topicoOk(topico) || tok.isEmpty()) { cbHttp(id, 412, ""); return; }
+                try {
+                    java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+                    byte[] chave = sha.digest(("kemy-relay-v1|" + tok).getBytes(StandardCharsets.UTF_8));
+                    StringBuilder hex = new StringBuilder();
+                    for (byte b : java.security.MessageDigest.getInstance("SHA-256").digest(("kemy-kid-v1|" + tok).getBytes(StandardCharsets.UTF_8)))
+                        hex.append(String.format(Locale.ROOT, "%02x", b));
+                    String kid = hex.substring(0, 12), mid = Casa.novoId(), resp = "kemy-r-" + Casa.novoId();
+                    byte[] aad = (kid + "." + mid).getBytes(StandardCharsets.UTF_8);
+                    JSONObject corpo = new JSONObject().put("tipo", "ask").put("text", txt).put("cid", cid).put("title", titulo)
+                            .put("ts", System.currentTimeMillis() / 1000).put("resp", resp);
+                    byte[] iv = new byte[12];
+                    new java.security.SecureRandom().nextBytes(iv);
+                    javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+                    c.init(javax.crypto.Cipher.ENCRYPT_MODE, new javax.crypto.spec.SecretKeySpec(chave, "AES"), new javax.crypto.spec.GCMParameterSpec(128, iv));
+                    c.updateAAD(aad);
+                    byte[] ct = c.doFinal(zip(corpo.toString().getBytes(StandardCharsets.UTF_8)));
+                    byte[] tudo = new byte[12 + ct.length];
+                    System.arraycopy(iv, 0, tudo, 0, 12);
+                    System.arraycopy(ct, 0, tudo, 12, ct.length);
+                    String b64 = Base64.encodeToString(tudo, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+                    int n = (b64.length() + 3399) / 3400;
+                    if (n > 8) { cbHttp(id, 413, ""); return; }
+                    long desde = System.currentTimeMillis() / 1000 - 2;
+                    for (int i = 0; i < n; i++)
+                        Casa.publicar(topico, "K1." + kid + "." + mid + "." + i + "." + n + "." + b64.substring(i * 3400, Math.min(b64.length(), (i + 1) * 3400)));
+                    String[] partes = null;
+                    long fim = System.currentTimeMillis() + 110_000;
+                    while (System.currentTimeMillis() < fim) {
+                        HttpURLConnection h = null;
+                        try {
+                            h = (HttpURLConnection) new URL(Casa.NTFY + resp + "/json?since=" + desde).openConnection();
+                            h.setConnectTimeout(10000);
+                            h.setReadTimeout(60000);
+                            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
+                                String linha;
+                                while ((linha = r.readLine()) != null && System.currentTimeMillis() < fim) {
+                                    JSONObject ev = new JSONObject(linha);
+                                    if (!"message".equals(ev.optString("event"))) continue;
+                                    desde = Math.max(desde, ev.optLong("time", desde));
+                                    String[] p = ev.optString("message").split("\\.");
+                                    if (p.length != 6 || !"K1".equals(p[0]) || !kid.equals(p[1]) || !mid.equals(p[2])) continue;
+                                    int i = Integer.parseInt(p[3]), tot = Integer.parseInt(p[4]);
+                                    if (tot < 1 || tot > 8 || i < 0 || i >= tot) continue;
+                                    if (partes == null) partes = new String[tot];
+                                    if (partes.length != tot) continue;
+                                    partes[i] = p[5];
+                                    boolean completo = true;
+                                    for (String x : partes) completo &= x != null;
+                                    if (!completo) continue;
+                                    byte[] b = Base64.decode(android.text.TextUtils.join("", partes), Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+                                    javax.crypto.Cipher d = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+                                    d.init(javax.crypto.Cipher.DECRYPT_MODE, new javax.crypto.spec.SecretKeySpec(chave, "AES"), new javax.crypto.spec.GCMParameterSpec(128, b, 0, 12));
+                                    d.updateAAD(aad);
+                                    JSONObject j = new JSONObject(new String(unzip(d.doFinal(b, 12, b.length - 12)), StandardCharsets.UTF_8));
+                                    Object rr = j.opt("r");
+                                    cbHttp(id, j.optInt("st", 200), rr == null ? "{}" : rr.toString());
+                                    return;
+                                }
+                            }
+                        } catch (java.net.SocketTimeoutException e) {
+                            // sem novidade ainda: escuta de novo até o prazo
+                        } finally {
+                            if (h != null) h.disconnect();
+                        }
+                    }
+                    cbHttp(id, 504, "");
+                } catch (Exception e) {
+                    cbHttp(id, 0, "");
+                }
             }).start();
         }
 

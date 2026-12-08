@@ -1034,6 +1034,50 @@ class InternetRemotoTests(Base):
         corpo.update(extra)
         return kid, mid, K.relay_fechar(tok, kid, mid, corpo)
 
+    def test_pedido_de_texto_pela_internet_volta_a_resposta(self):
+        class Api:
+            busy = False
+            _mob_tokens = {"tokCel"}
+            _feed_seq = 5
+
+            def _rc_cfg(self):
+                return True
+
+            def __init__(self):
+                self.ev, self.pedidos = [], []
+
+            def pedido_do_celular(self, txt, cid, titulo):
+                self.pedidos.append((txt, cid))
+                self.ev += [{"seq": 6, "k": "msg", "r": "user", "t": txt},
+                            {"seq": 7, "k": "msg", "r": "kemy", "t": "Abri o Spotify no PC."}]
+
+            def feed_since(self, s):
+                return [e for e in self.ev if e["seq"] > s]
+        api = Api()
+        lib = um.patch.object(K, "relay_liberado", lambda: True); lib.start(); self.addCleanup(lib.stop)
+        enviados = []
+        with um.patch.object(K, "relay_publicar", lambda top, linhas, host=None: enviados.append((top, linhas))), \
+                um.patch.object(K.time, "sleep", lambda s: None):
+            r = K.relay_atender(api, lambda t: True, self._pedido("tokCel", "ask0000001", tipo="ask",
+                                                                   text="abre o spotify no pc", cid="c1"), {}, [])
+        self.assertEqual(api.pedidos, [("abre o spotify no pc", "c1")])
+        self.assertEqual(r["st"], 200)
+        self.assertEqual([(e["r"], e["t"]) for e in r["r"]["evs"]], [("kemy", "Abri o Spotify no PC.")])
+        kid, mid, txt = K.relay_juntar({}, enviados[0][1][0])
+        self.assertEqual(K.relay_abrir("tokCel", kid, mid, txt)["r"]["evs"][0]["t"], "Abri o Spotify no PC.")
+        # PC ocupado: avisa e não executa
+        api.busy = True
+        with um.patch.object(K, "relay_publicar", lambda *a, **k: None):
+            r = K.relay_atender(api, lambda t: True, self._pedido("tokCel", "ask0000002", tipo="ask", text="x"), {}, [])
+        self.assertEqual(len(api.pedidos), 1)
+        self.assertIn("terminando", r["r"]["evs"][0]["t"])
+        # internet bloqueada: 403, nada executado
+        api.busy = False
+        with um.patch.object(K, "relay_liberado", lambda: False), um.patch.object(K, "relay_publicar", lambda *a, **k: None):
+            r = K.relay_atender(api, lambda t: True, self._pedido("tokCel", "ask0000003", tipo="ask", text="x"), {}, [])
+        self.assertEqual(r, {"st": 403})
+        self.assertEqual(len(api.pedidos), 1)
+
     def test_pc_responde_cifrado_e_bloqueia_repeticao(self):
         api = um.MagicMock()
         api._mob_tokens = {"tokCel"}

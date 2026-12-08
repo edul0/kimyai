@@ -6811,7 +6811,6 @@ def relay_publicar(topico: str, linhas: list, host: str = RELAY_HOST) -> None:
 
 def relay_disponivel() -> bool:
     try:
-        import aiortc  # noqa: F401
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: F401
         return True
     except Exception:
@@ -6832,6 +6831,39 @@ def relay_ativo(api) -> bool:
             os.environ.get("KEMY_RC_INTERNET", "1") != "0"
     except Exception:
         return False
+
+
+def relay_pedido(api, corpo: dict, espera: float = 90.0, passo: float = 0.5) -> dict:
+    """Pedido de texto vindo do celular PELA INTERNET ('abre o spotify no pc', 'desliga o pc'...): a Kemy faz
+    no PC e devolve o que respondeu (resumido, pra caber em poucas mensagens do ntfy)."""
+    txt = str(corpo.get("text") or "").strip()[:4000]
+    if not txt:
+        return {"st": 400}
+    if api.busy:
+        return {"st": 200, "r": {"evs": [{"k": "msg", "r": "sys",
+                                          "t": "Estou terminando outra tarefa no PC — tenta de novo em instantes."}]}}
+    seq0 = getattr(api, "_feed_seq", 0)
+    api.pedido_do_celular(txt, str(corpo.get("cid") or "")[:80], str(corpo.get("title") or "")[:80])
+    inicio = time.time()
+    while time.time() - inicio < espera:
+        time.sleep(passo)
+        evs = api.feed_since(seq0)
+        respondeu = any(e.get("k") == "msg" and e.get("r") == "kemy" for e in evs)
+        if not api.busy and (respondeu or (evs and time.time() - inicio > 3)):
+            break
+    sai, total = [], 0
+    for e in api.feed_since(seq0):
+        if e.get("k") == "msg" and e.get("r") in ("kemy", "sys") and e.get("t"):
+            t = str(e["t"])[:2500]
+        elif e.get("k") == "file":
+            t, e = "Arquivo pronto no PC: " + str(e.get("name", ""))[:120], {"r": "sys"}
+        else:
+            continue
+        if total + len(t) > 7000:
+            break
+        total += len(t)
+        sai.append({"k": "msg", "r": e.get("r"), "t": t, "cid": str(corpo.get("cid") or "")[:80]})
+    return {"st": 200, "r": {"evs": sai, "busy": bool(api.busy)}}
 
 
 def relay_atender(api, token_ok, pedido, vistos: dict, feitos: list, host: str = RELAY_HOST) -> dict | None:
@@ -6858,6 +6890,8 @@ def relay_atender(api, token_ok, pedido, vistos: dict, feitos: list, host: str =
         return None
     if not (api._rc_cfg() and relay_liberado()):
         r = {"st": 403}
+    elif corpo.get("tipo") == "ask":
+        r = relay_pedido(api, corpo)
     else:
         try:
             if getattr(api, "_rtc", None) is None:
@@ -7194,17 +7228,7 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 if api.busy:
                     return self._send(200, {"error": "Estou terminando outra tarefa no PC — já te respondo."})
 
-                cid, titulo = str(body.get("cid") or ""), str(body.get("title") or "")
-
-                def _run():
-                    api._from_mobile = True
-                    try:
-                        if cid:
-                            api.usar_conversa_do_celular(cid, titulo)
-                        api.send_text(txt)
-                    finally:
-                        api._from_mobile = False
-                threading.Thread(target=_run, daemon=True).start()
+                api.pedido_do_celular(txt, str(body.get("cid") or ""), str(body.get("title") or ""))
                 return self._send(200, {"ok": True})
             return self._send(404, {"error": "?"})
 
@@ -10349,11 +10373,11 @@ class WebApi:
         if re.fullmatch(r"(?:kemy )?(?:libera|liberar|ativa|ativar|liga|ligar|permite|permitir)(?: o)? (?:controle|acesso)"
                         r"(?: remoto)? (?:pela|por|na) internet", t):
             if not relay_disponivel():
-                self._say_reply("Essa versão não tem o módulo de vídeo, então não dá pra controlar pela internet" + fim)
+                self._say_reply("Essa versão não tem o módulo de criptografia, então não dá pra liberar pela internet" + fim)
                 return True
             if not self._confirma("Liberar controle pela internet?",
-                                  "Seus aparelhos PAREADOS vão poder ver e mexer neste PC de QUALQUER lugar, não só no "
-                                  "mesmo Wi-Fi.\n\nA conexão é combinada por mensagens cifradas (ntfy.sh, grátis) e o "
+                                  "Seus aparelhos PAREADOS vão poder ver e mexer neste PC — e pedir coisas pra Kemy "
+                                  "dele — de QUALQUER lugar, não só no mesmo Wi-Fi.\n\nA conexão é combinada por mensagens cifradas (ntfy.sh, grátis) e o "
                                   "vídeo vai direto PC↔celular. Pra desligar: 'bloqueia o controle pela internet'.\n\n"
                                   "OK = liberar."):
                 self._say_reply("Ok, continua só no Wi-Fi de casa" + fim)
@@ -10421,6 +10445,18 @@ class WebApi:
             fila.append(ev)
             if len(fila) > 400:
                 del fila[:len(fila) - 400]
+
+    def pedido_do_celular(self, txt: str, cid: str = "", titulo: str = "") -> None:
+        """Executa no PC um pedido que veio do celular (Wi-Fi ou internet), na conversa do celular."""
+        def _run():
+            self._from_mobile = True
+            try:
+                if cid:
+                    self.usar_conversa_do_celular(cid, titulo)
+                self.send_text(txt)
+            finally:
+                self._from_mobile = False
+        threading.Thread(target=_run, daemon=True).start()
 
     def feed_since(self, since: int) -> list:
         with self.__dict__.setdefault("_feed_lock", threading.Lock()):

@@ -241,6 +241,8 @@ async function enviar(txt,voz){txt=(txt||"").trim();if(!txt||ocupado)return;porV
   if(lembrete(txt,n))return;
   if(listas(txt,n))return;
   // pedido pro PC: faz agora se ele estiver online; senão entra na fila
+  var netOk=!pcOn&&N.pcNet&&N.temRelay&&N.temRelay();   // fora do Wi-Fi: o PC liberou pedidos pela internet?
+  if(netOk&&PC_RX.test(n)&&await pedirPelaNet(txt))return;
   if(/^(desliga|desligar|reinicia|reiniciar|suspende|suspender|hiberna|hibernar)( o| meu)? (pc|computador)/.test(n)&&!pcOn){
     responde("O PC não está acessível agora — e comando de desligar/reiniciar eu não deixo na fila (pra ele não desligar do nada depois).");return;}
   if(PC_RX.test(n)){ if(pcOn){await pedirAoPc(txt);} else {P.fila.push({t:txt,ts:Date.now()});salva();status();
@@ -370,6 +372,17 @@ function actsPc(itens){   // botões vindos do PC: o comando vai PRO PC (ex.: Pa
   itens.forEach(function(it){var b=el("button");b.textContent=it[0];
     b.onclick=function(){a.remove();if(it[1]==="controlar o pc"){abrirRc();return;}add("user",it[1]);pedirAoPc(it[1]);};a.appendChild(b);});
   log.appendChild(a);log.scrollTop=log.scrollHeight;}
+async function pedirPelaNet(txt){   // pedido cifrado pela internet; resposta da Kemy do PC volta pra cá
+  ocupado=true;status("falando com o PC pela internet…");bolha("sys","PC fora do Wi-Fi — mandando pela internet (cifrado)…");
+  var voz=porVoz;var r=await chama("pcNet",[txt,P.ativa||"",atual().title||""]);ocupado=false;
+  var d={};try{d=JSON.parse(r.body||"{}");}catch(e){}
+  if(r.st===403){responde("O PC não está liberado pra pedidos pela internet. No PC, diga: “libera o controle pela internet”.");status();return true;}
+  if(r.st!==200){status();return false;}   // PC desligado/sem internet: cai na fila
+  var falou=false;(d.evs||[]).forEach(function(e){
+    if(e.r==="kemy"){aplicaMsg(e);falou=true;if(voz&&P.falar)N.speak(e.t.replace(/\*\*/g,"").slice(0,600));}
+    else bolha("sys",e.t);});
+  if(!falou&&!(d.evs||[]).length)responde("O PC recebeu e está fazendo.");
+  porVoz=false;status();return true;}
 async function pedirAoPc(txt){ocupado=true;status("fazendo no PC…");
   var r0=await chama("pc",["GET","/sync?since=0",""]);var seq0=0;try{seq0=JSON.parse(r0.body).seq||0;}catch(e){}
   var r=await chama("pc",["POST","/ask",JSON.stringify({text:txt,cid:P.ativa,title:atual().title})]);ocupado=false;
