@@ -916,6 +916,26 @@ class AtualizacaoTests(Base):
     def test_pasta_gravavel(self):
         self.assertTrue(K.pasta_gravavel(self.cfg))
 
+    def test_modelo_live2d_padrao_automatico(self):
+        def fazer(pasta, nome):
+            d = self.cfg / "pc" / pasta; (d / "tex").mkdir(parents=True)
+            (d / f"{nome}.moc3").write_bytes(b"m"); (d / "tex" / "t.png").write_bytes(b"p")
+            (d / f"{nome}.model3.json").write_text(json.dumps({"FileReferences": {"Moc": f"{nome}.moc3",
+                                                   "Textures": ["tex/t.png"]}}), encoding="utf-8")
+            return d / f"{nome}.model3.json"
+        so_json = self.cfg / "pc" / "Solto"; so_json.mkdir(parents=True)
+        (so_json / "RetrynowMiku.model3.json").write_text('{"FileReferences":{"Moc":"x.moc3"}}', encoding="utf-8")
+        fazer("Outro", "Haru")
+        miku = fazer("Downloads/RetrynowMiku", "RetrynowMiku")
+        self.assertFalse(K.modelo_live2d_valido(so_json / "RetrynowMiku.model3.json"))   # só o json não serve
+        self.assertEqual(K.procurar_modelo_live2d(raizes=[self.cfg / "pc"]), miku)
+        with um.patch.object(K, "procurar_modelo_live2d", lambda: miku):
+            self.o._auto_modelo_padrao()
+        self.assertTrue(self.o._modelo_do_usuario())
+        self.assertTrue((self.cfg / "live2d" / "RetrynowMiku" / "RetrynowMiku.moc3").is_file())
+        self.assertEqual((self.cfg / "kemy_l2d_model.txt").read_text(encoding="utf-8"),
+                         "RetrynowMiku/RetrynowMiku.model3.json")
+
     def test_modelo_live2d_zipado(self):
         import zipfile
         zp = self.cfg / "miku.zip"

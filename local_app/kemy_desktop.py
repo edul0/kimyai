@@ -965,6 +965,52 @@ def explicar_falha_update(res: str) -> str:
     return "motivo desconhecido"
 
 
+def modelo_live2d_valido(m: Path) -> bool:
+    """O .model3.json tem o .moc3 e as texturas ao lado? (só o json sozinho não serve)"""
+    try:
+        d = json.loads(m.read_text(encoding="utf-8-sig"))
+        ref = d.get("FileReferences") or {}
+        moc = ref.get("Moc")
+        texs = ref.get("Textures") or []
+        return bool(moc) and (m.parent / moc).is_file() and all((m.parent / t).is_file() for t in texs)
+    except Exception:
+        return False
+
+
+def procurar_modelo_live2d(preferir: str = "miku", raizes: list | None = None, profundidade: int = 5) -> Path | None:
+    """Procura no PC um modelo Live2D completo (Downloads, Área de Trabalho, Documentos...).
+    Prefere o que tem 'miku' no nome. Não entra em pastas de sistema nem fundo demais."""
+    if raizes is None:
+        casa = Path.home()
+        raizes = [casa / n for n in ("Downloads", "Desktop", "Área de Trabalho", "Documents", "Documentos",
+                                     "Pictures", "Imagens")]
+        raizes += [p for p in casa.glob("OneDrive*/*") if p.is_dir()]
+    achados = []
+    for raiz in raizes:
+        try:
+            raiz = Path(raiz)
+            if not raiz.is_dir():
+                continue
+            base = len(raiz.parts)
+            for dirpath, dirnames, filenames in os.walk(raiz):
+                if len(Path(dirpath).parts) - base >= profundidade:
+                    dirnames[:] = []
+                dirnames[:] = [d for d in dirnames if not d.startswith((".", "$")) and d.lower() not in
+                               ("node_modules", "appdata", "windows", "program files", "_internal")]
+                for f in filenames:
+                    if f.lower().endswith(".model3.json"):
+                        m = Path(dirpath) / f
+                        if modelo_live2d_valido(m):
+                            achados.append(m)
+        except Exception:
+            continue
+    if not achados:
+        return None
+    pref = (preferir or "").lower()
+    achados.sort(key=lambda m: (pref not in str(m).lower(), -m.stat().st_mtime))
+    return achados[0]
+
+
 def extrair_modelo_live2d(zp: Path) -> Path | None:
     """Descompacta um modelo Live2D zipado (como vem do Booth/nizima) num TEMP e devolve o .model3.json.
     Protegido: ignora caminhos que tentam sair da pasta (zip slip) e zips grandes demais."""
@@ -7372,6 +7418,7 @@ class WebApi:
         threading.Thread(target=self._connect, daemon=True).start()
         threading.Thread(target=self._update_flag, daemon=True).start()
         threading.Timer(6.0, self._limpar_versao_antiga).start()   # versão antiga em outra pasta? pergunta e exclui
+        threading.Timer(2.0, self._avatar_padrao_boot).start()   # modelo Live2D do usuário (ex.: Miku) já abre como padrão
         threading.Thread(target=self._start_obs, daemon=True).start()
         threading.Thread(target=self._start_preview, daemon=True).start()
         it = self._cur() or {}
@@ -12494,6 +12541,52 @@ class WebApi:
                     return
         except Exception:
             pass
+
+    def _instalar_pasta_l2d(self, src: Path) -> str:
+        """Copia a pasta do modelo pra %APPDATA%\\Kemy\\live2d e marca como o avatar padrão. Devolve o nome ou ''."""
+        pasta = src.parent
+        arqs = [f for f in pasta.rglob("*") if f.is_file()]
+        if len(arqs) > 3000 or sum(f.stat().st_size for f in arqs) > 300 * 1024 * 1024:
+            return ""
+        nome = re.sub(r"[^\w.-]+", "_", pasta.name).strip("._")[:40] or "modelo"
+        dest = config_dir() / "live2d" / nome
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(pasta, dest)
+        self._l2d_pref().write_text(f"{nome}/{src.name}", encoding="utf-8")
+        self._shrink_l2d_textures(dest)
+        return nome
+
+    def _modelo_do_usuario(self) -> bool:
+        try:
+            rel = self._l2d_pref().read_text(encoding="utf-8").strip()
+            return bool(rel) and not rel.startswith("MaoGoth/")
+        except Exception:
+            return False
+
+    def _auto_modelo_padrao(self) -> None:
+        """Abriu a Kemy e não tem modelo próprio ainda? Procura um modelo Live2D completo no PC
+        (ex.: a Miku que você baixou) e já deixa ele como avatar padrão — sem precisar escolher."""
+        if os.environ.get("KEMY_L2D_AUTO", "1") == "0" or self._modelo_do_usuario():
+            return
+        try:
+            m = procurar_modelo_live2d()
+            if m and self._instalar_pasta_l2d(m):
+                self._l2d_auto_novo = True
+        except Exception:
+            pass
+
+    def _avatar_padrao_boot(self) -> None:
+        self._auto_modelo_padrao()
+        if not self._modelo_do_usuario():
+            return
+        url = self.live2d_model_url()
+        if url:
+            self._js(f"useLocalL2D({json.dumps(url)})")
+            if getattr(self, "_l2d_auto_novo", False):
+                nome = self._l2d_pref().read_text(encoding="utf-8").split("/")[0]
+                self._msg("sys", f"✨ Achei o modelo '{nome}' no seu PC e deixei ele como meu avatar padrão.",
+                          store=False)
 
     def live2d_model_url(self) -> str:
         """URL local do modelo Live2D escolhido (ou o padrão embutido). Servido pelo servidor local."""
