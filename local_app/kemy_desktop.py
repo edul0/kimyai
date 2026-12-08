@@ -5745,7 +5745,7 @@ class KemyRTC:
         import fractions
         import av
         from aiortc.codecs import h264
-        h264.DEFAULT_BITRATE, h264.MIN_BITRATE, h264.MAX_BITRATE = 8_000_000, 1_500_000, 20_000_000
+        h264.DEFAULT_BITRATE, h264.MIN_BITRATE, h264.MAX_BITRATE = 12_000_000, 2_000_000, 25_000_000
         rtc = self
         hw = [
             ("h264_nvenc", {"preset": "p1", "tune": "ull", "zerolatency": "1", "rc": "cbr", "delay": "0"}),
@@ -5763,8 +5763,9 @@ class KemyRTC:
                     c.width, c.height = frame.width, frame.height
                     c.bit_rate = self_enc.target_bitrate
                     c.pix_fmt = "nv12" if nome != "libx264" else "yuv420p"
-                    c.framerate = fractions.Fraction(30, 1)
-                    c.time_base = fractions.Fraction(1, 30)
+                    fps = 30 if nome == "libx264" else 60
+                    c.framerate = fractions.Fraction(fps, 1)
+                    c.time_base = fractions.Fraction(1, fps)
                     c.gop_size = 120
                     c.max_b_frames = 0
                     c.options = opts
@@ -5843,21 +5844,42 @@ class KemyRTC:
         class Tela(VideoStreamTrack):
             kind = "video"
 
+            async def _relogio(self):
+                """Ritmo próprio: 60 qps com placa de vídeo, 30 no processador. Atrasou? ressincroniza
+                (nunca manda rajada de quadros velhos — isso é o que dá a sensação de 'travado')."""
+                fps = 60 if rtc.encoder and rtc.encoder != "libx264" else 30
+                agora = time.time()
+                if not hasattr(self, "_t0"):
+                    self._t0, self._ts = agora, 0
+                else:
+                    self._ts += int(90000 / fps)
+                    falta = self._t0 + self._ts / 90000 - agora
+                    if falta > 0:
+                        await asyncio.sleep(falta)
+                    elif falta < -0.1:
+                        self._t0 = agora - self._ts / 90000
+                return self._ts, fractions.Fraction(1, 90000)
+
             async def recv(self):
                 if not (api._rc_cfg() and valido()):   # bloqueou o remoto ou desconectou o aparelho: corta
                     from aiortc.mediastreams import MediaStreamError
                     asyncio.ensure_future(pc.close())
                     raise MediaStreamError
-                pts, tb = await self.next_timestamp()
-                bruto = await asyncio.get_running_loop().run_in_executor(None, api._rc_capturar_bruto)
+                pts, tb = await self._relogio()
+                api._rc_pedido_ts = time.time()
+                bruto = api.rc_bruto_recente()
+                if bruto is None:   # captura contínua ainda não começou: pega um direto
+                    bruto = await asyncio.get_running_loop().run_in_executor(None, api._rc_capturar_bruto)
                 w, h, buf, fmt = bruto
-                arr = np.frombuffer(buf, dtype=np.uint8).reshape(h, w, 4 if fmt == "bgra" else 3)
+                arr = np.ascontiguousarray(buf) if isinstance(buf, np.ndarray) else np.frombuffer(buf, dtype=np.uint8).reshape(h, w, 4 if fmt == "bgra" else 3)
                 fr = av.VideoFrame.from_ndarray(arr, format=fmt)
                 alvo = max(640, min(int(getattr(rtc, "largura", largura) or 1920), w))
-                if w > alvo:
-                    fr = fr.reformat(width=alvo - alvo % 2, height=int(h * alvo / w) // 2 * 2)
+                pix = "yuv420p" if (not rtc.encoder or rtc.encoder == "libx264") else "nv12"
+                if w > alvo:   # escala + converte numa passada só (antes eram duas)
+                    fr = fr.reformat(width=alvo - alvo % 2, height=int(h * alvo / w) // 2 * 2, format=pix)
+                else:
+                    fr = fr.reformat(width=w - w % 2, height=h - h % 2, format=pix)
                 fr.pts, fr.time_base = pts, tb
-                api._rc_pedido_ts = time.time()
                 if time.time() - getattr(self, "_aviso_ts", 0) > 2:   # só assistindo também mantém o aviso vermelho no PC
                     self._aviso_ts = time.time()
                     api._rc_sinal(quem)
@@ -5870,7 +5892,7 @@ class KemyRTC:
         @pc.on("datachannel")
         def _canal(ch):
             async def cursor():
-                ult, enc = None, ""
+                ult, enc, adm, t_adm = None, "", None, 0.0
                 while ch.readyState == "open":
                     c = api.rc_cursor_norm()
                     if c and c != ult:
@@ -5879,7 +5901,13 @@ class KemyRTC:
                     if rtc.encoder and rtc.encoder != enc:   # avisa a página se é placa de vídeo ou processador
                         enc = rtc.encoder
                         ch.send(json.dumps({"encoder": enc}))
-                    await asyncio.sleep(0.03)
+                    if time.time() - t_adm > 0.8:   # janela de administrador na frente e a Kemy sem admin? avisa
+                        t_adm = time.time()
+                        a = await asyncio.get_running_loop().run_in_executor(None, api.rc_estado_admin)
+                        if a != adm:
+                            adm = a
+                            ch.send(json.dumps({"admin": a}))
+                    await asyncio.sleep(0.016)
 
             @ch.on("open")
             def _abriu():
@@ -5894,7 +5922,7 @@ class KemyRTC:
                 if not (api._rc_cfg() and valido()):
                     return
                 api._rc_sinal("vídeo")
-                asyncio.get_running_loop().run_in_executor(None, api.rc_input, ev)
+                rtc.entrada(ev)
 
             if ch.readyState == "open":
                 _abriu()
@@ -5919,6 +5947,49 @@ class KemyRTC:
         resp = await pc.createAnswer()
         await pc.setLocalDescription(resp)
         return {"sdp": pc.localDescription.sdp, "type": pc.localDescription.type}
+
+    def entrada(self, ev: dict) -> None:
+        """Eventos de mouse/teclado numa fila única, NA ORDEM. Movimentos relativos seguidos viram um só."""
+        import queue
+        if not hasattr(self, "_fila"):
+            self._fila = queue.Queue()
+            threading.Thread(target=self._aplicar_entradas, daemon=True, name="kemy-rc-input").start()
+        self._fila.put(ev)
+
+    def _aplicar_entradas(self) -> None:
+        import queue
+        while True:
+            try:
+                self._aplicar_um(self._fila.get())
+            except Exception:
+                pass
+
+    def _aplicar_um(self, ev) -> None:
+        import queue
+        if not isinstance(ev, dict):
+            return
+        prox = None
+        if ev.get("t") == "rel":
+            dx, dy = float(ev.get("dx") or 0), float(ev.get("dy") or 0)
+            while True:   # junta o que já chegou de movimento (fila atrasada = mouse 'arrastando')
+                try:
+                    prox = self._fila.get_nowait()
+                except queue.Empty:
+                    prox = None
+                    break
+                if not isinstance(prox, dict) or prox.get("t") != "rel":
+                    break
+                dx, dy = dx + float(prox.get("dx") or 0), dy + float(prox.get("dy") or 0)
+            ev = {"t": "rel", "dx": dx, "dy": dy}
+        for e in (ev, prox):
+            if isinstance(e, dict):
+                try:
+                    if e.get("t") == "admin":
+                        self.api.rc_virar_admin()
+                    else:
+                        self.api.rc_input(e)
+                except Exception:
+                    pass
 
     def fechar_todos(self):
         import asyncio
@@ -5969,6 +6040,10 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  #msg img{width:72px;height:72px;border-radius:50%}#msg a{color:#b9a6ff}#msg b{color:#fff}
  #dica{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:16px 20px;border-radius:18px;background:rgba(18,18,23,.88);backdrop-filter:blur(14px);
    border:1px solid rgba(255,255,255,.1);font-size:13px;line-height:1.7;color:#d9d6e4;transition:opacity .5s;pointer-events:none}
+ #adm{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:none;align-items:center;gap:8px;max-width:92vw;
+   padding:6px 6px 6px 12px;border-radius:999px;background:rgba(40,22,30,.9);border:1px solid rgba(255,140,140,.35);font-size:12px;color:#f3d9de;z-index:6;
+   backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+ #adm button{border:0;border-radius:999px;padding:6px 11px;background:#8461f5;color:#fff;font:600 12px inherit}
 </style></head><body>
 <img id="tela" alt=""><video id="vid" autoplay playsinline muted disablepictureinpicture></video><div id="toque"></div>
 <svg id="cur" viewBox="0 0 18 26"><path d="M1 1v19l4.6-4.2 3.2 7.4 3.1-1.3-3.2-7.3H15z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>
@@ -5987,7 +6062,7 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 </div>
 <div id="puxa"></div><div id="bola" title="Menu"></div>
 <input id="kb" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
-<div id="msg"></div>
+<div id="msg"></div><div id="adm"><span id="admt"></span><button id="admb">Virar admin</button></div>
 <script>
 var TOK=localStorage.getItem("kemy_tok")||"",tela=document.getElementById("tela"),toq=document.getElementById("toque"),st=document.getElementById("st");
 var ehToque=matchMedia("(pointer:coarse)").matches,modo=ehToque?"pad":"direto",hd=true,dirProx=false;
@@ -6026,13 +6101,21 @@ function puxar(){ if(!rodando)return;
     im.onerror=function(){URL.revokeObjectURL(u);setTimeout(puxar,200);};im.src=u;})
   .catch(function(e){if(e===0)return;status("reconectando…",false);setTimeout(puxar,800);});}
 function WV(){return hd?1920:1280;}
+function mostraAdmin(a){var b=$("adm");if(!a){b.style.display="none";return;}
+  $("admt").textContent=a==="precisa"?"Janela de administrador: o Windows bloqueia o controle":"Janela de administrador bloqueada. No PC, diga uma vez: liberar admin pelo celular";
+  $("admb").style.display=a==="precisa"?"":"none";b.style.display="flex";}
+document.addEventListener("DOMContentLoaded",function(){$("admb").onclick=function(){
+  if(dc&&dc.readyState==="open")dc.send(JSON.stringify({t:"admin"}));
+  $("admt").textContent="Reabrindo a Kemy como administradora…";$("admb").style.display="none";
+  setTimeout(function(){location.reload();},6000);};});
 async function tentarVideo(){ if(!window.RTCPeerConnection)return false;
   try{ pc=new RTCPeerConnection({iceServers:[]});
     pc.addTransceiver("video",{direction:"recvonly"});
     dc=pc.createDataChannel("input",{ordered:true});
     dc.onmessage=function(m){var d;try{d=JSON.parse(m.data);}catch(x){return;}
       if(d.c&&!movendo){CUR.x=d.c[0];CUR.y=d.c[1];desenhaCursor();}
-      if(d.encoder){encoder=d.encoder;}};
+      if(d.encoder){encoder=d.encoder;}
+      if("admin" in d)mostraAdmin(d.admin);};
     pc.ontrack=function(e){vid.srcObject=(e.streams&&e.streams[0])||new MediaStream([e.track]);
       try{e.receiver.playoutDelayHint=0;}catch(x){} try{e.receiver.jitterBufferTarget=0;}catch(x){}
       vid.play().catch(function(){});};
@@ -8792,6 +8875,35 @@ class WebApi:
                              "Estou como usuário comum: janelas de administrador (Gerenciador de Tarefas, instaladores) não "
                              "aceitam meus cliques. Diga 'abre a kemy como administrador'") + fim)
             return True
+        if re.fullmatch(r"(?:kemy )?(?:libera|liberar|ativa|ativar|permite|permitir|deixa)(?: o)? (?:modo )?admin\w*"
+                        r" (?:pelo|no|do|via) (?:celular|remoto|controle remoto|acesso remoto)", t):
+            if os.name != "nt":
+                self._say_reply("Isso só existe no Windows" + fim)
+                return True
+            if not self._eh_admin():
+                self._say_reply("Esse passo é feito uma vez só, aqui no PC: diga 'abre a kemy como administrador', "
+                                "confirme no Windows e peça de novo" + fim)
+                return True
+            if not self._confirma("Liberar modo administrador pelo controle remoto?",
+                                  "Vou criar uma tarefa do Windows que reabre a Kemy como ADMINISTRADOR sem a janela de "
+                                  "confirmação (UAC) — ela não aparece no celular, por isso hoje trava tudo.\n\n"
+                                  "Com isso, pelo remoto você mexe no Gerenciador de Tarefas, regedit, instaladores...\n\n"
+                                  "Atenção: qualquer programa no seu usuário poderá abrir a Kemy como admin. Deixe a Kemy "
+                                  "numa pasta só sua (ex.: C:\\Kemy). Pra desfazer: 'tira o admin do celular'.\n\nOK = liberar."):
+                self._say_reply("Ok, não liberei" + fim)
+                return True
+            ok, err = self._criar_tarefa_admin()
+            self._say_reply(("Liberado. No remoto, quando aparecer uma janela de administrador, toque em 'Virar admin' "
+                             "no aviso de cima e eu reabro sozinha como administradora" if ok else
+                             "O Windows recusou criar a tarefa: " + err) + fim)
+            return True
+        if re.fullmatch(r"(?:kemy )?(?:tira|tirar|remove|remover|desativa|desativar|bloqueia|bloquear)(?: o)? (?:modo )?admin\w*"
+                        r" (?:do|pelo|no) (?:celular|remoto|controle remoto)", t):
+            if os.name == "nt":
+                self._run_quiet(["schtasks", "/delete", "/tn", self._TAREFA_ADMIN, "/f"])
+                self._tarefa_admin_ts = 0
+            self._say_reply("Pronto, o remoto não reabre mais a Kemy como administradora" + fim)
+            return True
         m = re.fullmatch(r"(?:kemy )?(?:abre|abrir|reabre|reabrir|reinicia|reiniciar|roda|rodar|inicia|iniciar)(?: a kemy| voce| vc)? "
                          r"(?:como|em modo|no modo) admin\w*(?: (com|junto com|quando ligar) o windows)?", t)
         if not m:
@@ -8929,6 +9041,7 @@ class WebApi:
 
     def _rc_capturar(self):
         """Tela inteira como imagem PIL. 'mss' (bem mais rápido) se instalado; senão ImageGrab."""
+        self._rc_dpi_thread()
         from PIL import Image
         if os.name == "nt" and not getattr(self, "_rc_dpi", False):
             try:
@@ -8952,6 +9065,7 @@ class WebApi:
 
     def _rc_capturar_bruto(self):
         """(largura, altura, bytes, formato) direto da tela — pro vídeo WebRTC (sem passar por PIL)."""
+        self._rc_dpi_thread()
         if os.name == "nt" and not getattr(self, "_rc_dpi", False):
             try:
                 import ctypes
@@ -9037,12 +9151,30 @@ class WebApi:
                 self._rc_cond.wait(max(0.01, fim - time.time()))
             return self._rc_quadro
 
+    @staticmethod
+    def _rc_dpi_thread() -> None:
+        """Pixels REAIS nesta linha de execução. Sem isso, com a escala do Windows em 125%/150%, a posição do mouse vem
+        'encolhida' e a setinha do celular fica deslocada do mouse de verdade (o vídeo é em pixels reais).
+        SetProcessDPIAware sozinho não basta: o WebView já fixou o modo do processo antes."""
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+            ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))   # PER_MONITOR_AWARE_V2
+        except Exception:
+            try:
+                import ctypes
+                ctypes.windll.user32.SetProcessDPIAware()
+            except Exception:
+                pass
+
     def _rc_pos_mouse(self):
         if os.name != "nt":
             return None
         try:
             import ctypes
             from ctypes import wintypes
+            self._rc_dpi_thread()
             pt = wintypes.POINT()
             ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
             return pt.x, pt.y
@@ -9086,12 +9218,152 @@ class WebApi:
             return ([0x10] if sh & 1 else []) + ([0x11] if sh & 2 else []) + ([0x12] if sh & 4 else []) + [vk]
         return None
 
+    def rc_bruto_recente(self):
+        """Último quadro cru da captura contínua (linha própria). Sem pedidos por 3 s, a captura para sozinha.
+        No Windows usa a Duplicação de Tela (DXGI, a mesma via de AnyDesk/Parsec: ~2 ms por quadro, pega jogos e
+        vídeo acelerado); sem ela, mss."""
+        if not getattr(self, "_rc_bruto_on", False):
+            self._rc_bruto_on = True
+            threading.Thread(target=self._rc_bruto_motor, daemon=True, name="kemy-rc-captura").start()
+        return getattr(self, "_rc_bruto", None)
+
+    def _rc_bruto_motor(self) -> None:
+        cam = None
+        try:
+            self._rc_dpi_thread()
+            if os.name == "nt" and os.environ.get("KEMY_RC_DXGI", "1") != "0":
+                import dxcam
+                cam = dxcam.create(output_color="BGRA")
+        except Exception:
+            cam = None
+        falhas = 0
+        try:
+            while time.time() - getattr(self, "_rc_pedido_ts", 0) < 3 and self._rc_cfg():
+                t0 = time.time()
+                try:
+                    if cam is not None:
+                        arr = cam.grab()   # None = tela não mudou: mantém o último
+                        if arr is not None:
+                            h, w = arr.shape[:2]
+                            self._rc_tela = (w, h)
+                            self._rc_bruto = (w, h, arr, "bgra")
+                            falhas = 0
+                        elif getattr(self, "_rc_bruto", None) is None:
+                            falhas += 1
+                            if falhas > 30:   # nunca entregou nada: desiste do DXGI
+                                cam = None
+                    else:
+                        self._rc_bruto = self._rc_capturar_bruto()
+                except Exception:
+                    cam = None   # DXGI caiu (troca de resolução, tela de bloqueio...): segue com mss
+                    time.sleep(0.05)
+                time.sleep(max(0.0, 1 / 60 - (time.time() - t0)))
+        finally:
+            self._rc_bruto_on = False
+            self._rc_bruto = None
+            try:
+                if cam is not None:
+                    cam.release()
+            except Exception:
+                pass
+
+    # --- janelas de administrador (Gerenciador de Tarefas, instaladores, regedit...) ---
+    def _janela_frente_elevada(self) -> bool:
+        """A janela da frente é de um programa rodando como administrador? (o Windows bloqueia cliques/teclas de
+        programas comuns nelas — por isso o Gerenciador de Tarefas 'não fecha' pelo remoto)."""
+        if os.name != "nt":
+            return False
+        import ctypes
+        from ctypes import wintypes
+        u, k, adv = ctypes.windll.user32, ctypes.windll.kernel32, ctypes.windll.advapi32
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(u.GetForegroundWindow(), ctypes.byref(pid))
+        if not pid.value:
+            return False
+        h = k.OpenProcess(0x1000, False, pid.value)   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return True   # nem consulta deixa: é protegido/elevado
+        tok = wintypes.HANDLE()
+        try:
+            if not adv.OpenProcessToken(h, 0x0008, ctypes.byref(tok)):
+                return True
+            elev, n = wintypes.DWORD(), wintypes.DWORD()
+            ok = adv.GetTokenInformation(tok, 20, ctypes.byref(elev), 4, ctypes.byref(n))   # TokenElevation
+            k.CloseHandle(tok)
+            return bool(ok and elev.value)
+        finally:
+            k.CloseHandle(h)
+
+    def rc_estado_admin(self) -> str:
+        """'' = tudo certo · 'precisa' = janela de admin na frente e a Kemy comum · 'sem_tarefa' = idem, mas falta
+        o passo único no PC pra Kemy virar admin sem a janela do Windows."""
+        try:
+            if self._eh_admin() or not self._janela_frente_elevada():
+                return ""
+            return "precisa" if self._tarefa_admin_existe() else "sem_tarefa"
+        except Exception:
+            return ""
+
+    _TAREFA_ADMIN = "Kemy (admin sob demanda)"
+
+    def _tarefa_admin_existe(self) -> bool:
+        if os.name != "nt":
+            return False
+        if time.time() - getattr(self, "_tarefa_admin_ts", 0) < 30:
+            return getattr(self, "_tarefa_admin_ok", False)
+        r = self._run_quiet(["schtasks", "/query", "/tn", self._TAREFA_ADMIN])
+        self._tarefa_admin_ok, self._tarefa_admin_ts = (r.returncode == 0), time.time()
+        return self._tarefa_admin_ok
+
+    def _criar_tarefa_admin(self) -> tuple:
+        """Tarefa agendada SEM gatilho, com privilégio máximo: rodar ela reabre a Kemy como admin sem a janela do
+        UAC (que fica numa tela protegida e não aparece no remoto). Só dá pra criar já estando como admin."""
+        from xml.sax.saxutils import escape
+        prog, params = self._cmd_kemy()
+        xml = f'''<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Enabled>true</Enabled></Settings>
+  <Actions Context="Author"><Exec><Command>{escape(prog)}</Command><Arguments>{escape(params)}</Arguments></Exec></Actions>
+</Task>'''
+        f = Path(tempfile.gettempdir()) / f"kemy_tarefa_{uuid.uuid4().hex[:6]}.xml"
+        try:
+            f.write_text(xml, encoding="utf-16")
+            r = self._run_quiet(["schtasks", "/create", "/tn", self._TAREFA_ADMIN, "/xml", str(f), "/f"])
+        finally:
+            try:
+                f.unlink()
+            except Exception:
+                pass
+        self._tarefa_admin_ts = 0
+        return r.returncode == 0, (r.stderr or r.stdout or "").strip()[:160]
+
+    def rc_virar_admin(self) -> bool:
+        """Pedido do remoto: reabre a Kemy como administrador pela tarefa (sem UAC). O remoto reconecta sozinho."""
+        if os.name != "nt" or self._eh_admin() or not self._tarefa_admin_existe():
+            return False
+        global _SINGLETON_HANDLE
+        try:   # solta a trava de instância única pra versão admin poder abrir
+            import ctypes
+            if _SINGLETON_HANDLE:
+                ctypes.windll.kernel32.CloseHandle(_SINGLETON_HANDLE)
+                _SINGLETON_HANDLE = None
+        except Exception:
+            pass
+        r = self._run_quiet(["schtasks", "/run", "/tn", self._TAREFA_ADMIN])
+        if r.returncode != 0:
+            return False
+        threading.Timer(0.3, self.quit_app).start()
+        return True
+
     def rc_input(self, ev: dict) -> bool:
         """Aplica um evento de mouse/teclado vindo do controle remoto (Windows)."""
         if os.name != "nt":
             return False
         import ctypes
         u = ctypes.windll.user32
+        self._rc_dpi_thread()
         w, h = getattr(self, "_rc_tela", (u.GetSystemMetrics(0), u.GetSystemMetrics(1)))
         t = str(ev.get("t", ""))
 
@@ -17606,7 +17878,7 @@ def _autoteste() -> int:
     """'KemyDesktop.exe --autoteste': confere que o Python embutido e os módulos principais carregam
     (o CI roda isso no .exe gerado ANTES de publicar). Escreve o resultado em kemy_autoteste.txt."""
     linhas, ok = [f"python {sys.version.split()[0]}"], True
-    for mod in ("webview", "PIL", "numpy", "mss", "av", "aiortc", "speech_recognition"):
+    for mod in ("webview", "PIL", "numpy", "mss", "dxcam", "av", "aiortc", "speech_recognition"):
         try:
             __import__(mod)
             linhas.append(f"ok {mod}")

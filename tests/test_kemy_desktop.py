@@ -543,6 +543,74 @@ class ConectoresTests(Base):
         srv.shutdown()
 
 
+class RemotoEntradaTests(Base):
+    def test_fila_em_ordem_e_junta_movimentos(self):
+        import queue
+        o = novo_app(self.cfg)
+        feitos = []
+        o.rc_input = lambda e: feitos.append(e)
+        o.rc_virar_admin = lambda: feitos.append("admin")
+        rtc = K.KemyRTC.__new__(K.KemyRTC)
+        rtc.api, rtc._fila = o, queue.Queue()
+        for e in ({"t": "rel", "dx": 0.01, "dy": 0}, {"t": "rel", "dx": 0.02, "dy": 0.01}, {"t": "click", "b": "left"},
+                  {"t": "rel", "dx": "x"}, {"t": "admin"}, "lixo"):
+            rtc._fila.put(e)
+        while not rtc._fila.empty():
+            try:
+                rtc._aplicar_um(rtc._fila.get())
+            except Exception:
+                pass
+        self.assertEqual(feitos[0]["t"], "rel")
+        self.assertAlmostEqual(feitos[0]["dx"], 0.03)
+        self.assertEqual(feitos[1], {"t": "click", "b": "left"})
+        self.assertIn("admin", feitos)
+
+    def test_aviso_de_janela_admin(self):
+        o = novo_app(self.cfg)
+        o._eh_admin = lambda: False
+        o._janela_frente_elevada = lambda: True
+        o._tarefa_admin_existe = lambda: False
+        self.assertEqual(o.rc_estado_admin(), "sem_tarefa")
+        o._tarefa_admin_existe = lambda: True
+        self.assertEqual(o.rc_estado_admin(), "precisa")
+        o._eh_admin = lambda: True
+        self.assertEqual(o.rc_estado_admin(), "")
+        o._eh_admin = lambda: False
+        o._janela_frente_elevada = lambda: False
+        self.assertEqual(o.rc_estado_admin(), "")
+
+    def test_comando_liberar_admin_pelo_celular(self):
+        o = self.o
+        cmds = []
+        o._run_quiet = lambda a: (cmds.append(a), type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})())[1]
+        o._eh_admin = lambda: False
+        with um.patch.object(K.os, "name", "nt"):
+            self.assertTrue(o._maybe_admin("libera admin pelo celular"))
+            self.assertIn("uma vez só", o.said[-1])
+            o._eh_admin = lambda: True
+            o._confirma = lambda t, x: True
+            criou = []
+            o._criar_tarefa_admin = lambda: (criou.append(1), (True, ""))[1]
+            self.assertTrue(o._maybe_admin("libera admin pelo celular"))
+            self.assertIn("Liberado", o.said[-1])
+            self.assertEqual(criou, [1])
+            self.assertTrue(o._maybe_admin("tira o admin do celular"))
+            self.assertEqual(cmds[-1][:2], ["schtasks", "/delete"])
+        # a tarefa de verdade: XML sem gatilho, privilégio máximo, caminho escapado
+        del o._criar_tarefa_admin
+        xmls = []
+
+        def rq(a):
+            xmls.append(Path(a[a.index("/xml") + 1]).read_text(encoding="utf-16"))
+            return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        o._run_quiet = rq
+        o._cmd_kemy = lambda: (r"C:\Kemy & Co\KemyDesktop.exe", "")
+        self.assertEqual(o._criar_tarefa_admin(), (True, ""))
+        self.assertIn("<RunLevel>HighestAvailable</RunLevel>", xmls[0])
+        self.assertIn("Kemy &amp; Co", xmls[0])
+        self.assertNotIn("<Triggers>", xmls[0])
+
+
 class VideoRemotoTests(Base):
     def test_webrtc_h264_quadros_e_entrada(self):
         try:
