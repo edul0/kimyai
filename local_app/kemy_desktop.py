@@ -6080,6 +6080,15 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
    max-width:92vw;padding:6px 6px 6px 12px;border-radius:999px;background:rgba(18,18,23,.9);border:1px solid rgba(157,123,255,.35);font-size:12px;color:#d9d6e4;z-index:6}
  #clipt span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55vw}
  #clipt button,#adm button{border:0;border-radius:999px;padding:6px 11px;background:#8461f5;color:#fff;font:600 12px inherit}
+ #jg{position:fixed;inset:0;z-index:4;display:none;touch-action:none}
+ #jg.on{display:block}
+ #stk{position:absolute;left:max(18px,env(safe-area-inset-left));bottom:28px;width:132px;height:132px;border-radius:50%;
+   background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.18)}
+ #stkp{position:absolute;left:41px;top:41px;width:50px;height:50px;border-radius:50%;background:rgba(157,123,255,.55);border:1.5px solid rgba(255,255,255,.4)}
+ .jb{position:absolute;width:58px;height:58px;border-radius:50%;border:1.5px solid rgba(255,255,255,.25);background:rgba(18,18,23,.45);
+   color:#fff;font:700 12px Inter,sans-serif;display:grid;place-items:center;user-select:none}
+ .jb.on{background:rgba(132,97,245,.75)}
+ #jgx{position:absolute;top:max(10px,env(safe-area-inset-top));right:12px;width:36px;height:36px;font-size:15px}
 </style></head><body>
 <img id="tela" alt=""><video id="vid" autoplay playsinline muted disablepictureinpicture></video><div id="toque"></div>
 <svg id="cur" viewBox="0 0 18 26"><path d="M1 1v19l4.6-4.2 3.2 7.4 3.1-1.3-3.2-7.3H15z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>
@@ -6099,6 +6108,16 @@ RC_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 </div>
 <div id="puxa"></div><div id="bola" title="Menu"></div>
 <input id="kb" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+<div id="jg"><div id="stk"><div id="stkp"></div></div>
+ <div class="jb" data-m="left" style="right:24px;bottom:110px;width:66px;height:66px">Atirar</div>
+ <div class="jb" data-m="right" style="right:100px;bottom:150px">Mirar</div>
+ <div class="jb" data-k="space" style="right:24px;bottom:28px">Pular</div>
+ <div class="jb" data-k="ctrl" style="right:96px;bottom:40px">Agachar</div>
+ <div class="jb" data-k="e" style="right:170px;bottom:30px;width:48px;height:48px">E</div>
+ <div class="jb" data-k="r" style="right:170px;bottom:92px;width:48px;height:48px">R</div>
+ <div class="jb" data-t="shift" style="left:160px;bottom:40px;width:52px;height:52px">Correr</div>
+ <div class="jb" data-k="tab" style="right:60px;top:max(10px,env(safe-area-inset-top));width:44px;height:36px;border-radius:10px">Tab</div>
+ <div class="jb" id="jgx">✕</div></div>
 <div id="msg"></div><div id="clipt"><span id="clips"></span><button id="clipb">Copiar</button></div><div id="adm"><span id="admt"></span><button id="admb">Virar admin</button></div>
 <script>
 var TOK=localStorage.getItem("kemy_tok")||"",tela=document.getElementById("tela"),toq=document.getElementById("toque"),st=document.getElementById("st");
@@ -6316,7 +6335,8 @@ ATALHOS.forEach(function(a){var b=document.createElement("button");b.innerHTML=a
 [["Colar no PC","texto do celular",function(){var t=prompt("Cole aqui o texto pra mandar pro PC:");if(t)ev({t:"clip",s:t,colar:true});}],
  ["Copiar do PC","o que copiou lá",function(){if(CLIP_PC)copiaNoCel(CLIP_PC);else alert("Copie algo no PC primeiro (Ctrl+C).");}],
  ["Trocar tela","outro monitor",function(){ev({t:"monitor"});vibra();},"bmon"],
- ["Modo jogo","mouse travado · Esc sai",function(){g.classList.remove("aberta");$("batal").classList.remove("on");entraJogo();},ehToque?"bjogo":""]
+ ["Modo jogo","mouse travado · Esc sai",function(){g.classList.remove("aberta");$("batal").classList.remove("on");entraJogo();},ehToque?"bjogo":""],
+ ["Controle de jogo","analógico + botões",function(){g.classList.remove("aberta");$("batal").classList.remove("on");abreJogoCel();},ehToque?"":"bjogoc"]
 ].forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+"<span>"+a[1]+"</span>";b.onclick=a[2];
   if(a[3]){b.id=a[3];b.style.display="none";}g.appendChild(b);});
 $("clipb").onclick=function(){copiaNoCel(CLIP_PC);$("clipt").style.display="none";};
@@ -6326,6 +6346,36 @@ if(!ehToque){$("bmodo").style.display="none";$("dica").style.display="none";}
 setTimeout(function(){$("dica").style.opacity=0;},4500);
 $("dock").classList.add("oculto");if(!ehToque){dockAberto=true;mostraDock(true);}conectar();
 setInterval(function(){if(st.className==="chip")st.style.opacity=.0;},4000);st.addEventListener("click",function(){st.style.opacity=1;});
+
+/* ---------- controle de jogo no celular: analógico = W/A/S/D, arrastar à direita = câmera ---------- */
+(function(){var jg=$("jg"),stk=$("stk"),stkp=$("stkp"),toques={},presas={},correr=false;
+  function segura(k,on){if(!!presas[k]===on)return;presas[k]=on;ev({t:on?"kd":"ku",k:k});}
+  function analogico(dx,dy){var r=66,m=Math.hypot(dx,dy),f=m>r?r/m:1;stkp.style.transform="translate("+dx*f+"px,"+dy*f+"px)";
+    var x=dx/r,y=dy/r,lim=.35;segura("w",y<-lim);segura("s",y>lim);segura("a",x<-lim);segura("d",x>lim);}
+  window.abreJogoCel=function(){jg.classList.add("on");$("dock").classList.add("oculto");$("bola").style.display="none";vibra();};
+  function fecha(){jg.classList.remove("on");$("bola").style.display="";Object.keys(presas).forEach(function(k){presas[k]=false;});
+    correr=false;document.querySelectorAll("#jg .jb.on").forEach(function(b){b.classList.remove("on");});ev({t:"soltar"});}
+  $("jgx").addEventListener("touchend",function(e){e.preventDefault();e.stopPropagation();fecha();});
+  jg.addEventListener("touchstart",function(e){e.preventDefault();
+    for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i],el=document.elementFromPoint(t.clientX,t.clientY),b=el&&el.closest?el.closest(".jb"):null;
+      if(b&&b.id!=="jgx"){toques[t.identifier]={b:b};b.classList.add("on");vibra();
+        if(b.dataset.m)ev({t:"down",b:b.dataset.m});else if(b.dataset.k)segura(b.dataset.k,true);
+        else if(b.dataset.t){correr=!correr;segura(b.dataset.t,correr);b.classList.toggle("on",correr);}continue;}
+      var rs=stk.getBoundingClientRect();
+      if(t.clientX<innerWidth*.45&&t.clientY>innerHeight*.35){toques[t.identifier]={stick:true,cx:rs.left+rs.width/2,cy:rs.top+rs.height/2};
+        analogico(t.clientX-(rs.left+rs.width/2),t.clientY-(rs.top+rs.height/2));}
+      else toques[t.identifier]={cam:true,x:t.clientX,y:t.clientY};}},{passive:false});
+  jg.addEventListener("touchmove",function(e){e.preventDefault();var cx=0,cy=0;
+    for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i],o=toques[t.identifier];if(!o)continue;
+      if(o.stick)analogico(t.clientX-o.cx,t.clientY-o.cy);
+      else if(o.cam){cx+=(t.clientX-o.x)*2.2;cy+=(t.clientY-o.y)*2.2;o.x=t.clientX;o.y=t.clientY;}}
+    if(cx||cy){mr.dx+=Math.round(cx);mr.dy+=Math.round(cy);if(!mrPend){mrPend=true;requestAnimationFrame(enviaMr);}}},{passive:false});
+  function solta(e){e.preventDefault();for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i],o=toques[t.identifier];if(!o)continue;
+      delete toques[t.identifier];
+      if(o.stick){stkp.style.transform="";["w","a","s","d"].forEach(function(k){segura(k,false);});}
+      else if(o.b){if(o.b.dataset.m)ev({t:"up",b:o.b.dataset.m});else if(o.b.dataset.k)segura(o.b.dataset.k,false);
+        if(!o.b.dataset.t)o.b.classList.remove("on");}}}
+  jg.addEventListener("touchend",solta,{passive:false});jg.addEventListener("touchcancel",solta,{passive:false});})();
 </script></body></html>
 """
 
