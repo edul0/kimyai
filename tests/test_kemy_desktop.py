@@ -585,6 +585,26 @@ class RemotoEntradaTests(Base):
             self.assertEqual(o.rc_clip_novo(), "copiei no PC")
             self.assertIsNone(o.rc_clip_novo(), "mesma cópia não repete")
 
+    def test_dois_monitores(self):
+        o = novo_app(self.cfg)
+        o._rc_mons, o._rc_mons_ts = [dict(left=0, top=0, width=1920, height=1080),
+                                     dict(left=1920, top=0, width=2560, height=1440)], time.time() + 999
+        ct = um.MagicMock()
+        with um.patch.object(K.os, "name", "nt"), um.patch.dict("sys.modules", {"ctypes": ct}):
+            o._rc_pos_mouse = lambda: (1919, 1079)
+            self.assertEqual(o.rc_cursor_norm(), (1.0, 1.0))
+            self.assertTrue(o.rc_input({"t": "monitor"}))
+            self.assertEqual(o._rc_mon_idx, 1)
+            self.assertIsNone(o.rc_cursor_norm(), "mouse no outro monitor: sem setinha")
+            o._rc_pos_mouse = lambda: (1920 + 1280, 720)
+            self.assertEqual(o.rc_cursor_norm(), (0.5002, 0.5003))
+            o.rc_input({"t": "move", "x": 1, "y": 0})
+            ct.windll.user32.SetCursorPos.assert_called_with(1920 + 2559, 0)
+            o.rc_input({"t": "rel", "dx": -5, "dy": 0})   # não escapa pro outro monitor
+            ct.windll.user32.SetCursorPos.assert_called_with(1920, 720)
+            o.rc_input({"t": "monitor"})
+            self.assertEqual(o._rc_mon_idx, 0)
+
     def test_aviso_de_janela_admin(self):
         o = novo_app(self.cfg)
         o._eh_admin = lambda: False

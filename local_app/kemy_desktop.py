@@ -5915,7 +5915,7 @@ class KemyRTC:
         @pc.on("datachannel")
         def _canal(ch):
             async def cursor():
-                ult, enc, adm, t_adm = None, "", None, 0.0
+                ult, enc, adm, t_adm, mon_ult = None, "", None, 0.0, None
                 while ch.readyState == "open":
                     c = api.rc_cursor_norm()
                     if c and c != ult:
@@ -5930,6 +5930,10 @@ class KemyRTC:
                         if a != adm:
                             adm = a
                             ch.send(json.dumps({"admin": a}))
+                        mon = [getattr(api, "_rc_mon_idx", 0), len(api.rc_monitores()) or 1]
+                        if mon != mon_ult:
+                            mon_ult = mon
+                            ch.send(json.dumps({"mon": mon}))
                         clip = await asyncio.get_running_loop().run_in_executor(None, api.rc_clip_novo)
                         if clip:   # copiou algo no PC: aparece no celular pra copiar de lá
                             ch.send(json.dumps({"clip": clip}))
@@ -6133,7 +6137,7 @@ function puxar(){ if(!rodando)return;
     im.onerror=function(){URL.revokeObjectURL(u);setTimeout(puxar,200);};im.src=u;})
   .catch(function(e){if(e===0)return;status("reconectando…",false);setTimeout(puxar,800);});}
 function WV(){return hd?1920:1280;}
-var CLIP_PC="",clipTimer=0;
+var CLIP_PC="",clipTimer=0,MON=[0,1];
 function copiaNoCel(t){var a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.cssText="position:fixed;opacity:0";
   document.body.appendChild(a);a.select();var ok=false;try{ok=document.execCommand("copy");}catch(x){}a.remove();
   if(!ok&&navigator.clipboard)navigator.clipboard.writeText(t).catch(function(){});vibra();}
@@ -6156,7 +6160,8 @@ async function tentarVideo(){ if(!window.RTCPeerConnection)return false;
       if(d.c&&!movendo){CUR.x=d.c[0];CUR.y=d.c[1];desenhaCursor();}
       if(d.encoder){encoder=d.encoder;}
       if("admin" in d)mostraAdmin(d.admin);
-      if(d.clip)clipDoPC(d.clip);};
+      if(d.clip)clipDoPC(d.clip);
+      if(d.mon){MON=d.mon;var bm=$("bmon");if(bm){bm.style.display=MON[1]>1?"":"none";bm.innerHTML="Trocar tela<span>monitor "+(MON[0]+1)+" de "+MON[1]+"</span>";}}};
     pc.ontrack=function(e){ms.addTrack(e.track);if(vid.srcObject!==ms)vid.srcObject=ms;
       try{e.receiver.playoutDelayHint=0;}catch(x){} try{e.receiver.jitterBufferTarget=0;}catch(x){}
       vid.play().catch(function(){});};
@@ -6291,8 +6296,10 @@ g.appendChild(mm);
 ATALHOS.forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+(a[1]?"<span>"+a[1]+"</span>":"");
   b.onclick=function(){k(a[2]);};g.appendChild(b);});
 [["Colar no PC","texto do celular",function(){var t=prompt("Cole aqui o texto pra mandar pro PC:");if(t)ev({t:"clip",s:t,colar:true});}],
- ["Copiar do PC","o que copiou lá",function(){if(CLIP_PC)copiaNoCel(CLIP_PC);else alert("Copie algo no PC primeiro (Ctrl+C).");}]
-].forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+"<span>"+a[1]+"</span>";b.onclick=a[2];g.appendChild(b);});
+ ["Copiar do PC","o que copiou lá",function(){if(CLIP_PC)copiaNoCel(CLIP_PC);else alert("Copie algo no PC primeiro (Ctrl+C).");}],
+ ["Trocar tela","outro monitor",function(){ev({t:"monitor"});vibra();},"bmon"]
+].forEach(function(a){var b=document.createElement("button");b.innerHTML=a[0]+"<span>"+a[1]+"</span>";b.onclick=a[2];
+  if(a[3]){b.id=a[3];b.style.display="none";}g.appendChild(b);});
 $("clipb").onclick=function(){copiaNoCel(CLIP_PC);$("clipt").style.display="none";};
 $("batal").onclick=function(){g.classList.toggle("aberta");this.classList.toggle("on",g.classList.contains("aberta"));mostraDock(true);};
 toq.addEventListener("touchstart",function(){if(g.classList.contains("aberta")){g.classList.remove("aberta");$("batal").classList.remove("on");}},{passive:true});
@@ -9132,13 +9139,42 @@ class WebApi:
             self._rc_banner_ts = agora
             self._js(f"rcBanner(true,{json.dumps(quem)})")
 
+    def rc_monitores(self) -> list:
+        """Monitores em pixels reais, o principal (0,0) primeiro. Cache de 5 s."""
+        if time.time() - getattr(self, "_rc_mons_ts", 0) < 5 and getattr(self, "_rc_mons", None):
+            return self._rc_mons
+        mons = []
+        try:
+            import mss
+            self._rc_dpi_thread()
+            with (getattr(mss, "MSS", None) or mss.mss)() as sct:
+                mons = [dict(left=m["left"], top=m["top"], width=m["width"], height=m["height"]) for m in sct.monitors[1:]]
+            mons.sort(key=lambda m: (m["left"] != 0 or m["top"] != 0, m["left"], m["top"]))
+        except Exception:
+            mons = []
+        self._rc_mons, self._rc_mons_ts = mons, time.time()
+        return mons
+
+    def _rc_mon_atual(self):
+        mons = self.rc_monitores()
+        if not mons:
+            return None
+        i = getattr(self, "_rc_mon_idx", 0)
+        if i >= len(mons):
+            i = self._rc_mon_idx = 0
+        return mons[i]
+
     def rc_cursor_norm(self):
         """Posição do mouse de 0 a 1 (o celular desenha a setinha na hora, sem esperar o vídeo)."""
         p = self._rc_pos_mouse()
-        w, h = getattr(self, "_rc_tela", (0, 0))
+        m = self._rc_mon_atual()
+        w, h = (m["width"], m["height"]) if m else getattr(self, "_rc_tela", (0, 0))
         if not p or not w:
             return None
-        return round(p[0] / max(1, w - 1), 4), round(p[1] / max(1, h - 1), 4)
+        x, y = p[0] - (m["left"] if m else 0), p[1] - (m["top"] if m else 0)
+        if not (0 <= x < w and 0 <= y < h):   # mouse está em OUTRO monitor
+            return None
+        return round(x / max(1, w - 1), 4), round(y / max(1, h - 1), 4)
 
     def _rc_capturar(self):
         """Tela inteira como imagem PIL. 'mss' (bem mais rápido) se instalado; senão ImageGrab."""
@@ -9155,10 +9191,9 @@ class WebApi:
             import mss
             sct = getattr(self, "_rc_sct", None)
             if sct is None or getattr(self, "_rc_sct_thread", None) != threading.get_ident():
-                sct = mss.mss()   # mss não é thread-safe: um por thread de captura
+                sct = (getattr(mss, "MSS", None) or mss.mss)()   # mss não é thread-safe: um por thread de captura
                 self._rc_sct, self._rc_sct_thread = sct, threading.get_ident()
-            mon = sct.monitors[1]
-            shot = sct.grab(mon)
+            shot = sct.grab(self._rc_mon_atual() or sct.monitors[1])
             return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
         except Exception:
             from PIL import ImageGrab
@@ -9178,9 +9213,9 @@ class WebApi:
             import mss
             sct = getattr(self, "_rc_sct_v", None)
             if sct is None or getattr(self, "_rc_sct_v_thread", None) != threading.get_ident():
-                sct = mss.mss()
+                sct = (getattr(mss, "MSS", None) or mss.mss)()
                 self._rc_sct_v, self._rc_sct_v_thread = sct, threading.get_ident()
-            shot = sct.grab(sct.monitors[1])
+            shot = sct.grab(self._rc_mon_atual() or sct.monitors[1])
             self._rc_tela = shot.size
             return shot.size[0], shot.size[1], shot.bgra, "bgra"
         except Exception:
@@ -9342,7 +9377,7 @@ class WebApi:
             while time.time() - getattr(self, "_rc_pedido_ts", 0) < 3 and self._rc_cfg():
                 t0 = time.time()
                 try:
-                    if cam is not None:
+                    if cam is not None and getattr(self, "_rc_mon_idx", 0) == 0:   # DXGI: monitor principal
                         arr = cam.grab()   # None = tela não mudou: mantém o último
                         if arr is not None:
                             h, w = arr.shape[:2]
@@ -9506,23 +9541,35 @@ class WebApi:
         import ctypes
         u = ctypes.windll.user32
         self._rc_dpi_thread()
-        w, h = getattr(self, "_rc_tela", (u.GetSystemMetrics(0), u.GetSystemMetrics(1)))
+        m = self._rc_mon_atual()
+        if m:
+            x0, y0, w, h = m["left"], m["top"], m["width"], m["height"]
+        else:
+            x0, y0 = 0, 0
+            w, h = getattr(self, "_rc_tela", (u.GetSystemMetrics(0), u.GetSystemMetrics(1)))
         t = str(ev.get("t", ""))
 
         def pos():
             try:
                 x = min(1.0, max(0.0, float(ev.get("x"))))
                 y = min(1.0, max(0.0, float(ev.get("y"))))
-                u.SetCursorPos(int(x * (w - 1)), int(y * (h - 1)))
+                u.SetCursorPos(x0 + int(x * (w - 1)), y0 + int(y * (h - 1)))
             except (TypeError, ValueError):
                 pass
-        if t == "rel":   # touchpad: move a partir de onde o mouse está
-            p = self._rc_pos_mouse() or (w // 2, h // 2)
+        if t == "monitor":   # troca a tela transmitida (2+ monitores)
+            n = len(self.rc_monitores()) or 1
+            self._rc_mon_idx = (getattr(self, "_rc_mon_idx", 0) + 1) % n
+            self._rc_bruto = None
+            return True
+        if t == "rel":   # touchpad: move a partir de onde o mouse está (preso no monitor transmitido)
+            p = self._rc_pos_mouse() or (x0 + w // 2, y0 + h // 2)
+            if not (x0 <= p[0] < x0 + w and y0 <= p[1] < y0 + h):
+                p = (x0 + w // 2, y0 + h // 2)
             try:
                 dx, dy = float(ev.get("dx", 0)), float(ev.get("dy", 0))
             except (TypeError, ValueError):
                 return False
-            u.SetCursorPos(int(min(w - 1, max(0, p[0] + dx * w))), int(min(h - 1, max(0, p[1] + dy * h))))
+            u.SetCursorPos(int(min(x0 + w - 1, max(x0, p[0] + dx * w))), int(min(y0 + h - 1, max(y0, p[1] + dy * h))))
         elif t == "move":
             pos()
         elif t in ("click", "dbl", "down", "up"):
