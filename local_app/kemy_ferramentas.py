@@ -270,6 +270,10 @@ _SEGMENTOS_PROIBIDOS = {"app", "utils", "texts", "libraries", "as_module", "from
                         "system", "popen", "remove", "unlink", "rmdir", "rename", "replace", "chmod", "startfile",
                         "spawn", "exec", "fork", "kill", "putenv", "write", "save_userpref", "url_open"}
 MAX_LINHAS_BLENDER = 160
+# bpy.ops: só estas categorias (montar cena), e em wm/render só estes operadores
+_OPS_CATEGORIAS = {"mesh", "object", "transform", "material", "curve", "surface", "uv", "anim", "pose", "armature",
+                   "camera", "light", "world", "texture", "particle", "rigidbody", "constraint", "collection", "font"}
+_OPS_UNICOS = {("wm", "read_factory_settings"), ("wm", "save_as_mainfile"), ("wm", "save_mainfile"), ("render", "render")}
 
 
 def _cadeia(no) -> list:
@@ -324,9 +328,13 @@ def script_seguro(codigo: str) -> str:
                                           (cad[:2] == ["os", "path"] and len(cad) >= 3 and cad[2] in
                                            {"join", "dirname", "basename", "exists"})):
                     return ".".join(cad) or "os"
-                ruim = next((p for p in cad[1:] if p in _SEGMENTOS_PROIBIDOS), "")
+                ruim = next((p for p in cad[1:] if p in _SEGMENTOS_PROIBIDOS or
+                             re.search(r"script|exec|eval|^open|^run|path_open|context_|call_menu", p)), "")
                 if ruim:
                     return ".".join(cad)
+                if no.id == "bpy" and len(cad) >= 2 and cad[1] == "ops":
+                    if len(cad) < 4 or not (cad[2] in _OPS_CATEGORIAS or (cad[2], cad[3]) in _OPS_UNICOS):
+                        return ".".join(cad)
         elif isinstance(no, ast.Attribute) and (no.attr.startswith("__") or no.attr in _SEGMENTOS_PROIBIDOS):
             return no.attr
     return ""

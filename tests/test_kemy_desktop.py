@@ -1539,7 +1539,10 @@ class FerramentasNovasTests(unittest.TestCase):
         self.assertEqual(K.KF.script_seguro("import importlib"), "import importlib")
         for ruim in ("import os as o\no.system('x')", "from bpy import app", "x = bpy\nx.app",
                      "import bpy\nt = bpy.data.texts.new('a')", "import bpy\nbpy.data.libraries.load('a')",
-                     "from mathutils import Vector as V", "import bpy\nf(bpy)", "import os\np = os"):
+                     "from mathutils import Vector as V", "import bpy\nf(bpy)", "import os\np = os",
+                     "import bpy\nbpy.ops.text.run_script()", "import bpy\nbpy.ops.wm.context_set_string(data_path='x')",
+                     "import bpy\nbpy.ops.wm.path_open(filepath='c:/')", "import bpy\nbpy.ops.sound.mixdown()",
+                     "import bpy\nbpy.ops.file.pack_all()", "import bpy\nbpy.ops.wm.call_menu(name='x')"):
             self.assertNotEqual(K.KF.script_seguro(ruim), "", ruim)
         self.assertEqual(K.KF.script_seguro("from mathutils import Vector\nimport bpy\n"
                                             "bpy.ops.mesh.primitive_cube_add(location=Vector((0, 0, 1)))"), "")
