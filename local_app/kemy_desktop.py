@@ -3541,7 +3541,7 @@ def relevant_project_files(base: Path, text: str, max_total: int = 22000) -> str
             ".java", ".c", ".cpp", ".cs", ".php", ".rb", ".go", ".rs", ".sql", ".vue", ".svelte")
     if not base.exists():
         return ""
-    files = [p for p in base.rglob("*") if p.is_file() and p.suffix.lower() in exts and not p.name.startswith("_")
+    files = [p for p in base.rglob("*") if p.is_file() and p.suffix.lower() in exts and not p.name.startswith("_kemy")
              and not _IGNORED_CONTEXT_DIRS.intersection(p.relative_to(base).parts)]
     if not files:
         return ""
@@ -12852,6 +12852,48 @@ class WebApi:
         except Exception:
             pass
 
+    def _arvore(self, base: Path, limite: int = 180) -> str:
+        linhas = []
+        for p in sorted(base.rglob("*")):
+            rel = p.relative_to(base)
+            if _IGNORED_CONTEXT_DIRS.intersection(rel.parts) or rel.name.startswith("_kemy"):
+                continue
+            linhas.append(("  " * (len(rel.parts) - 1)) + rel.name + ("/" if p.is_dir() else ""))
+            if len(linhas) >= limite:
+                linhas.append("…")
+                break
+        return "\n".join(linhas)
+
+    def _ler_projeto(self, base: Path) -> None:
+        """Lê a pasta escolhida (estrutura + código) e explica o que tem nela. A explicação fica na conversa,
+        e o código entra no contexto das próximas perguntas."""
+        self._state("thinking")
+        try:
+            arvore = self._arvore(base)
+            codigo = read_project_files(base, max_total=30000)
+            resp = self.llm.chat(
+                "Você é a Kemy. O usuário abriu a pasta de um projeto. Leia a ESTRUTURA e o CÓDIGO e explique em "
+                "português, direto ao ponto: 1) o que é o projeto e pra que serve; 2) a stack (linguagem, framework, "
+                "bibliotecas); 3) como está organizado (pastas e arquivos principais, o que cada um faz); 4) como "
+                "rodar; 5) problemas ou coisas faltando que você notou. Não reescreva arquivos agora.",
+                [{"role": "user", "content": f"PASTA: {base}\n\nESTRUTURA:\n{arvore}\n\nCÓDIGO:\n{codigo}"}],
+                max_tokens=1800)
+            if resp:
+                self._msg("kemy", resp.strip() + "\n\nPode me perguntar qualquer coisa sobre o código, pedir mudanças "
+                          "ou dizer 'roda o site'.")
+            try:
+                self._update_project_notes(base, "entender o projeto")
+            except Exception:
+                pass
+        except Exception as e:
+            self._msg("sys", f"Não consegui ler a pasta: {e}", store=False)
+        finally:
+            self._state("idle")
+
+    _LER_PASTA_RE = re.compile(r"(?:kemy\s+)?(?:le|leia|ler|analis[ae]r?|entend[ae]r?|explic[ae]r?|olh[ae]r?|ve(?:ja)?|"
+                               r"examin[ae]r?|revis[ae]r?)\s+(?:o|os|a|as|esse|essa|esses|essas|este|esta|meu|minha)?\s*"
+                               r"(?:projeto|pasta|pastas|codigo|codigos|arquivos|site)(?:\s.{0,40})?")
+
     @staticmethod
     def _e_projeto(pasta: Path) -> bool:
         marcas = ("package.json", "index.html", "manage.py", "app.py", "main.py", "requirements.txt",
@@ -12865,6 +12907,13 @@ class WebApi:
 
     def _maybe_rodar_site(self, text: str) -> bool:
         t = self._norm(text)
+        if len(t) <= 90 and self._LER_PASTA_RE.fullmatch(t) and not re.search(r"\b(roda|rode|execut|sob|subir|inici)", t):
+            it = self._cur()
+            base = Path(it["project"]) if it else None
+            if base and base.is_dir() and self._e_projeto(base):
+                threading.Thread(target=self._ler_projeto, args=(base,), daemon=True).start()
+                return True
+            return False
         if len(t) > 90 or not self._RODAR_SITE_RE.fullmatch(t):
             return False
         it = self._cur()
@@ -12895,9 +12944,8 @@ class WebApi:
                 if it:
                     it["project"] = str(new_root)
                     self._save_convos()
-                tipo = "site Node" if (new_root / "package.json").exists() else "projeto"
-                self._msg("sys", f"📂 Abri o {tipo} em: {new_root}. Diga 'roda o site' ou clique em Ver site.",
-                          store=False)
+                self._msg("sys", f"📂 Pasta do projeto: {new_root}. Lendo os arquivos…", store=False)
+                threading.Thread(target=self._ler_projeto, args=(new_root,), daemon=True).start()
                 return
             self.workspace_root = new_root
             self.env_vars["KEMY_LOCAL_WORKSPACE_ROOT"] = str(new_root)
