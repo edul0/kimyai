@@ -12852,6 +12852,30 @@ class WebApi:
         except Exception:
             pass
 
+    @staticmethod
+    def _e_projeto(pasta: Path) -> bool:
+        marcas = ("package.json", "index.html", "manage.py", "app.py", "main.py", "requirements.txt",
+                  "pyproject.toml", "vite.config.js", "next.config.js", "next.config.mjs")
+        return any((pasta / m).exists() for m in marcas) or any((pasta / d).is_dir() for d in ("pages", "app", "src"))
+
+    _RODAR_SITE_RE = re.compile(
+        r"(?:kemy\s+)?(?:execut[ae]r?|roda(?:r)?|rode|abr[ae]|abrir|inici[ae]r?|sob[ae]|subir|liga(?:r)?|mostr[ae]r?|"
+        r"visualiz[ae]r?|ve(?:r)?)\s+(?:o|esse|este|meu|nosso|a)?\s*(?:site|projeto|app|aplicativo|sistema|pagina)"
+        r"(?:\s+(?:que eu (?:te )?(?:forneci|mandei|passei|selecionei)|da pasta|nas? pastas?|selecionad[oa]))*\s*[.!?]*")
+
+    def _maybe_rodar_site(self, text: str) -> bool:
+        t = self._norm(text)
+        if len(t) > 90 or not self._RODAR_SITE_RE.fullmatch(t):
+            return False
+        it = self._cur()
+        base = Path(it["project"]) if it else None
+        if not base or not base.is_dir() or not self._e_projeto(base):
+            self._say_reply("Não achei um projeto nesta conversa. Clique no ícone de pasta (embaixo, à esquerda) e "
+                            "escolha a pasta do site, aí eu rodo.")
+            return True
+        self.preview()
+        return True
+
     def choose_workspace(self) -> None:
         """Deixa o usuario escolher a pasta onde a Kemy cria/edita os projetos."""
         try:
@@ -12865,6 +12889,16 @@ class WebApi:
         try:
             new_root = Path(chosen)
             new_root.mkdir(parents=True, exist_ok=True)
+            if self._e_projeto(new_root):
+                # escolheu a pasta de UM projeto: a conversa passa a trabalhar nela mesma (não cria subpasta)
+                it = self._cur()
+                if it:
+                    it["project"] = str(new_root)
+                    self._save_convos()
+                tipo = "site Node" if (new_root / "package.json").exists() else "projeto"
+                self._msg("sys", f"📂 Abri o {tipo} em: {new_root}. Diga 'roda o site' ou clique em Ver site.",
+                          store=False)
+                return
             self.workspace_root = new_root
             self.env_vars["KEMY_LOCAL_WORKSPACE_ROOT"] = str(new_root)
             _set_env_var(config_dir() / ".env", "KEMY_LOCAL_WORKSPACE_ROOT", str(new_root))
@@ -14864,6 +14898,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         if self._maybe_util(text):   # senha forte, print da tela, cara ou coroa, dado, sorteio, 'escolhe entre A ou B'
             return
         if self._maybe_autostart(text):   # 'inicia com o windows' / 'desliga iniciar com o windows'
+            return
+        if self._maybe_rodar_site(text):   # 'executa esse site' / 'roda o projeto' / 'abre o site'
             return
         if self._maybe_voz(text):   # 'muda a voz' / 'voz thalita' / 'quais vozes'
             return
