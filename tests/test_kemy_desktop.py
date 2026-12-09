@@ -1532,11 +1532,17 @@ class FerramentasNovasTests(unittest.TestCase):
     def test_blender_bloqueia_script_perigoso(self):
         self.assertEqual(K.KF.script_seguro("import bpy\nbpy.ops.mesh.primitive_cube_add()"), "")
         self.assertEqual(K.KF.script_seguro("import subprocess; subprocess.run('del')"), "import subprocess")
-        self.assertEqual(K.KF.script_seguro("import os\nos.system('x')"), "os.system")
-        self.assertEqual(K.KF.script_seguro("x = getattr(__builtins__, 'open')"), "getattr")
-        self.assertEqual(K.KF.script_seguro("import bpy\nbpy.app.handlers.load_post.append(f)"), "bpy.app")
-        self.assertEqual(K.KF.script_seguro("import bpy\nbpy.ops.script.python_file_run(filepath='a')"), "bpy.ops.script")
+        self.assertNotEqual(K.KF.script_seguro("import os\nos.system('x')"), "")
+        self.assertNotEqual(K.KF.script_seguro("x = getattr(__builtins__, 'open')"), "")
+        self.assertNotEqual(K.KF.script_seguro("import bpy\nbpy.app.handlers.load_post.append(f)"), "")
+        self.assertNotEqual(K.KF.script_seguro("import bpy\nbpy.ops.script.python_file_run(filepath='a')"), "")
         self.assertEqual(K.KF.script_seguro("import importlib"), "import importlib")
+        for ruim in ("import os as o\no.system('x')", "from bpy import app", "x = bpy\nx.app",
+                     "import bpy\nt = bpy.data.texts.new('a')", "import bpy\nbpy.data.libraries.load('a')",
+                     "from mathutils import Vector as V", "import bpy\nf(bpy)", "import os\np = os"):
+            self.assertNotEqual(K.KF.script_seguro(ruim), "", ruim)
+        self.assertEqual(K.KF.script_seguro("from mathutils import Vector\nimport bpy\n"
+                                            "bpy.ops.mesh.primitive_cube_add(location=Vector((0, 0, 1)))"), "")
         self.assertEqual(K.KF.script_seguro("import bpy, os\nout = os.path.join(os.environ['KEMY_OUT'], 'cena.blend')\n"
                                             "bpy.ops.wm.save_as_mainfile(filepath=out)\nbpy.ops.render.render(write_still=True)"), "")
         self.assertEqual(K.KF.limpar_script("aqui:\n```python\nimport bpy\n```"), "import bpy")

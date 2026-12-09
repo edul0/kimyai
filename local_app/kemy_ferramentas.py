@@ -263,44 +263,82 @@ def limpar_script(codigo: str) -> str:
     return (m.group(1) if m else codigo or "").strip()
 
 
-def script_seguro(codigo: str) -> str:
-    """Confere a ÁRVORE do script (não texto): só módulos da lista, nada de open/eval/getattr, do os só
-    environ/path, e nada de dunder. '' se ok; senão o motivo (o script não roda)."""
+_FROM_OK = {"math": None, "random": None, "colorsys": None,
+            "mathutils": {"Vector", "Matrix", "Euler", "Quaternion", "Color", "noise"}}
+_SEGMENTOS_PROIBIDOS = {"app", "utils", "texts", "libraries", "as_module", "from_string", "handlers", "script",
+                        "open_mainfile", "append", "link", "preferences", "addon", "addons", "driver_namespace",
+                        "system", "popen", "remove", "unlink", "rmdir", "rename", "replace", "chmod", "startfile",
+                        "spawn", "exec", "fork", "kill", "putenv", "write", "save_userpref", "url_open"}
+MAX_LINHAS_BLENDER = 160
+
+
+def _cadeia(no) -> list:
+    """bpy.ops.mesh.primitive_cube_add -> ['bpy','ops','mesh','primitive_cube_add'] ([] se não começa num nome)."""
     import ast
+    partes = []
+    while isinstance(no, ast.Attribute):
+        partes.append(no.attr)
+        no = no.value
+    if isinstance(no, ast.Name):
+        return [no.id] + partes[::-1]
+    return []
+
+
+def script_seguro(codigo: str) -> str:
+    """Confere a ÁRVORE do script com lista do que é PERMITIDO. '' se ok; senão o motivo (não roda).
+    Regras: sem apelidos (import x as y), bpy/os/bmesh só usados direto numa cadeia (nunca guardados
+    numa variável ou passados adiante), do os só os.environ e os.path.join/dirname/basename/exists,
+    nada de open/eval/getattr/dunder, e nenhum pedaço perigoso (app, texts, libraries, script…)."""
+    import ast
+    if len((codigo or "").splitlines()) > MAX_LINHAS_BLENDER:
+        return f"script com mais de {MAX_LINHAS_BLENDER} linhas"
     try:
         arv = ast.parse(codigo or "")
     except SyntaxError as e:
         return f"erro de sintaxe na linha {e.lineno}"
+    pais = {}
+    for pai in ast.walk(arv):
+        for filho in ast.iter_child_nodes(pai):
+            pais[filho] = pai
     for no in ast.walk(arv):
         if isinstance(no, ast.Import):
             for a in no.names:
-                if a.name.split(".")[0] not in _MODULOS_OK:
-                    return f"import {a.name}"
+                if a.asname or a.name not in _MODULOS_OK:
+                    return f"import {a.name}" + (f" as {a.asname}" if a.asname else "")
         elif isinstance(no, ast.ImportFrom):
-            if (no.module or "").split(".")[0] not in _MODULOS_OK or no.level:
+            ok = _FROM_OK.get(no.module or "", False)
+            if ok is False or no.level:
                 return f"from {no.module} import"
-            if (no.module or "").split(".")[0] == "os" and any(a.name not in _OS_OK for a in no.names):
-                return "from os import ..."
-        elif isinstance(no, ast.Name) and no.id in _NOMES_PROIBIDOS:
-            return no.id
-        elif isinstance(no, ast.Attribute):
-            if no.attr.startswith("__"):
-                return no.attr
-            if isinstance(no.value, ast.Name) and no.value.id == "os" and no.attr not in _OS_OK:
-                return f"os.{no.attr}"
-            if isinstance(no.value, ast.Attribute) and isinstance(no.value.value, ast.Name) and \
-                    no.value.value.id == "os" and no.value.attr == "path" and no.attr not in {"join", "dirname", "basename", "exists"}:
-                return f"os.path.{no.attr}"
-            if isinstance(no.value, ast.Name) and no.value.id == "bpy" and no.attr in _BPY_PROIBIDO:
-                return f"bpy.{no.attr}"
-            if isinstance(no.value, ast.Attribute) and isinstance(no.value.value, ast.Name) and no.value.value.id == "bpy" \
-                    and no.value.attr == "ops" and (no.attr in _OPS_PROIBIDO):
-                return f"bpy.ops.{no.attr}"
-            if isinstance(no.value, ast.Attribute) and isinstance(no.value.value, ast.Attribute) and \
-                    isinstance(no.value.value.value, ast.Name) and no.value.value.value.id == "bpy" and \
-                    no.value.value.attr == "ops" and f"{no.value.attr}.{no.attr}" in _OPS_PROIBIDO:
-                return f"bpy.ops.{no.value.attr}.{no.attr}"
+            for a in no.names:
+                if a.asname or a.name == "*" or (ok is not None and a.name not in ok):
+                    return f"from {no.module} import {a.name}"
+        elif isinstance(no, ast.Name):
+            if no.id in _NOMES_PROIBIDOS or no.id.startswith("__"):
+                return no.id
+            if no.id in ("bpy", "os", "bmesh"):
+                pai = pais.get(no)
+                if not (isinstance(pai, ast.Attribute) and pai.value is no) or not isinstance(no.ctx, ast.Load):
+                    return f"{no.id} usado fora de uma chamada direta"
+                cad = _cadeia(pais_topo(no, pais))
+                if no.id == "os" and not (cad[:2] == ["os", "environ"] or
+                                          (cad[:2] == ["os", "path"] and len(cad) >= 3 and cad[2] in
+                                           {"join", "dirname", "basename", "exists"})):
+                    return ".".join(cad) or "os"
+                ruim = next((p for p in cad[1:] if p in _SEGMENTOS_PROIBIDOS), "")
+                if ruim:
+                    return ".".join(cad)
+        elif isinstance(no, ast.Attribute) and (no.attr.startswith("__") or no.attr in _SEGMENTOS_PROIBIDOS):
+            return no.attr
     return ""
+
+
+def pais_topo(no, pais: dict):
+    """Sobe enquanto o pai for um Attribute que continua a cadeia (a.b.c -> nó de a.b.c)."""
+    import ast
+    atual = no
+    while isinstance(pais.get(atual), ast.Attribute) and pais[atual].value is atual:
+        atual = pais[atual]
+    return atual
 
 
 def rodar_blender(exe: str, codigo: str, saida: Path, timeout: int = 600) -> tuple:

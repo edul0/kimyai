@@ -11653,8 +11653,7 @@ class WebApi:
                     erro = f"o script usou '{ruim}', que não é permitido"
                     continue
                 # confirma TODA vez, mostrando o script (não fica lembrado)
-                linhas = codigo.splitlines()
-                previa = "\n".join(linhas[:25]) + (f"\n… (+{len(linhas) - 25} linhas)" if len(linhas) > 25 else "")
+                previa = codigo   # o script INTEIRO (tem limite de tamanho), pra você ver tudo que vai rodar
                 if not self._confirma("Rodar no Blender?", f"Pedido: {pedido[:200]}\n\nScript que vou rodar "
                                       f"(salvo em {saida}):\n\n{previa}\n\nOK = rodar agora."):
                     self.busy = False
