@@ -338,7 +338,8 @@ def emb_cache_file() -> Path:
 def load_emb_cache() -> dict:
     try:
         d = json.loads(emb_cache_file().read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
+        # descarta vetores do modelo antigo (text-embedding-004, desligado): não dá pra comparar com os novos
+        return {k: v for k, v in d.items() if str(k).startswith("g1:")} if isinstance(d, dict) else {}
     except Exception:
         return {}
 
@@ -14926,25 +14927,31 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
     @staticmethod
     def _emb_key(t: str) -> str:
         import hashlib
-        return hashlib.md5((t or "").encode("utf-8", "ignore")).hexdigest()
+        # "g1:" = vetores do gemini-embedding-001; os antigos (text-embedding-004) não são comparáveis
+        return "g1:" + hashlib.md5((t or "").encode("utf-8", "ignore")).hexdigest()
 
     def _embed(self, texts: list):
-        """Gera embeddings via API grátis do Gemini (text-embedding-004). None se indisponível."""
+        """Gera embeddings via API grátis do Gemini (gemini-embedding-001, 768 dimensões normalizadas).
+        O text-embedding-004 foi desligado pelo Google em 14/01/2026. None se indisponível."""
         keys = getattr(self.llm, "gemini_keys", None) or ([self.llm.gemini] if getattr(self.llm, "gemini", "") else [])
         if not keys or not texts:
             return None
-        body = {"requests": [{"model": "models/text-embedding-004",
+        body = {"requests": [{"model": "models/gemini-embedding-001", "outputDimensionality": 768,
                               "content": {"parts": [{"text": (t or "")[:2000]}]}} for t in texts]}
         for k in keys:
             try:
                 url = ("https://generativelanguage.googleapis.com/v1beta/models/"
-                       "text-embedding-004:batchEmbedContents?key=" + k)
+                       "gemini-embedding-001:batchEmbedContents?key=" + k)
                 req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
                                              headers={"Content-Type": "application/json"})
                 d = self._http_json(req, timeout=15, tries=2)   # retry em rede instavel
                 embs = [e.get("values") for e in (d or {}).get("embeddings", [])]
                 if embs and len(embs) == len(texts) and all(embs):
-                    return embs
+                    out = []
+                    for v in embs:   # abaixo de 3072 dimensões o Google pede normalizar na mão
+                        n = sum(x * x for x in v) ** 0.5 or 1.0
+                        out.append([x / n for x in v])
+                    return out
             except Exception:
                 continue
         return None
