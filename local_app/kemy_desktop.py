@@ -7553,20 +7553,21 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 tom = {"kemy-fofa": [1.35, 1.12]}.get(voz, [1.0, 1.04])   # reserva no próprio celular (sem PC)
                 if not txt:
                     return self._send(200, {"voz": voz, "tom": tom})
-                caminho = None
+                caminho, mp3 = None, ""
                 try:
                     caminho = api.speaker._synth_edge(txt, str(body.get("emo") or "neutro"))
                     with open(caminho, "rb") as fh:
                         mp3 = base64.b64encode(fh.read()).decode("ascii")
-                    return self._send(200, {"mp3": mp3, "voz": voz, "tom": tom})
                 except Exception:
+                    mp3 = ""
+                if caminho:   # apaga ANTES de responder
+                    try:
+                        os.remove(caminho)
+                    except Exception:
+                        pass
+                if not mp3:
                     return self._send(200, {"erro": "sem voz neural agora", "voz": voz, "tom": tom})
-                finally:
-                    if caminho:
-                        try:
-                            os.remove(caminho)
-                        except Exception:
-                            pass
+                return self._send(200, {"mp3": mp3, "voz": voz, "tom": tom})
             if u.path in ("/m/sync", "/m/keys"):
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado", "auth": True})
