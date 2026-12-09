@@ -7357,6 +7357,20 @@ def relay_pedido(api, corpo: dict, espera: float = 90.0, passo: float = 0.5) -> 
     return {"st": 200, "r": {"evs": sai, "busy": bool(api.busy)}}
 
 
+def _copia_cortada(m: dict, log: list) -> bool:
+    """A mensagem que voltou do celular é só um pedaço (cortado) de uma que o PC já tem?"""
+    t = str(m.get("t") or "").rstrip("…").rstrip()
+    if len(t) < 40:
+        return False
+    return any(x.get("r") == m.get("r") and len(str(x.get("t") or "")) > len(t) and str(x.get("t")).startswith(t)
+               for x in log)
+
+
+def limpar_copias_cortadas(log: list) -> list:
+    """Tira do histórico as cópias cortadas que entraram antes da correção (código pela metade)."""
+    return [m for i, m in enumerate(log) if not _copia_cortada(m, log[:i] + log[i + 1:])]
+
+
 def relay_atender(api, token_ok, pedido, vistos: dict, feitos: list, host: str = RELAY_HOST) -> dict | None:
     """Responde a um pedido de conexão vindo pela internet. Devolve a resposta enviada (pra teste)."""
     kid, mid, txt = pedido
@@ -8308,6 +8322,11 @@ class WebApi:
             self.convos, self.active_id = d.get("items", []), d.get("active")
         except Exception:
             self.convos, self.active_id = [], None
+        for c in self.convos:   # remove cópias cortadas que o celular devolveu (código pela metade)
+            try:
+                c["log"] = limpar_copias_cortadas(c.get("log") or [])
+            except Exception:
+                pass
         if not self.convos:
             self._add()
         if not self.active_id or not self._cur():
@@ -10232,7 +10251,7 @@ class WebApi:
                     self.convos.append(atual)
                 vistos = {(m.get("r"), m.get("t")) for m in atual.get("log") or []}
                 for m in log_in:
-                    if (m["r"], m["t"]) not in vistos:
+                    if (m["r"], m["t"]) not in vistos and not _copia_cortada(m, atual.get("log") or []):
                         atual.setdefault("log", []).append(m)
                         vistos.add((m["r"], m["t"]))
                         novas_msgs += 1
@@ -19289,6 +19308,10 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             fh = subprocess.DEVNULL
         p = subprocess.Popen(cmd, cwd=str(base), stdout=fh, stderr=subprocess.STDOUT,
                              env=env, **proc_quiet())
+        try:
+            p._kemy_base = str(base)
+        except Exception:
+            pass
         self._servers.append(p)
         url = f"http://127.0.0.1:{port}"
         # Next/Vite escrevem a porta real no log (pode ser 3001 se a 3000 estiver ocupada) e compilam antes
@@ -19663,6 +19686,19 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                             return
                         subprocess.run([npm, "install", "--no-fund", "--no-audit"], cwd=str(base), capture_output=True,
                                        timeout=900, env=child_env, **proc_quiet())
+                # servidor antigo do mesmo projeto ainda aberto + cache .next velho = "missing required error
+                # components, refreshing..." em loop. Fecha o antigo e começa com cache limpo.
+                for sv in list(self._servers):
+                    try:
+                        if sv.poll() is None and getattr(sv, "_kemy_base", "") == str(base):
+                            if os.name == "nt":
+                                subprocess.run(["taskkill", "/PID", str(sv.pid), "/T", "/F"], capture_output=True,
+                                               timeout=15, **proc_quiet())
+                            else:
+                                sv.kill()
+                    except Exception:
+                        pass
+                shutil.rmtree(base / ".next", ignore_errors=True)
                 args, port = script_node(base)
                 self._msg("sys", f"🚀 Subindo o site (npm {' '.join(args)})…", store=False)
                 cmd, label, env = [npm] + args, "site", child_env

@@ -1577,6 +1577,16 @@ class FerramentasNovasTests(unittest.TestCase):
         self.assertFalse(o._maybe_blender("explica o que é o blender"))
 
 
+class CopiaCortadaTests(unittest.TestCase):
+    def test_celular_nao_devolve_resposta_cortada(self):
+        longa = "Site completo:\n```jsx\n" + "const x = 1;\n" * 400 + "```"
+        log = [{"r": "user", "t": "crie um site"}, {"r": "kemy", "t": longa}]
+        self.assertTrue(K._copia_cortada({"r": "kemy", "t": longa[:2500]}, log))
+        self.assertFalse(K._copia_cortada({"r": "kemy", "t": "outra resposta qualquer bem diferente e longa o bastante"}, log))
+        sujo = log + [{"r": "kemy", "t": longa[:2500]}]
+        self.assertEqual(K.limpar_copias_cortadas(sujo), log)
+
+
 class SiteConsertoTests(unittest.TestCase):
     def test_imagens_locais_e_rodape_unico_no_next(self):
         import tempfile
