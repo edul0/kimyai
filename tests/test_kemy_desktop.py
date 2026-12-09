@@ -1577,6 +1577,31 @@ class FerramentasNovasTests(unittest.TestCase):
         self.assertFalse(o._maybe_blender("explica o que é o blender"))
 
 
+class SiteConsertoTests(unittest.TestCase):
+    def test_imagens_locais_e_rodape_unico_no_next(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            (base / "package.json").write_text('{"dependencies":{"next":"14"}}', encoding="utf-8")
+            (base / "pages").mkdir()
+            (base / "components").mkdir()
+            (base / "components" / "Layout.jsx").write_text("export default function L({c}){return <><Header/>{c}<Footer /></>}", encoding="utf-8")
+            url = "https://image.pollinations.ai/prompt/law%20office?width=1600&height=900&nologo=true"
+            (base / "pages" / "index.jsx").write_text(
+                "import Footer from '../components/Footer';\nexport default function H(){return <main>"
+                f"<div style={{{{backgroundImage:`url({url})`}}}}/>\n<Footer />\n</main>}}\n", encoding="utf-8")
+            api = K.WebApi.__new__(K.WebApi)
+            api._msg = lambda *a, **k: None
+            with um.patch.object(K, "download_image", return_value=False):
+                api._localize_images(base)
+            pg = (base / "pages" / "index.jsx").read_text(encoding="utf-8")
+            self.assertNotIn("pollinations", pg)
+            self.assertIn("/assets/img1.jpg", pg)
+            self.assertTrue((base / "public" / "assets" / "img1.jpg").exists())
+            self.assertNotIn("<Footer", pg)
+            self.assertNotIn("import Footer", pg)
+
+
 class NodeSiteTests(unittest.TestCase):
     def test_escolhe_script_dev_e_porta_certa(self):
         with tempfile.TemporaryDirectory() as d:

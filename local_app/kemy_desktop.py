@@ -2522,6 +2522,11 @@ SYSTEM_PROMPT = (
     "   - Tipografia: titulos grandes e fortes, corpo com line-height 1.6, cores de texto "
     "com bom contraste (nao use cinza fraco em fundo cinza).\n"
     "   - RESPONSIVO: mobile-first com @media (max-width: 768px) ajustando grid e fontes.\n"
+    "   - CONTRASTE: toda secao com texto branco tem background-color escuro proprio (ex.: #0b1220) ALEM da "
+    "imagem, pra continuar legivel se a imagem falhar. Header fixo com fundo solido ou translucido ESCURO "
+    "quando o texto do menu for claro (nunca texto branco sobre pagina clara).\n"
+    "   - NEXT/REACT: Header e Footer aparecem UMA vez so, no Layout (ou _app/layout). As paginas NAO "
+    "renderizam <Header>/<Footer> de novo.\n"
     "   - PROIBIDO: layout cru, fundo cinza chapado sem graca, textos colados, tudo numa "
     "linha so, ou pagina sem hierarquia visual. Entregue algo que pareca feito por um "
     "designer senior.\n"
@@ -13973,7 +13978,13 @@ class WebApi:
                 abrir_url(vivo)
                 return
             self._msg("sys", "⏳ É um projeto Node: vou instalar o que falta e subir o site…", store=False)
-            threading.Thread(target=self._serve_project, args=(base, "node", base / "package.json"), daemon=True).start()
+            def _sobe():
+                try:
+                    self._localize_images(base)   # conserta imagens ao vivo e rodapé repetido antes de subir
+                except Exception:
+                    pass
+                self._serve_project(base, "node", base / "package.json")
+            threading.Thread(target=_sobe, daemon=True).start()
             return
         if not (base / "index.html").exists():
             self._msg("sys", "Ainda nao ha um site para visualizar nesta conversa.", store=False)
@@ -18571,61 +18582,139 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         except Exception as exc:
             self._msg("sys", f"Não consegui finalizar todos os artefatos: {exc}", store=False)
 
+    _IMG_URL_RE = re.compile(r"https://(?:image\.pollinations\.ai/prompt|gen\.pollinations\.ai/image)/[^\s\"'`)<>]+")
+    _IMG_EXTS = {".html", ".htm", ".css", ".scss", ".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".astro", ".md", ".mdx"}
+    _IMG_PULA = {"node_modules", ".next", "dist", "build", ".git", "out", ".vercel", "assets"}
+
     def _localize_images(self, base: Path) -> None:
-        """Baixa as imagens do Pollinations citadas no HTML/CSS e troca por arquivos locais,
-        para que o site nao dependa de fetch ao vivo (que vinha quebrado)."""
-        targets = list(base.glob("*.html")) + list(base.glob("*.css")) + list(base.glob("*.js"))
-        if not targets:
-            return
-        url_re = re.compile(r"https://image\.pollinations\.ai/prompt/[^\s\"')]+")
-        # coleta todas as URLs unicas
-        all_urls: list[str] = []
-        contents: dict[Path, str] = {}
-        for f in targets:
+        try:
+            self._sem_layout_duplicado(base)
+        except Exception:
+            pass
+        self._localizar_imgs(base)
+
+    def _localizar_imgs(self, base: Path) -> None:
+        """Gera as imagens citadas por URL do Pollinations (em qualquer arquivo do projeto, inclusive
+        Next/React) e troca por arquivos locais. O site nunca depende do gerador ao vivo, que fica
+        cheio e devolve a imagem 'Busy right now'. Se uma imagem não sair, entra um fundo escuro local
+        (o texto branco por cima continua legível)."""
+        alvos = []
+        for f in base.rglob("*"):
+            if len(alvos) >= 400:
+                break
+            if f.is_file() and f.suffix.lower() in self._IMG_EXTS and \
+                    not any(p in self._IMG_PULA for p in f.relative_to(base).parts[:-1]):
+                alvos.append(f)
+        conteudos: dict[Path, str] = {}
+        urls: list[str] = []
+        for f in alvos:
             try:
                 txt = f.read_text(encoding="utf-8")
             except Exception:
                 continue
-            contents[f] = txt
-            for u in url_re.findall(txt):
-                if u not in all_urls:
-                    all_urls.append(u)
-        if not all_urls:
+            achadas = self._IMG_URL_RE.findall(txt)
+            if achadas:
+                conteudos[f] = txt
+                for u in achadas:
+                    if u not in urls:
+                        urls.append(u)
+        if not urls:
             return
-        self._msg("sys", f"🖼 Gerando {len(all_urls)} imagem(ns) do site (Nano Banana, alta qualidade)…", store=False)
-        assets = base / "assets"
-        mapping: dict[str, str] = {}
-        for i, u in enumerate(all_urls[:12], 1):
-            # extrai o prompt e o tamanho da URL do Pollinations pra REGERAR no Nano Banana.
-            prompt, size = "", "1024x1024"
-            try:
-                m = re.search(r"/prompt/([^?]+)", u)
-                if m:
-                    prompt = urllib.parse.unquote(m.group(1))
-                qw = re.search(r"width=(\d+)", u); qh = re.search(r"height=(\d+)", u)
-                if qw and qh:
-                    size = f"{qw.group(1)}x{qh.group(1)}"
-            except Exception:
-                pass
-            png = assets / f"img{i}.png"
-            if prompt and (GEMINI_IMAGE_KEY or CLOUDFLARE_IMAGE[0] or POLLINATIONS_IMAGE_KEY) and download_image(prompt, png, size):
-                mapping[u] = f"assets/img{i}.png"
-            else:
-                jpg = assets / f"img{i}.jpg"   # reserva: baixa a do Pollinations
-                if download_to(u, jpg):
-                    mapping[u] = f"assets/img{i}.jpg"
-        if not mapping:
+        node = (base / "package.json").exists()
+        pasta = (base / "public" / "assets") if node else (base / "assets")
+        self._msg("sys", f"🖼 Gerando {len(urls)} imagem(ns) do site e salvando no projeto…", store=False)
+        mapa: dict[str, Path] = {}
+        falhas = 0
+        for i, u in enumerate(urls[:20], 1):
+            prompt, size = "", "1200x800"
+            m = re.search(r"/(?:prompt|image)/([^?]+)", u)
+            if m:
+                prompt = urllib.parse.unquote(m.group(1))
+            qw, qh = re.search(r"width=(\d+)", u), re.search(r"height=(\d+)", u)
+            if qw and qh:
+                size = f"{min(int(qw.group(1)), 1920)}x{min(int(qh.group(1)), 1920)}"
+            destino = pasta / f"img{i}.jpg"
+            if prompt and download_image(prompt, destino, size):
+                mapa[u] = destino
+            elif self._img_reserva(destino, size):
+                mapa[u] = destino
+                falhas += 1
+        if not mapa:
             return
-        for f, txt in contents.items():
-            new = txt
-            for u, local in mapping.items():
-                new = new.replace(u, local)
-            if new != txt:
+        for f, txt in conteudos.items():
+            novo = txt
+            for u, arq in mapa.items():
+                if node:
+                    ref = "/assets/" + arq.name
+                else:
+                    ref = os.path.relpath(arq, f.parent).replace("\\", "/")
+                novo = novo.replace(u, ref)
+            if novo != txt:
                 try:
-                    f.write_text(new, encoding="utf-8")
+                    f.write_text(novo, encoding="utf-8")
                 except Exception:
                     pass
-        self._msg("sys", f"✅ {len(mapping)} imagem(ns) salvas em /assets e aplicadas ao site.", store=False)
+        msg = f"✅ {len(mapa) - falhas} imagem(ns) geradas e salvas no projeto"
+        if falhas:
+            msg += f"; {falhas} não saíram agora (geradores cheios) e ficaram com fundo escuro. Peça 'refaz as imagens do site' depois"
+        self._msg("sys", msg + ".", store=False)
+
+    def _sem_layout_duplicado(self, base: Path) -> int:
+        """Next/React: se o Layout/_app já mostra Header/Navbar/Footer, tira a cópia das páginas
+        (o site aparecia com dois rodapés). Devolve quantos arquivos corrigiu."""
+        if not (base / "package.json").exists():
+            return 0
+        exts = {".js", ".jsx", ".ts", ".tsx"}
+        arqs = [f for f in base.rglob("*") if f.is_file() and f.suffix in exts and
+                not any(p in self._IMG_PULA for p in f.relative_to(base).parts)]
+        moldura = [f for f in arqs if re.fullmatch(r"(_app|layout|Layout)", f.stem)]
+        if not moldura:
+            return 0
+        comuns = set()
+        for f in moldura:
+            try:
+                comuns |= set(re.findall(r"<(Header|Navbar|NavBar|Nav|Footer|Rodape)\b", f.read_text(encoding="utf-8")))
+            except Exception:
+                pass
+        if not comuns:
+            return 0
+        corrigidos = 0
+        for f in arqs:
+            if f in moldura or "components" in f.relative_to(base).parts:
+                continue
+            try:
+                txt = f.read_text(encoding="utf-8")
+            except Exception:
+                continue
+            novo = txt
+            for c in comuns:
+                novo = re.sub(rf"[ \t]*<{c}\b[^>]*/>[ \t]*\n?", "", novo)
+                novo = re.sub(rf"[ \t]*<{c}\b[^>]*>.*?</{c}>[ \t]*\n?", "", novo, flags=re.S)
+                if not re.search(rf"<{c}\b", novo):
+                    novo = re.sub(rf"^import\s+{c}\s+from\s+['\"][^'\"]+['\"];?[ \t]*\n", "", novo, flags=re.M)
+            if novo != txt:
+                try:
+                    f.write_text(novo, encoding="utf-8")
+                    corrigidos += 1
+                except Exception:
+                    pass
+        if corrigidos:
+            self._msg("sys", f"🧹 Tirei cabeçalho/rodapé repetido de {corrigidos} página(s).", store=False)
+        return corrigidos
+
+    @staticmethod
+    def _img_reserva(destino: Path, size: str) -> bool:
+        """Fundo escuro em degradê (quando nenhum gerador respondeu)."""
+        try:
+            from PIL import Image
+            w, h = _tamanho(size)
+            im = Image.linear_gradient("L").resize((w, h)).point(lambda v: 18 + v // 9)
+            im = Image.merge("RGB", (im, im.point(lambda v: v + 2), im.point(lambda v: v + 8)))
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            im.save(destino, "JPEG", quality=88)
+            return True
+        except Exception:
+            return False
 
     def _web_context(self, text: str, auto: bool = True) -> str:
         """Le URLs citadas e faz busca na web quando o usuario pede; alimenta a IA.
