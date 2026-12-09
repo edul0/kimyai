@@ -1577,6 +1577,16 @@ class FerramentasNovasTests(unittest.TestCase):
         self.assertFalse(o._maybe_blender("explica o que é o blender"))
 
 
+class ImagemColadaTests(unittest.TestCase):
+    def test_prompt_de_visao(self):
+        api = K.WebApi.__new__(K.WebApi)
+        api._cur = lambda: {"log": [{"r": "user", "t": "olha esse erro"}]}
+        self.assertIn("Transcreva EXATAMENTE", api._prompt_visao("copia o texto dessa imagem"))
+        vazio = api._prompt_visao("")
+        self.assertIn("transcreva", vazio.lower())
+        self.assertIn("olha esse erro", vazio)
+
+
 class CopiaCortadaTests(unittest.TestCase):
     def test_celular_nao_devolve_resposta_cortada(self):
         longa = "Site completo:\n```jsx\n" + "const x = 1;\n" * 400 + "```"

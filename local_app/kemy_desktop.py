@@ -7371,6 +7371,10 @@ def limpar_copias_cortadas(log: list) -> list:
     return [m for i, m in enumerate(log) if not _copia_cortada(m, log[:i] + log[i + 1:])]
 
 
+_MIMES_IMG = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+              ".gif": "image/gif", ".bmp": "image/bmp"}
+
+
 def relay_atender(api, token_ok, pedido, vistos: dict, feitos: list, host: str = RELAY_HOST) -> dict | None:
     """Responde a um pedido de conexão vindo pela internet. Devolve a resposta enviada (pra teste)."""
     kid, mid, txt = pedido
@@ -12996,8 +13000,90 @@ class WebApi:
             return
         self._route_attachment(tmp, prompt)
 
+    _COPIA_RE = re.compile(r"(?i)\b(copi\w*|transcrev\w*|transcri\w*|extra\w* o texto|ocr|digit\w*|escrev\w* o que)")
+
+    def _prompt_visao(self, pedido: str) -> str:
+        """Pedido pra IA de visão: o que o usuário quer + o fim da conversa (pra entender o contexto)."""
+        it = self._cur()
+        ctx = "\n".join(("Usuário: " if e.get("r") == "user" else "Kemy: ") + str(e.get("t", ""))[:400]
+                        for e in ((it.get("log") if it else []) or [])[-6:] if e.get("r") in ("user", "kemy"))
+        pedido = (pedido or "").strip()
+        if pedido and self._COPIA_RE.search(pedido):
+            tarefa = ("Transcreva EXATAMENTE todo o texto da imagem, na ordem e com a mesma formatação (listas, "
+                      "títulos, tabelas em Markdown, código em bloco de código). Não resuma nem traduza. "
+                      "Depois, se fizer sentido, uma linha com observação. Pedido: " + pedido)
+        elif pedido:
+            tarefa = ("Responda ao pedido olhando a imagem com atenção a detalhes (texto, números, nomes, erros). "
+                      "Pedido: " + pedido)
+        else:
+            tarefa = ("Diga em português o que é a imagem e o que ela mostra de importante. Se houver texto, "
+                      "transcreva o texto relevante; se for print de erro/código, explique o problema e a solução; "
+                      "se for documento, resuma; se for foto, descreva. Termine sugerindo o que posso fazer com ela.")
+        return ("Você é a Kemy, assistente em português do Brasil. " + tarefa +
+                (("\n\nConversa recente (contexto):\n" + ctx) if ctx else ""))
+
+    def _maybe_imagem_anterior(self, text: str) -> bool:
+        """'o que mais tem na imagem?', 'traduz o texto do print' -> usa a última imagem enviada (até 20 min)."""
+        ult = getattr(self, "_img_ult", None)
+        if not ult or time.time() - ult[2] > 1200 or not Path(ult[0]).exists():
+            return False
+        t = self._norm(text)
+        if len(t) > 220 or not re.search(r"\b(imagem|foto|print|figura|captura|screenshot|nela|nessa|desta|dessa|"
+                                         r"na tela que (te )?mandei|no print)\b", t):
+            return False
+        self.busy = True
+        self._state("thinking")
+        threading.Thread(target=self._do_vision, args=(Path(ult[0]), ult[1], text), daemon=True).start()
+        return True
+
+    def attach_batch(self, itens: list, prompt: str = "") -> None:
+        """Vários anexos colados/arrastados de uma vez + o texto digitado (um pedido só)."""
+        caminhos = []
+        for item in (itens or [])[:8]:
+            try:
+                nome, b64 = str(item[0]), str(item[1])
+                raw = base64.b64decode(b64.split(",")[-1])
+            except Exception:
+                continue
+            if not raw:
+                continue
+            safe = re.sub(r"[^\w.\-]+", "_", nome)[:80] or "arquivo"
+            if "." not in safe:
+                safe += ".png"
+            pasta = config_dir() / "anexos"
+            pasta.mkdir(parents=True, exist_ok=True)
+            destino = pasta / f"{int(time.time() * 1000)}_{safe}"
+            destino.write_bytes(raw)
+            caminhos.append(destino)
+        if not caminhos:
+            return
+        if len(caminhos) == 1:
+            self._route_attachment(caminhos[0], prompt)
+            return
+        imgs = [c for c in caminhos if c.suffix.lower() in _MIMES_IMG]
+        self._msg("user", "[arquivos: " + ", ".join(c.name.split("_", 1)[-1] for c in caminhos) + "] " + (prompt or ""))
+        self.busy = True
+        self._state("thinking")
+
+        def _todos():
+            for c in caminhos:
+                if c in imgs:
+                    self._do_vision(c, _MIMES_IMG[c.suffix.lower()], prompt, mostrar_user=False)
+                else:
+                    self._handle_attachment(c, c.suffix.lower(), prompt)
+        threading.Thread(target=_todos, daemon=True).start()
+
     def _route_attachment(self, path: Path, prompt: str = "") -> None:
         """Roteia um anexo (de dialogo, colar ou arrastar) pro leitor certo."""
+        try:   # guarda fora do temp (pra poder perguntar mais sobre ela depois)
+            if path.suffix.lower() in _MIMES_IMG and config_dir() not in path.parents:
+                pasta = config_dir() / "anexos"
+                pasta.mkdir(parents=True, exist_ok=True)
+                novo = pasta / f"{int(time.time() * 1000)}_{path.name}"
+                shutil.copyfile(path, novo)
+                path = novo
+        except Exception:
+            pass
         ext = path.suffix.lower()
         self._msg("user", f"[arquivo: {path.name}] {prompt}".strip())
         self.busy = True
@@ -13053,7 +13139,8 @@ class WebApi:
         else:
             self._after_speak()
 
-    def _do_vision(self, path: Path, mime: str, prompt: str) -> None:
+    def _do_vision(self, path: Path, mime: str, prompt: str, mostrar_user: bool = True) -> None:
+        self._img_ult = (path, mime, time.time())   # perguntas seguintes ("e o que mais tem nela?") usam esta imagem
         # VISAO -> CODIGO: se pediu para recriar/clonar a imagem, ela GERA o site igual.
         low = (prompt or "").lower()
         build_img = (is_build_request(prompt) or any(k in low for k in
@@ -13098,7 +13185,7 @@ class WebApi:
                 self._after_speak()
             return
         try:
-            reply = self.llm.vision(prompt, b64, mime)
+            reply = self.llm.vision(self._prompt_visao(prompt), b64, mime)
         except Exception as exc:
             reply = f"Falhei ao ver a imagem: {exc}"
         self.busy = False
@@ -14948,6 +15035,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         if self._maybe_autostart(text):   # 'inicia com o windows' / 'desliga iniciar com o windows'
             return
         if self._maybe_rodar_site(text):   # 'executa esse site' / 'roda o projeto' / 'abre o site'
+            return
+        if self._maybe_imagem_anterior(text):   # pergunta sobre a última imagem enviada
             return
         if self._maybe_voz(text):   # 'muda a voz' / 'voz thalita' / 'quais vozes'
             return

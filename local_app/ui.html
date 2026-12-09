@@ -303,6 +303,15 @@
   .cc{white-space:pre;color:#d6deeb}
   /* composer */
   .composer{position:relative;padding:12px 18px 16px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;transition:box-shadow .15s,background .15s}
+  .anexos{display:none;gap:8px;flex-wrap:wrap;padding:8px 10px 0}
+  .anexos.on{display:flex}
+  .anx{position:relative;display:flex;align-items:center;gap:8px;height:56px;padding:4px 30px 4px 4px;border-radius:12px;
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);max-width:220px;font-size:12px;color:#d8d6e6}
+  .anx img{width:48px;height:48px;object-fit:cover;border-radius:9px}
+  .anx .ico{width:48px;height:48px;border-radius:9px;display:grid;place-items:center;background:rgba(139,108,255,.18);font-size:18px}
+  .anx span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .anx button{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(0,0,0,.55);
+    color:#fff;cursor:pointer;font-size:12px;line-height:22px;padding:0}
   .composer.dragover{background:rgba(60,231,200,.08);box-shadow:inset 0 0 0 2px var(--acc,#3ce7c8)}
   .composer.dragover::after{content:"Solte para anexar (imagem, PDF, Word, Excel…)";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--acc,#3ce7c8);pointer-events:none;background:rgba(10,12,16,.55)}
   .stopbtn{display:none;position:absolute;top:-44px;left:50%;transform:translateX(-50%);align-items:center;gap:7px;
@@ -1319,6 +1328,7 @@
       </div>
       <div class="composer">
         <button class="stopbtn" id="stopBtn" onclick="api('stop_all')"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Parar</button>
+        <div id="anexos" class="anexos"></div>
         <div class="row">
           <button class="iconbtn" title="Anexar arquivo — ou cole (Ctrl+V) / arraste imagem, PDF, Word, Excel, CSV…" onclick="api('attach_file', document.getElementById('inp').value)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8"/></svg></button>
           <input class="input" id="inp" placeholder="Peça algo: crie um site, edite o código, abra um app…" />
@@ -2112,37 +2122,48 @@
     window._mudoAnt=!!on; }
   function cycleProfile(){api('cycle_performance_profile');}
   var _hist=[], _hi=-1;
-  function sendText(){ const i=document.getElementById("inp"); const t=i.value.trim(); if(!t)return;
+  function sendText(){ const i=document.getElementById("inp"); const t=i.value.trim();
+    if(_anexos.length){ var itens=_anexos.map(function(a){return [a.nome,a.dados];}); _anexos=[]; _desenhaAnexos(); i.value="";
+      if(t){ _hist.push(t); _hi=_hist.length; }
+      try{ pywebview.api.attach_batch(itens, t); }catch(e){ addMsg("sys","Não consegui anexar: "+e); } return; }
+    if(!t)return;
     _hist.push(t); if(_hist.length>50)_hist.shift(); _hi=_hist.length; i.value=""; api('send_text',t); }
   document.getElementById("inp").addEventListener("keydown",function(e){
     if(e.key==="Enter"){ sendText(); return; }
+    if(e.key==="Backspace" && !e.target.value && _anexos.length){ _anexos.pop(); _desenhaAnexos(); return; }
     var i=document.getElementById("inp");
     if(e.key==="ArrowUp" && !i.value.trim() && _hist.length){ _hi=Math.max(0,_hi-1); i.value=_hist[_hi]||""; e.preventDefault(); }
     else if(e.key==="ArrowDown" && _hi>=0){ _hi=Math.min(_hist.length,_hi+1); i.value=_hist[_hi]||""; }
   });
 
   // ===== Colar (Ctrl+V) e Arrastar arquivos na caixa de texto =====
+  // anexos ficam na caixa (com miniatura) até você enviar — dá pra escrever o pedido junto
+  var _anexos=[];
+  function _desenhaAnexos(){ var box=document.getElementById("anexos"); if(!box)return; box.innerHTML="";
+    box.classList.toggle("on",_anexos.length>0);
+    _anexos.forEach(function(a,ix){ var d=document.createElement("div"); d.className="anx";
+      if(a.img){ var im=document.createElement("img"); im.src=a.dados; d.appendChild(im); }
+      else { var ic=document.createElement("div"); ic.className="ico"; ic.textContent="📄"; d.appendChild(ic); }
+      var sp=document.createElement("span"); sp.textContent=a.nome; d.appendChild(sp);
+      var x=document.createElement("button"); x.textContent="✕"; x.title="Tirar"; x.onclick=function(){ _anexos.splice(ix,1); _desenhaAnexos(); };
+      d.appendChild(x); box.appendChild(d); });
+    var inp=document.getElementById("inp"); if(inp){ inp.placeholder=_anexos.length?"Diga o que fazer com o anexo (ou só aperte Enter)…":"Peça algo: crie um site, edite o código, abra um app…"; inp.focus(); } }
   function sendFileToKemy(file){
     if(!file) return;
     if(file.size > 18*1024*1024){ addMsg("sys","Esse arquivo é grande demais (máx ~18MB)."); return; }
+    if(_anexos.length>=8){ addMsg("sys","Até 8 anexos por vez."); return; }
     var r=new FileReader();
     r.onload=function(){
-      var inp=document.getElementById("inp");
-      var prompt=(inp.value||"").trim();
-      var nome=file.name||("colado"+(/(png|jpe?g|gif|webp)/i.test(file.type)? (file.type.indexOf("png")>=0?".png":".jpg"):""));
-      try{
-        if(window.pywebview&&pywebview.api&&pywebview.api.attach_data){
-          addMsg("sys","📎 Enviando "+nome+"…");
-          pywebview.api.attach_data(nome, r.result, prompt);
-          inp.value="";
-        }
-      }catch(e){ addMsg("sys","Não consegui anexar: "+e); }
+      var img=/^image\//.test(file.type||"");
+      var nome=file.name||("colado"+(img?(file.type.indexOf("png")>=0?".png":".jpg"):""));
+      _anexos.push({nome:nome, dados:r.result, img:img}); _desenhaAnexos();
     };
     r.onerror=function(){ addMsg("sys","Falha ao ler o arquivo."); };
     r.readAsDataURL(file);
   }
   // Colar imagem (ou arquivo) do clipboard
-  document.getElementById("inp").addEventListener("paste",function(e){
+  document.addEventListener("paste",function(e){   // Ctrl+V em qualquer lugar da janela (menos no editor de código)
+    if(e.target&&e.target.closest&&e.target.closest("#ideModal,textarea"))return;
     var items=(e.clipboardData||{}).items||[]; var achou=false;
     for(var i=0;i<items.length;i++){ if(items[i].kind==="file"){ var f=items[i].getAsFile(); if(f){ sendFileToKemy(f); achou=true; } } }
     if(achou) e.preventDefault();   // tinha arquivo -> nao cola caminho/binario como texto
