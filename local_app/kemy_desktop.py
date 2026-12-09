@@ -174,22 +174,102 @@ def _path_do_registro() -> str:
     return ";".join(partes + [os.environ.get("PATH", "")])
 
 
+def _node_dir_kemy() -> Path:
+    return config_dir() / "node"
+
+
 def achar_npm() -> str:
-    """Caminho completo do npm (npm.cmd no Windows), procurando no PATH novo e nas pastas comuns."""
+    """Caminho do npm (npm.cmd no Windows). Procura no PATH novo, nas pastas de instalação comuns
+    (oficial, nvm, fnm, Volta, Scoop, Chocolatey), via 'where', e no Node portátil da Kemy."""
     caminho = _path_do_registro()
     for nome in (("npm.cmd", "npm") if os.name == "nt" else ("npm",)):
         achado = shutil.which(nome, path=caminho)
         if achado:
             return achado
-    if os.name == "nt":
-        cands = [os.path.expandvars(r"%ProgramFiles%\nodejs\npm.cmd"), os.path.expandvars(r"%ProgramFiles(x86)%\nodejs\npm.cmd"),
-                 os.path.expandvars(r"%LOCALAPPDATA%\Programs\nodejs\npm.cmd"), os.path.expandvars(r"%NVM_SYMLINK%\npm.cmd")]
-        cands += glob.glob(os.path.expandvars(r"%APPDATA%\nvm\v*\npm.cmd")) + \
-            glob.glob(os.path.expandvars(r"%LOCALAPPDATA%\fnm_multishells\*\npm.cmd"))
-        for c in cands:
-            if c and "%" not in c and Path(c).is_file():
-                return c
+    if os.name != "nt":
+        return ""
+    ex = os.path.expandvars
+    cands = [ex(r"%ProgramFiles%\nodejs\npm.cmd"), ex(r"%ProgramFiles(x86)%\nodejs\npm.cmd"),
+             ex(r"%LOCALAPPDATA%\Programs\nodejs\npm.cmd"), ex(r"%NVM_SYMLINK%\npm.cmd"),
+             ex(r"%USERPROFILE%\scoop\shims\npm.cmd"), ex(r"%USERPROFILE%\scoop\apps\nodejs-lts\current\npm.cmd"),
+             ex(r"%USERPROFILE%\scoop\apps\nodejs\current\npm.cmd"), ex(r"%ProgramData%\chocolatey\bin\npm.cmd"),
+             ex(r"%LOCALAPPDATA%\Volta\bin\npm.exe"), ex(r"%ProgramFiles%\Volta\npm.exe"),
+             ex(r"%APPDATA%\npm\npm.cmd")]
+    cands += glob.glob(ex(r"%APPDATA%\nvm\v*\npm.cmd")) + glob.glob(ex(r"%LOCALAPPDATA%\nvm\v*\npm.cmd")) + \
+        glob.glob(ex(r"%LOCALAPPDATA%\fnm_multishells\*\npm.cmd")) + glob.glob(ex(r"%APPDATA%\fnm\node-versions\*\installation\npm.cmd"))
+    cands += sorted(glob.glob(str(_node_dir_kemy() / "*" / "npm.cmd")), reverse=True)
+    for c in cands:
+        if c and "%" not in c and Path(c).is_file():
+            return c
+    # pergunta pro próprio Windows (acha instalações fora do padrão)
+    for nome in ("npm.cmd", "node.exe"):
+        try:
+            r = subprocess.run(["where", nome], capture_output=True, text=True, timeout=8,
+                               env={**os.environ, "PATH": caminho}, **proc_quiet())
+            for linha in (r.stdout or "").splitlines():
+                linha = linha.strip()
+                if not linha or not Path(linha).is_file():
+                    continue
+                if nome == "npm.cmd":
+                    return linha
+                vizinho = Path(linha).parent / "npm.cmd"
+                if vizinho.is_file():
+                    return str(vizinho)
+        except Exception:
+            pass
     return ""
+
+
+def node_portatil(avisa=None) -> str:
+    """Baixa o Node.js LTS oficial (zip do nodejs.org, sem instalar nem pedir admin) pra pasta da Kemy.
+    Confere o SHA-256 com a lista oficial antes de extrair. Devolve o caminho do npm.cmd ou ''."""
+    if os.name != "nt":
+        return ""
+    import platform
+
+    def _ler(url, t=20):
+        req = urllib.request.Request(url, headers={"User-Agent": "Kemy"})
+        with urllib.request.urlopen(req, timeout=t) as r:
+            return r.read()
+    try:
+        idx = json.loads(_ler("https://nodejs.org/dist/index.json"))
+        arq = "win-arm64-zip" if platform.machine().upper() in ("ARM64", "AARCH64") else "win-x64-zip"
+        rel = next(r for r in idx if r.get("lts") and arq in (r.get("files") or []))
+        ver = rel["version"]
+        nome = f"node-{ver}-{arq.replace('-zip', '')}.zip"
+        base = f"https://nodejs.org/dist/{ver}/"
+        somas = _ler(base + "SHASUMS256.txt").decode("utf-8", "replace")
+        esperado = next((l.split()[0] for l in somas.splitlines() if l.strip().endswith(" " + nome)), "")
+        if not re.fullmatch(r"[0-9a-f]{64}", esperado or ""):
+            return ""
+        if avisa:
+            avisa(f"⬇️ Baixando o Node.js {ver} (oficial, uns 30 MB)…")
+        destino = _node_dir_kemy()
+        destino.mkdir(parents=True, exist_ok=True)
+        zpath = destino / nome
+        h = hashlib.sha256()
+        req = urllib.request.Request(base + nome, headers={"User-Agent": "Kemy"})
+        with urllib.request.urlopen(req, timeout=60) as r, open(zpath, "wb") as fh:
+            while True:
+                bloco = r.read(1 << 16)
+                if not bloco:
+                    break
+                fh.write(bloco)
+                h.update(bloco)
+        if h.hexdigest() != esperado:
+            zpath.unlink(missing_ok=True)
+            return ""
+        with zipfile.ZipFile(zpath) as z:
+            raiz = destino.resolve()
+            for m in z.namelist():   # não deixa o zip escrever fora da pasta
+                if not (destino / m).resolve().is_relative_to(raiz):
+                    return ""
+            z.extractall(destino)
+        zpath.unlink(missing_ok=True)
+        npm = destino / nome[:-4] / "npm.cmd"
+        return str(npm) if npm.is_file() else ""
+    except Exception:
+        return ""
 
 
 def env_com_node(npm: str, base_env: dict | None = None) -> dict:
@@ -19020,14 +19100,15 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         return False
 
     def _instalar_node(self) -> str:
-        """Node não instalado: instala sozinha pelo winget (oficial da Microsoft), com confirmação."""
+        """Node não achado: baixa sozinha o Node oficial portátil (sem instalar, sem perguntar);
+        se não der, tenta o winget."""
+        npm = node_portatil(lambda m: self._msg("sys", m, store=False))
+        if npm:
+            self._msg("sys", "✅ Node.js pronto.", store=False)
+            return npm
         if os.name != "nt" or not shutil.which("winget", path=_path_do_registro()):
-            self._msg("kemy", "Esse projeto precisa do Node.js e não achei o instalador automático do Windows. "
-                      "Baixe a versão LTS em nodejs.org, instale e clique em Ver site de novo.")
-            return ""
-        if not self._confirma("Instalar Node.js", "Esse site precisa do Node.js (grátis). Posso instalar agora pelo "
-                              "instalador oficial do Windows (winget)? Leva 1 a 3 minutos."):
-            self._msg("sys", "Ok, não instalei. Sem o Node.js esse site não roda.", store=False)
+            self._msg("kemy", "Não consegui baixar o Node.js agora (sem internet?). Instale a versão LTS em nodejs.org "
+                      "e clique em Ver site de novo.")
             return ""
         self._msg("sys", "⬇️ Instalando o Node.js…", store=False)
         try:

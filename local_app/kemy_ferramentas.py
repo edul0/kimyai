@@ -242,10 +242,9 @@ PROMPT_BLENDER = (
     "Escreva um script Python para o Blender (bpy, Blender 4.x) que cria a cena pedida. Regras:\n"
     "- Comece limpando a cena: bpy.ops.wm.read_factory_settings(use_empty=True).\n"
     "- Crie câmera e luz bem posicionadas, materiais com cor (Principled BSDF) e o que for pedido.\n"
-    "- Motor: bpy.context.scene.render.engine = 'BLENDER_EEVEE_NEXT' (se der erro, use 'BLENDER_EEVEE').\n"
-    "- Resolução 1280x720. A pasta de saída está em os.environ['KEMY_OUT'].\n"
-    "- No fim: salve a cena em KEMY_OUT/cena.blend e renderize UMA imagem em KEMY_OUT/render.png.\n"
-    "- Se pedirem animação, defina keyframes, mas renderize só a imagem do quadro do meio.\n"
+    "- Resolução 1280x720.\n"
+    "- NÃO salve o arquivo e NÃO renderize (nada de save_as_mainfile, render.render nem filepath): a Kemy faz isso depois.\n"
+    "- Se pedirem animação, defina keyframes e deixe scene.frame_current no quadro do meio.\n"
     "- Use só bpy, bmesh, math, mathutils, random e colorsys. Do os, só os.environ e os.path.join.\n"
     "- Proibido: open(), getattr/setattr, eval/exec, bpy.app, bpy.utils, bpy.ops.script, nomes com __.\n"
     "Responda SOMENTE com o código, sem explicação."
@@ -273,7 +272,28 @@ MAX_LINHAS_BLENDER = 160
 # bpy.ops: só estas categorias (montar cena), e em wm/render só estes operadores
 _OPS_CATEGORIAS = {"mesh", "object", "transform", "material", "curve", "surface", "uv", "anim", "pose", "armature",
                    "camera", "light", "world", "texture", "particle", "rigidbody", "constraint", "collection", "font"}
-_OPS_UNICOS = {("wm", "read_factory_settings"), ("wm", "save_as_mainfile"), ("wm", "save_mainfile"), ("render", "render")}
+_OPS_UNICOS = {("wm", "read_factory_settings")}
+# o script nunca escolhe onde gravar: quem salva e renderiza (em caminho fixo) é o final que a Kemy acrescenta
+_SEGMENTOS_PROIBIDOS |= {"filepath", "filepath_raw", "save_as_mainfile", "save_mainfile", "save", "pack", "unpack",
+                         "save_render", "write_still", "write"}
+FINAL_BLENDER = """
+
+# ---- adicionado pela Kemy: salva e renderiza só na pasta de saída ----
+import bpy as _k_bpy, os as _k_os
+_k_out = _k_os.environ["KEMY_OUT"]
+_k_cena = _k_bpy.context.scene
+for _k_eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE", "CYCLES"):
+    try:
+        _k_cena.render.engine = _k_eng
+        break
+    except Exception:
+        pass
+_k_cena.render.resolution_x, _k_cena.render.resolution_y = 1280, 720
+_k_cena.render.image_settings.file_format = "PNG"
+_k_cena.render.filepath = _k_os.path.join(_k_out, "render.png")
+_k_bpy.ops.wm.save_as_mainfile(filepath=_k_os.path.join(_k_out, "cena.blend"))
+_k_bpy.ops.render.render(write_still=True)
+"""
 
 
 def _cadeia(no) -> list:
@@ -324,6 +344,8 @@ def script_seguro(codigo: str) -> str:
                 if not (isinstance(pai, ast.Attribute) and pai.value is no) or not isinstance(no.ctx, ast.Load):
                     return f"{no.id} usado fora de uma chamada direta"
                 cad = _cadeia(pais_topo(no, pais))
+                if no.id == "os" and not isinstance(getattr(pais_topo(no, pais), "ctx", None), ast.Load):
+                    return "alterar " + ".".join(cad)
                 if no.id == "os" and not (cad[:2] == ["os", "environ"] or
                                           (cad[:2] == ["os", "path"] and len(cad) >= 3 and cad[2] in
                                            {"join", "dirname", "basename", "exists"})):
@@ -353,7 +375,7 @@ def rodar_blender(exe: str, codigo: str, saida: Path, timeout: int = 600) -> tup
     """Roda o script em segundo plano (sem abrir a janela). (ok, últimas linhas do log)."""
     saida.mkdir(parents=True, exist_ok=True)
     script = saida / "kemy_cena.py"
-    script.write_text(codigo, encoding="utf-8")
+    script.write_text(codigo + FINAL_BLENDER, encoding="utf-8")
     # ambiente mínimo: o script NÃO enxerga as chaves da Kemy (Gmail, IAs, tokens)
     basicas = ("PATH", "SYSTEMROOT", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
                "HOMEDRIVE", "HOMEPATH", "PROGRAMDATA", "COMPUTERNAME", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")

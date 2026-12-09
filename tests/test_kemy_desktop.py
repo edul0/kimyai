@@ -1546,8 +1546,14 @@ class FerramentasNovasTests(unittest.TestCase):
             self.assertNotEqual(K.KF.script_seguro(ruim), "", ruim)
         self.assertEqual(K.KF.script_seguro("from mathutils import Vector\nimport bpy\n"
                                             "bpy.ops.mesh.primitive_cube_add(location=Vector((0, 0, 1)))"), "")
-        self.assertEqual(K.KF.script_seguro("import bpy, os\nout = os.path.join(os.environ['KEMY_OUT'], 'cena.blend')\n"
-                                            "bpy.ops.wm.save_as_mainfile(filepath=out)\nbpy.ops.render.render(write_still=True)"), "")
+        # o script não pode gravar em lugar nenhum: salvar/renderizar é o final fixo da Kemy
+        for ruim in ("import bpy\nbpy.ops.wm.save_as_mainfile(filepath='C:/x.blend')",
+                     "import bpy\nbpy.ops.render.render(write_still=True)",
+                     "import bpy\nbpy.context.scene.render.filepath = 'C:/Windows/x'",
+                     "import bpy\nbpy.data.images['a'].save()",
+                     "import os\nos.path.join = lambda *a: 'C:/x'"):
+            self.assertNotEqual(K.KF.script_seguro(ruim), "", ruim)
+        self.assertIn("render.png", K.KF.FINAL_BLENDER)
         self.assertEqual(K.KF.limpar_script("aqui:\n```python\nimport bpy\n```"), "import bpy")
 
     def test_noticias_resumidas_sem_links(self):
