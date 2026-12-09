@@ -1338,8 +1338,8 @@ class ImagemEDocumentoTests(unittest.TestCase):
             self.assertFalse(K._salvar_imagem(b"<html>erro 503</html>" * 100, dest, 512, 512))
             self.assertFalse(dest.exists())
             self.assertTrue(K._salvar_imagem(self._png(fmt="JPEG"), dest, 400, 400))
-            im = Image.open(dest)
-            self.assertEqual((im.format, im.size), ("PNG", (400, 400)))
+            with Image.open(dest) as im:
+                self.assertEqual((im.format, im.size), ("PNG", (400, 400)))
 
     def test_cadeia_de_geradores_espera_quando_o_gratis_esta_cheio(self):
         respostas = [(503, b""), (200, self._png())]
