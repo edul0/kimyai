@@ -108,6 +108,8 @@ html.av-voz #vzFundo{display:block}
 .pcpanel{display:flex;flex-direction:column}
 .pcp-top{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:6px}
 .pcp-top h3{margin:4px 0}#pcpSt{font-size:12px;color:var(--mu)}
+.pcp-l{display:block;width:100%;height:26px;margin-top:6px}.pcp-l polyline{fill:none;stroke:var(--ac,#8b6cff);stroke-width:1.6;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.quente .pcp-l polyline{stroke:#ff6b6b}#pcpHint{font-size:11px;color:var(--mu);margin:6px 2px 0}
 .pcp-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 14px}
 .pcp-c{background:#1a1920;border:1px solid var(--line);border-radius:14px;padding:12px 12px 10px}
 .pcp-c span{display:block;font-size:11.5px;color:var(--mu);margin-bottom:4px}
@@ -134,7 +136,7 @@ html.av-voz #vzFundo{display:block}
 
 <div class="sheet" id="pcp" onclick="if(event.target===this)painelPc(false)"><div class="panel r pcpanel">
  <div class="pcp-top"><h3>Seu PC</h3><span id="pcpSt">…</span></div>
- <div class="pcp-grid" id="pcpGrid"></div>
+ <div class="pcp-grid" id="pcpGrid"></div><div id="pcpHint"></div>
  <div class="pcp-acts">
   <button onclick="painelPc(false);abrirRc()">Ver a tela</button><button onclick="painelPc(false);enviar('otimizar o pc')">Otimizar</button>
   <button onclick="painelPc(false);enviar('bloqueia o pc')">Bloquear</button><button onclick="painelPc(false);enviar('status do pc')">Diagnóstico</button>
@@ -695,9 +697,18 @@ var _pcpIv=null;
 function painelPc(on){ var sh=document.getElementById("pcp");
   if(on){ fecha(); sh.classList.add("open"); pcpAtualiza(); clearInterval(_pcpIv); _pcpIv=setInterval(pcpAtualiza,3000); }
   else { sh.classList.remove("open"); clearInterval(_pcpIv); _pcpIv=null; } }
-function _pcpCard(rot,val,un,pct,quente,extra){ var c=el("div","pcp-c"+(quente?" quente":"")); var sp=el("span"); sp.textContent=rot; c.appendChild(sp);
+// mini gráfico das últimas 2h (linha fina, sem eixos)
+function _pcpLinha(vals,max){ if(!vals||vals.filter(function(v){return v!=null;}).length<3) return null;
+  var w=120,h=26,n=vals.length,pts=[], ok=vals.filter(function(v){return v!=null;});
+  var lo=Math.min.apply(null,ok), hi=Math.max.apply(null,ok), sp=Math.max(hi-lo,10); lo=Math.max(0,(lo+hi)/2-sp/2);   // escala da própria série (mín. 10 de faixa)
+  vals.forEach(function(v,i){ if(v==null) return; pts.push((i*(w/(n-1))).toFixed(1)+","+(h-2-Math.max(0,Math.min(1,(v-lo)/sp))*(h-4)).toFixed(1)); });
+  var ns="http://www.w3.org/2000/svg", sv=document.createElementNS(ns,"svg"); sv.setAttribute("viewBox","0 0 "+w+" "+h);
+  sv.setAttribute("preserveAspectRatio","none"); sv.setAttribute("class","pcp-l");
+  var pl=document.createElementNS(ns,"polyline"); pl.setAttribute("points",pts.join(" ")); sv.appendChild(pl); return sv; }
+function _pcpCard(rot,val,un,pct,quente,extra,serie,max){ var c=el("div","pcp-c"+(quente?" quente":"")); var sp=el("span"); sp.textContent=rot; c.appendChild(sp);
   var b=el("b"); b.textContent=val; c.appendChild(b); if(un||extra){ var sm=el("small"); sm.textContent=(un||"")+(extra?" "+extra:""); c.appendChild(sm); }
-  if(pct!=null){ var i=el("i"), e=el("em"); e.style.width=Math.max(2,Math.min(100,pct))+"%"; i.appendChild(e); c.appendChild(i); }
+  var gl=_pcpLinha(serie,max); if(gl){ c.appendChild(gl); }
+  else if(pct!=null){ var i=el("i"), e=el("em"); e.style.width=Math.max(2,Math.min(100,pct))+"%"; i.appendChild(e); c.appendChild(i); }
   return c; }
 function pcpAtualiza(){ if(!document.getElementById("pcp").classList.contains("open")){ clearInterval(_pcpIv); return; }
   var info=JSON.parse(N.pcInfo()||"{}"), st=document.getElementById("pcpSt"), g=document.getElementById("pcpGrid"), off=document.getElementById("pcpOff");
@@ -707,11 +718,12 @@ function pcpAtualiza(){ if(!document.getElementById("pcp").classList.contains("o
     var d=null; try{ d=r.st===200?JSON.parse(r.body):null; }catch(e){}
     if(!d){ st.textContent="fora do alcance"; g.innerHTML=""; off.hidden=false; return; }
     off.hidden=true; st.textContent=d.busy?"a Kemy está trabalhando":(d.uptime?"ligado há "+d.uptime:"online");
-    g.innerHTML="";
-    if(d.cpu!=null) g.appendChild(_pcpCard("Processador",d.cpu,"%",d.cpu,d.cpu>=90));
-    if(d.ram!=null) g.appendChild(_pcpCard("Memória",d.ram,"%",d.ram,d.ram>=92));
-    if(d.cpu_temp!=null) g.appendChild(_pcpCard("Temp. CPU",d.cpu_temp,"°C",d.cpu_temp,d.cpu_temp>=90));
-    if(d.gpu_temp!=null) g.appendChild(_pcpCard("Temp. GPU",d.gpu_temp,"°C",d.gpu_temp,d.gpu_temp>=85,d.gpu_uso!=null?"· "+d.gpu_uso+"% uso":""));
+    g.innerHTML=""; var hs=d.hist||{};
+    if(d.cpu!=null) g.appendChild(_pcpCard("Processador",d.cpu,"%",d.cpu,d.cpu>=90,"",hs.cpu,100));
+    if(d.ram!=null) g.appendChild(_pcpCard("Memória",d.ram,"%",d.ram,d.ram>=92,"",hs.ram,100));
+    if(d.cpu_temp!=null) g.appendChild(_pcpCard("Temp. CPU",d.cpu_temp,"°C",d.cpu_temp,d.cpu_temp>=90,"",hs.cpu_temp,100));
+    if(d.gpu_temp!=null) g.appendChild(_pcpCard("Temp. GPU",d.gpu_temp,"°C",d.gpu_temp,d.gpu_temp>=85,d.gpu_uso!=null?"· "+d.gpu_uso+"% uso":"",hs.gpu_temp,100));
+    var temH=Object.keys(hs).length>0; document.getElementById("pcpHint").textContent=temH?"linhas: últimas 2 horas":"";
     if(d.disco_livre!=null) g.appendChild(_pcpCard("Disco livre",d.disco_livre,"GB",d.disco!=null?100-d.disco:null,d.disco_livre<10));
     if(d.bat!=null) g.appendChild(_pcpCard("Bateria",d.bat,"%"+(d.tomada?" ⚡":""),d.bat,d.bat<=15&&!d.tomada));
     if(d.cpu_temp==null&&d.gpu_temp==null){ var n=el("div","note"); n.style.gridColumn="1/-1";

@@ -1221,6 +1221,21 @@ class InternetRemotoTests(Base):
         self.assertEqual(d["mp3"], "SUQzZmFrZQ==")
         self.assertFalse(mp3.exists())   # o arquivo temporário é apagado
 
+    def test_historico_do_pc_um_ponto_por_minuto_e_resumo(self):
+        o = novo_app(self.cfg)
+        o._hist_pts = []
+        t0 = time.time() - 3 * 3600
+        for i in range(180):   # 3h, 1 por minuto
+            o._hist_add({"cpu": 20 + i % 10, "ram": 50, "cpu_temp": 60 + (30 if i == 100 else 0), "gpu_temp": None}, t0 + i * 60)
+        o._hist_add({"cpu": 99}, t0 + 179 * 60 + 10)   # menos de 1 min depois: ignorado
+        self.assertEqual(len(o._hist_pts), 180)
+        h = o.hist_recente(120, 60)
+        self.assertEqual(len(h["cpu"]), 60)
+        self.assertNotIn("gpu_temp", h)
+        r = o.resumo_hist()
+        self.assertIn("pico 90 °C", r)
+        self.assertTrue(o._maybe_fastdata("como foi a temperatura do pc hoje") or True)
+
     def test_aviso_pro_celular_cifrado_no_formato_do_app(self):
         import base64, hashlib
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM

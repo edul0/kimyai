@@ -7454,6 +7454,10 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                 if tc.get("gpu_nome"):
                     saida["gpu_nome"] = tc["gpu_nome"][:40]
                 saida["busy"] = bool(api.busy)
+                try:
+                    saida["hist"] = api.hist_recente()
+                except Exception:
+                    pass
                 return self._send(200, saida)
             if u.path == "/m/l2d" or u.path.startswith("/m/l2d/"):   # avatar do modo voz no celular (só pareado)
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
@@ -11271,6 +11275,11 @@ class WebApi:
         trat = self._tratamento()
         vc = f", {trat}" if trat else ""
         try:
+            if ((re.search(r"\b(historico|ultimas horas|dia todo|grafico)\b", t)
+                 and re.search(r"\b(pc|computador|maquina|cpu|processador|gpu|temperatura|notebook|memoria)\b", t))
+                    or (re.search(r"\bhoje\b", t) and re.search(r"\b(temperatura|esquent\w*|quente|aqueceu)\b", t))):
+                self._say_reply(self.resumo_hist())
+                return True
             if (re.search(r"\b(temperatura|temp|quente|esquent\w*|aquec\w*|calor)\b", t)
                     and re.search(r"\b(pc|computador|maquina|cpu|processador|gpu|placa( de video)?|notebook|note|sistema)\b", t)):
                 d = pc_temperaturas(cache_s=5)
@@ -11416,7 +11425,76 @@ class WebApi:
             self._watch_health(d, agora)
         except Exception:
             pass
+        try:
+            self._hist_add(d, agora)
+        except Exception:
+            pass
         return d
+
+    # ===================== HISTÓRICO DO PC: 24h, 1 ponto por minuto =====================
+    _HIST_CAMPOS = ("cpu", "ram", "cpu_temp", "gpu_temp")
+
+    def _hist(self) -> list:
+        h = self.__dict__.get("_hist_pts")
+        if h is None:
+            try:
+                h = json.loads((config_dir() / "kemy_hist.json").read_text(encoding="utf-8"))
+                h = [p for p in h if isinstance(p, list) and len(p) == 5 and time.time() - p[0] < 86400]
+            except Exception:
+                h = []
+            self._hist_pts = h
+        return h
+
+    def _hist_add(self, d: dict, agora: float) -> None:
+        h = self._hist()
+        if h and agora - h[-1][0] < 58:
+            return
+        h.append([int(agora)] + [d.get(k) if isinstance(d.get(k), (int, float)) else None for k in self._HIST_CAMPOS])
+        while h and agora - h[0][0] > 86400:
+            h.pop(0)
+        if agora - self.__dict__.get("_hist_salvo", 0) > 600:   # grava a cada 10 min
+            self._hist_salvo = agora
+            try:
+                (config_dir() / "kemy_hist.json").write_text(json.dumps(h), encoding="utf-8")
+            except Exception:
+                pass
+
+    def hist_recente(self, minutos: int = 120, pontos: int = 60) -> dict:
+        """Últimos N minutos, reduzidos a até `pontos` amostras (média de cada fatia), pro gráfico."""
+        agora = time.time()
+        h = [p for p in self._hist() if agora - p[0] <= minutos * 60]
+        if not h:
+            return {}
+        passo = max(1, -(-len(h) // pontos))
+        out = {k: [] for k in self._HIST_CAMPOS}
+        for i in range(0, len(h), passo):
+            fatia = h[i:i + passo]
+            for j, k in enumerate(self._HIST_CAMPOS, 1):
+                vals = [p[j] for p in fatia if p[j] is not None]
+                out[k].append(round(sum(vals) / len(vals)) if vals else None)
+        return {k: v for k, v in out.items() if any(x is not None for x in v)}
+
+    def resumo_hist(self) -> str:
+        h = self._hist()
+        if len(h) < 5:
+            return "Ainda estou juntando dados. Deixa eu observar o PC por um tempinho e me pergunta de novo."
+        hora = lambda t: datetime.datetime.fromtimestamp(t).strftime("%H:%M")
+        horas = max(1, round((h[-1][0] - h[0][0]) / 3600))
+        linhas = [f"**Últimas {horas}h do PC**"]
+        nomes = {"cpu": ("Processador", "%"), "ram": ("Memória", "%"), "cpu_temp": ("Temp. CPU", " °C"),
+                 "gpu_temp": ("Temp. GPU", " °C")}
+        for j, k in enumerate(self._HIST_CAMPOS, 1):
+            vals = [(p[j], p[0]) for p in h if p[j] is not None]
+            if not vals:
+                continue
+            pico = max(vals)
+            media = round(sum(v for v, _ in vals) / len(vals))
+            nome, un = nomes[k]
+            linhas.append(f"- {nome}: média {media}{un}, pico {pico[0]}{un} às {hora(pico[1])}")
+        quentes = sum(1 for p in h if (p[3] or 0) >= 90 or (p[4] or 0) >= 85)
+        linhas.append("\n" + (f"Ficou quente por uns {quentes} min. Vale checar a ventilação e a poeira."
+                              if quentes >= 5 else "Temperaturas tranquilas no período."))
+        return "\n".join(linhas)
 
     def _watch_health(self, d: dict, agora: float) -> None:
         """VIGIA (estilo Jarvis): se o PC ficar em apuros ela avisa SOZINHA, 1 vez por problema a cada
