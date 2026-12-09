@@ -1385,5 +1385,36 @@ class ImagemEDocumentoTests(unittest.TestCase):
             self.assertIn("R$ 5k", textos)
 
 
+class ModelosTests(unittest.TestCase):
+    def test_sobe_modelo_gratis_mais_forte_e_ignora_roteador_e_pago(self):
+        cls = next(c for c in vars(K).values() if isinstance(c, type) and hasattr(c, "refresh_models"))
+        llm = cls.__new__(cls)
+        llm._user_models = set()
+        for attrs in K._MODEL_ATTRS.values():
+            for a in attrs:
+                setattr(llm, a, [])
+        llm.openrouter_models = ["meta-llama/llama-3.3-70b-instruct:free"]
+        disp = ["meta-llama/llama-3.3-70b-instruct:free", "~recursive/flint-latest:free",
+                "openai/gpt-5:paid", "moonshotai/kimi-k2:free"]
+        with um.patch.object(cls, "_discover", lambda self, p: disp if p == "openrouter" else []):
+            mud = llm.refresh_models()
+        self.assertEqual(llm.openrouter_models[0], "moonshotai/kimi-k2:free")
+        self.assertTrue(any("subi" in m for m in mud))
+        self.assertEqual(K._rank_models(disp, "openrouter")[0], "moonshotai/kimi-k2:free")
+        self.assertNotIn("~recursive/flint-latest:free", K._rank_models(disp, "openrouter"))
+
+    def test_modelo_escolhido_a_mao_nao_e_trocado(self):
+        cls = next(c for c in vars(K).values() if isinstance(c, type) and hasattr(c, "refresh_models"))
+        llm = cls.__new__(cls)
+        llm._user_models = {"llama-3.3-70b-versatile"}
+        for attrs in K._MODEL_ATTRS.values():
+            for a in attrs:
+                setattr(llm, a, [])
+        llm.groq_models = ["llama-3.3-70b-versatile"]
+        with um.patch.object(cls, "_discover", lambda self, p: ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"] if p == "groq" else []):
+            llm.refresh_models()
+        self.assertEqual(llm.groq_models, ["llama-3.3-70b-versatile"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -490,8 +490,9 @@ _MODEL_ATTRS = {
 COHERE_URL = "https://api.cohere.ai/compatibility/v1/chat/completions"
 # preferência quando é preciso ADOTAR um modelo novo (mais forte primeiro); só texto/chat
 _MODEL_RANK = [r"gemini-3.*flash(?!.*lite)", r"gemini-flash-latest", r"gemini-2\.5-flash(?!.*(lite|image))",
-               r"gpt-5(?!.*(mini|nano))", r"kimi-k2", r"glm-5", r"deepseek-v4", r"gpt-oss-120b",
-               r"qwen-?3.*(coder|480b|235b)", r"deepseek-(v3|r1)", r"llama-?4", r"mistral-large|codestral",
+               r"gpt-5(?!.*(mini|nano))", r"kimi-k2", r"glm-5", r"deepseek-v4", r"qwen-?3\.[5-9]|qwen-?4",
+               r"gpt-oss-120b", r"qwen-?3.*(coder|480b|235b)", r"deepseek-(v3|r1)", r"glm-4\.[5-9]",
+               r"llama-?4", r"mistral-(large|medium)|codestral|magistral-medium", r"command-a(?!.*(vision|reason))",
                r"qwen-?3", r"llama-3\.3-70b", r"gpt-oss", r"llama"]
 _NOT_CHAT = re.compile(r"(?i)(embed|whisper|tts|audio|guard|moderat|rerank|vision|image|imagen|veo|ocr|"
                        r"transcri|speech|aqa|learnlm|gemma-3n|-tts|live)")
@@ -508,17 +509,21 @@ def _newest_gemini_flash(ids: list) -> str:
     return max(cands, key=_gemini_flash_ver) if cands else ""
 
 
+def _nota_modelo(m: str) -> int:
+    """Posição na preferência da Kemy (0 = o mais forte); fora da lista = len+1."""
+    for i, rx in enumerate(_MODEL_RANK):
+        if re.search(rx, m or "", re.I):
+            return i
+    return len(_MODEL_RANK) + 1
+
+
 def _rank_models(ids: list, prov: str = "") -> list:
     """Ordena modelos descobertos pela preferência da Kemy (o melhor de texto primeiro)."""
-    def nota(m: str) -> int:
-        for i, rx in enumerate(_MODEL_RANK):
-            if re.search(rx, m, re.I):
-                return i
-        return len(_MODEL_RANK) + 1
     ok = [m for m in ids if m and not _NOT_CHAT.search(m)]
     if prov == "openrouter":
-        ok = [m for m in ok if m.endswith(":free")] or ok   # openrouter: só os grátis
-    return sorted(dict.fromkeys(ok), key=nota)
+        # só os grátis de verdade; '~...' e 'openrouter/...' são roteadores que escolhem um modelo qualquer
+        ok = [m for m in ok if m.endswith(":free") and not m.startswith(("~", "openrouter/"))]
+    return sorted(dict.fromkeys(ok), key=_nota_modelo)
 
 
 def _json_do_texto(raw) -> dict:
@@ -3490,9 +3495,12 @@ class LLMClient:
             CLOUDFLARE_IMAGE = (self.cloudflare_keys[0], self.cloudflare_account)
         POLLINATIONS_IMAGE_KEY = str(env.get("POLLINATIONS_API_KEY") or "").strip()
 
+        self._user_models: set = set()
+
         def _list(key: str, default: list[str]) -> list[str]:
             raw = (env.get(key) or "").strip()
             picked = [m.strip() for m in raw.split(",") if m.strip()] if raw else []
+            self._user_models.update(picked)
             # mantem o conhecido-bom no fim como rede de seguranca
             for d in default:
                 if d not in picked:
@@ -3502,11 +3510,10 @@ class LLMClient:
         # Listas preferenciais: modelos de CODIGO/recentes primeiro, fallback estavel no fim.
         # Sobrescreva por env (CEREBRAS_MODEL, GROQ_MODEL, OPENROUTER_MODEL, GEMINI_PRIMARY_MODEL),
         # virgula-separado, na ordem de preferencia.
-        self.cerebras_models = _list("CEREBRAS_MODEL", ["qwen-3-coder-480b", "gpt-oss-120b", "qwen-3-235b-a22b-instruct-2507"])
+        self.cerebras_models = _list("CEREBRAS_MODEL", ["gpt-oss-120b", "llama-3.3-70b"])
         # Kimi K2 lidera o Groq pra CODIGO (excelente modelo de codigo, gratis e rapido).
-        self.groq_models = _list("GROQ_MODEL", ["moonshotai/kimi-k2-instruct", "openai/gpt-oss-120b", "qwen/qwen3-32b"])
-        self.openrouter_models = _list("OPENROUTER_MODEL", ["qwen/qwen3-coder:free", "deepseek/deepseek-r1:free",
-                                                            "qwen/qwen-2.5-coder-32b-instruct:free"])
+        self.groq_models = _list("GROQ_MODEL", ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"])
+        self.openrouter_models = _list("OPENROUTER_MODEL", ["openai/gpt-oss-120b:free", "meta-llama/llama-3.3-70b-instruct:free"])
         # NVIDIA NIM (build.nvidia.com) — OpenAI-compatible, tier gratis. MODELOS DE FRONTEIRA
         # (nivel Claude/GPT) abertos: DeepSeek-V4-Pro 1.6T, GLM-5.1 754B, Mistral-Large-3 675B.
         # IDs alternativos ficam na lista: o que nao existir na conta falha e cai pro proximo.
@@ -3521,8 +3528,8 @@ class LLMClient:
         self.nvidia_fast = _list("NVIDIA_FAST", [
             "openai/gpt-oss-120b", "zai-org/glm-5.1", "qwen/qwen2.5-coder-32b-instruct"])
         # Mistral (api.mistral.ai) — OpenAI-compatible, free tier ~1B tokens/mes. Codestral e otimo pra codigo.
-        self.mistral_models = _list("MISTRAL_MODEL", ["codestral-latest", "mistral-large-latest", "mistral-small-latest"])
-        self.mistral_fast = _list("MISTRAL_FAST", ["mistral-small-latest", "open-mistral-nemo"])
+        self.mistral_models = _list("MISTRAL_MODEL", ["mistral-medium-latest", "codestral-latest", "mistral-small-latest"])
+        self.mistral_fast = _list("MISTRAL_FAST", ["mistral-small-latest"])
         # GitHub Models (models.github.ai) — GPT-5/GPT-4.1/GPT-4o de graca via PAT do GitHub.
         # gpt-5-chat (preview) e o GPT-5 liberado pra contas comuns; gpt-5 'full' depende de rollout
         # por org. Fallback pra gpt-4.1/gpt-4o (sempre disponiveis) garante que o provedor sempre funcione.
@@ -3551,8 +3558,8 @@ class LLMClient:
         self.claude_fast = _list("CLAUDE_FAST", ["claude-haiku-4-5-20251001", "claude-3-5-haiku-latest"])
         # Modelos para bate-papo/voz: inteligentes E rapidos (GPT-OSS 120B segura bem o
         # contexto e responde em ~1-2s); Llama so como ultimo fallback.
-        self.cerebras_fast = _list("CEREBRAS_FAST", ["gpt-oss-120b", "qwen-3-235b-a22b-instruct-2507"])
-        self.groq_fast = _list("GROQ_FAST", ["openai/gpt-oss-120b", "qwen/qwen3-32b", "moonshotai/kimi-k2-instruct"])
+        self.cerebras_fast = _list("CEREBRAS_FAST", ["gpt-oss-120b", "llama-3.3-70b"])
+        self.groq_fast = _list("GROQ_FAST", ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"])
         self.gemini_model = self.gemini_models[0]
         self._working: dict[str, str] = {}  # provedor -> modelo que funcionou
         self._provider_failures: dict[str, dict] = {}
@@ -3894,12 +3901,21 @@ class LLMClient:
                     continue
                 vivos = [m for m in lst if m in dset]
                 mortos = [m for m in lst if m not in dset]
+                if prov == "openrouter":   # nunca usa pago nem roteador
+                    vivos = [m for m in vivos if m.endswith(":free") and not m.startswith(("~", "openrouter/"))]
                 if not vivos:
                     vivos = _rank_models(disp, prov)[:2]
                     if vivos:
                         mudancas.append(f"{prov}: adotei {', '.join(vivos)}")
                 if mortos and vivos:
                     mudancas.append(f"{prov}: removi {', '.join(mortos)} (não existe mais)")
+                # tem um modelo grátis claramente mais forte que o atual? sobe ele (lista 'rápida' fica como está,
+                # e modelo escolhido à mão pelo usuário no .env é respeitado)
+                if vivos and prov != "gemini" and not attr.endswith("_fast") and vivos[0] not in self._user_models:
+                    melhor = next((m for m in _rank_models(disp, prov) if m not in vivos), "")
+                    if melhor and _nota_modelo(melhor) < _nota_modelo(vivos[0]):
+                        vivos = [melhor] + vivos
+                        mudancas.append(f"{prov}: subi pro {melhor} (mais forte disponível)")
                 if vivos and prov == "gemini":   # mesma família Flash: versão MAIS NOVA sobe pro topo sozinha
                     novo = _newest_gemini_flash(disp)
                     if novo and _gemini_flash_ver(novo) > _gemini_flash_ver(vivos[0]):
