@@ -1571,7 +1571,7 @@ class NodeSiteTests(unittest.TestCase):
                 um.patch.object(K.shutil, "which", lambda nome, path=None: "/opt/node/bin/npm" if path == "/opt/node/bin" and nome == "npm" else None):
             self.assertEqual(K.achar_npm(), "/opt/node/bin/npm")
             env = K.env_com_node("/opt/node/bin/npm", {"PATH": "x"})
-        self.assertTrue(env["PATH"].startswith("/opt/node/bin"))
+        self.assertTrue(env["PATH"].startswith(str(Path("/opt/node/bin"))))
         self.assertEqual(env["BROWSER"], "none")
 
 
