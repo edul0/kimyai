@@ -68,7 +68,7 @@ jobs:
 
       # Link fixo pro celular baixar (o APK não leva nenhuma chave: elas vêm do seu PC, com sua confirmação)
       - name: Publicar no link fixo (mobile-latest)
-        if: github.ref == 'refs/heads/claude/happy-sagan-kqbec4'
+        if: github.ref == 'refs/heads/Kemy'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: mobile-latest

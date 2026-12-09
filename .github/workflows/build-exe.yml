@@ -7,7 +7,7 @@ on:
   workflow_dispatch: {}
   push:
     branches:
-      - claude/happy-sagan-kqbec4
+      - Kemy
     paths:
       - "local_app/**"
       - "app/**"
