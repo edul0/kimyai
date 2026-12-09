@@ -1389,7 +1389,7 @@ class ModelosTests(unittest.TestCase):
     def test_sobe_modelo_gratis_mais_forte_e_ignora_roteador_e_pago(self):
         cls = next(c for c in vars(K).values() if isinstance(c, type) and hasattr(c, "refresh_models"))
         llm = cls.__new__(cls)
-        llm._user_models = set()
+        llm._user_models = set(); llm.so_gratis = True
         for attrs in K._MODEL_ATTRS.values():
             for a in attrs:
                 setattr(llm, a, [])
@@ -1406,7 +1406,7 @@ class ModelosTests(unittest.TestCase):
     def test_modelo_escolhido_a_mao_nao_e_trocado(self):
         cls = next(c for c in vars(K).values() if isinstance(c, type) and hasattr(c, "refresh_models"))
         llm = cls.__new__(cls)
-        llm._user_models = {"llama-3.3-70b-versatile"}
+        llm._user_models = {"llama-3.3-70b-versatile"}; llm.so_gratis = True
         for attrs in K._MODEL_ATTRS.values():
             for a in attrs:
                 setattr(llm, a, [])
@@ -1414,6 +1414,18 @@ class ModelosTests(unittest.TestCase):
         with um.patch.object(cls, "_discover", lambda self, p: ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"] if p == "groq" else []):
             llm.refresh_models()
         self.assertEqual(llm.groq_models, ["llama-3.3-70b-versatile"])
+
+    def test_so_gratis_ignora_gemini_pro(self):
+        cls = next(c for c in vars(K).values() if isinstance(c, type) and hasattr(c, "refresh_models"))
+        llm = cls.__new__(cls)
+        llm._user_models = set(); llm.so_gratis = True
+        for attrs in K._MODEL_ATTRS.values():
+            for a in attrs:
+                setattr(llm, a, [])
+        llm.gemini_models = ["gemini-3-pro", "gemini-2.5-flash"]
+        with um.patch.object(cls, "_discover", lambda self, p: ["gemini-3-pro", "gemini-2.5-flash"] if p == "gemini" else []):
+            llm.refresh_models()
+        self.assertEqual(llm.gemini_models, ["gemini-2.5-flash"])
 
 
 if __name__ == "__main__":

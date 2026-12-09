@@ -1469,6 +1469,7 @@ def gemini_image(prompt: str, dest: Path, key: str, ref_b64: str | None = None) 
 # Outros geradores (preenchidos no boot a partir das chaves salvas). Todos grátis:
 # Cloudflare Workers AI (flux-1-schnell, ~100 imagens/dia) e Pollinations com chave (sem marca d'água).
 CLOUDFLARE_IMAGE: tuple = ("", "")      # (token, account_id)
+SO_GRATIS = True                        # KEMY_SO_GRATIS: nada que possa gerar cobrança
 POLLINATIONS_IMAGE_KEY = ""
 ULTIMO_GERADOR = ""                     # qual serviço fez a última imagem (para a mensagem ao usuário)
 _IMG_LOCK = threading.Lock()            # o Pollinations sem chave derruba pedidos simultâneos (503)
@@ -1575,7 +1576,8 @@ def download_image(prompt: str, dest: Path, size: str = "1024x1024") -> bool:
     prompt = re.sub(r"\s+", " ", str(prompt or "")).strip()
     if not prompt:
         return False
-    if GEMINI_IMAGE_KEY:
+    # Nano Banana não tem plano grátis na API: com faturamento ativo no Google ele cobraria. Só com KEMY_SO_GRATIS=0.
+    if GEMINI_IMAGE_KEY and not SO_GRATIS:
         ar = "square" if abs(w - h) < 60 else ("portrait" if h > w else "landscape")
         tmp = dest.with_name(dest.stem + ".gemini.tmp")
         try:
@@ -3473,6 +3475,14 @@ class LLMClient:
         # Cloudflare Workers AI precisa do token E do Account ID (vai na URL)
         self.cloudflare = (self.cloudflare_keys[0] if (self.cloudflare_keys and self.cloudflare_account) else None)
         self.anthropic = _nonnv(env.get("ANTHROPIC_API_KEY"), env.get("CLAUDE_API_KEY"))
+        # Só grátis (padrão): OpenAI e Claude não têm plano grátis na API, então ficam desligados mesmo com
+        # chave. Para liberar, KEMY_SO_GRATIS=0.
+        self.so_gratis = str(env.get("KEMY_SO_GRATIS", "1")).strip().lower() not in ("0", "false", "nao", "não", "off")
+        global SO_GRATIS
+        SO_GRATIS = self.so_gratis
+        if self.so_gratis:
+            self.openai = None
+            self.anthropic = None
         # NVIDIA: recolhe TODA chave 'nvapi-' de QUALQUER variavel do ambiente (mesmo se posta
         # no campo errado) + NVIDIA_API_KEY/NIM_API_KEY/NVIDIA_API_KEY2..9. Roda entre elas.
         pool: list[str] = []
@@ -3903,8 +3913,12 @@ class LLMClient:
                 mortos = [m for m in lst if m not in dset]
                 if prov == "openrouter":   # nunca usa pago nem roteador
                     vivos = [m for m in vivos if m.endswith(":free") and not m.startswith(("~", "openrouter/"))]
+                if prov == "gemini" and self.so_gratis:   # Pro/Ultra do Gemini são pagos na API
+                    vivos = [m for m in vivos if not re.search(r"-(pro|ultra)\b", m)]
                 if not vivos:
                     vivos = _rank_models(disp, prov)[:2]
+                    if prov == "gemini" and self.so_gratis:
+                        vivos = [m for m in _rank_models(disp, prov) if "flash" in m][:2]
                     if vivos:
                         mudancas.append(f"{prov}: adotei {', '.join(vivos)}")
                 if mortos and vivos:
@@ -8258,7 +8272,7 @@ class WebApi:
     SETTINGS_KEYS = [
         "NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
         "GITHUB_MODELS_TOKEN", "MISTRAL_API_KEY", "SAMBANOVA_API_KEY", "OPENROUTER_API_KEY",
-        "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "POLLINATIONS_API_KEY", "KEMY_OLLAMA_MODEL", "KEMY_LOCAL_FIRST", "GITHUB_MCP_TOKEN",
+        "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "POLLINATIONS_API_KEY", "KEMY_SO_GRATIS", "KEMY_OLLAMA_MODEL", "KEMY_LOCAL_FIRST", "GITHUB_MCP_TOKEN",
         "SUPABASE_URL", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
         "SIEG_API_KEY", "NFE_API_KEY",
         "KEMY_VOICE", "KEMY_ELEVENLABS_KEY", "KEMY_ELEVENLABS_VOICE",
