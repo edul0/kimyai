@@ -1531,7 +1531,14 @@ class FerramentasNovasTests(unittest.TestCase):
 
     def test_blender_bloqueia_script_perigoso(self):
         self.assertEqual(K.KF.script_seguro("import bpy\nbpy.ops.mesh.primitive_cube_add()"), "")
-        self.assertEqual(K.KF.script_seguro("import subprocess; subprocess.run('del')"), "subprocess")
+        self.assertEqual(K.KF.script_seguro("import subprocess; subprocess.run('del')"), "import subprocess")
+        self.assertEqual(K.KF.script_seguro("import os\nos.system('x')"), "os.system")
+        self.assertEqual(K.KF.script_seguro("x = getattr(__builtins__, 'open')"), "getattr")
+        self.assertEqual(K.KF.script_seguro("import bpy\nbpy.app.handlers.load_post.append(f)"), "bpy.app")
+        self.assertEqual(K.KF.script_seguro("import bpy\nbpy.ops.script.python_file_run(filepath='a')"), "bpy.ops.script")
+        self.assertEqual(K.KF.script_seguro("import importlib"), "import importlib")
+        self.assertEqual(K.KF.script_seguro("import bpy, os\nout = os.path.join(os.environ['KEMY_OUT'], 'cena.blend')\n"
+                                            "bpy.ops.wm.save_as_mainfile(filepath=out)\nbpy.ops.render.render(write_still=True)"), "")
         self.assertEqual(K.KF.limpar_script("aqui:\n```python\nimport bpy\n```"), "import bpy")
 
     def test_noticias_resumidas_sem_links(self):
@@ -1544,6 +1551,28 @@ class FerramentasNovasTests(unittest.TestCase):
         self.assertNotIn("http", o.falas[-1])      # IA mandou link: cai pra lista de manchetes
         self.assertIn("Manchete 0", o.falas[-1])
         self.assertFalse(o._maybe_noticias("me conta mais sobre esta notícia: Manchete 0"))
+        self.assertFalse(o._maybe_blender("explica o que é o blender"))
+
+
+class NodeSiteTests(unittest.TestCase):
+    def test_escolhe_script_dev_e_porta_certa(self):
+        with tempfile.TemporaryDirectory() as d:
+            b = Path(d)
+            (b / "package.json").write_text(json.dumps({"scripts": {"dev": "next dev", "start": "next start"},
+                                                        "dependencies": {"next": "15"}}))
+            self.assertEqual(K.script_node(b), (["run", "dev"], 3000))
+            (b / "package.json").write_text(json.dumps({"scripts": {"dev": "vite"}, "devDependencies": {"vite": "5"}}))
+            self.assertEqual(K.script_node(b), (["run", "dev"], 5173))
+            (b / "package.json").write_text(json.dumps({"dependencies": {"next": "15"}}))
+            self.assertEqual(K.script_node(b), (["exec", "next", "dev"], 3000))
+
+    def test_acha_npm_pelo_path_novo_do_sistema(self):
+        with um.patch.object(K, "_path_do_registro", lambda: "/opt/node/bin"), \
+                um.patch.object(K.shutil, "which", lambda nome, path=None: "/opt/node/bin/npm" if path == "/opt/node/bin" and nome == "npm" else None):
+            self.assertEqual(K.achar_npm(), "/opt/node/bin/npm")
+            env = K.env_com_node("/opt/node/bin/npm", {"PATH": "x"})
+        self.assertTrue(env["PATH"].startswith("/opt/node/bin"))
+        self.assertEqual(env["BROWSER"], "none")
 
 
 if __name__ == "__main__":

@@ -246,11 +246,16 @@ PROMPT_BLENDER = (
     "- Resolução 1280x720. A pasta de saída está em os.environ['KEMY_OUT'].\n"
     "- No fim: salve a cena em KEMY_OUT/cena.blend e renderize UMA imagem em KEMY_OUT/render.png.\n"
     "- Se pedirem animação, defina keyframes, mas renderize só a imagem do quadro do meio.\n"
-    "- Use só bpy, os, math e mathutils. Não acesse internet, não apague nada fora de KEMY_OUT, não rode subprocess.\n"
+    "- Use só bpy, bmesh, math, mathutils, random e colorsys. Do os, só os.environ e os.path.join.\n"
+    "- Proibido: open(), getattr/setattr, eval/exec, bpy.app, bpy.utils, bpy.ops.script, nomes com __.\n"
     "Responda SOMENTE com o código, sem explicação."
 )
-_PROIBIDO_BLENDER = re.compile(r"\b(subprocess|socket|urllib|requests|shutil\.rmtree|os\.remove|os\.unlink|os\.system|"
-                               r"os\.popen|__import__|eval\(|exec\(|ctypes|winreg)\b")
+_MODULOS_OK = {"bpy", "math", "mathutils", "random", "bmesh", "os", "colorsys"}
+_NOMES_PROIBIDOS = {"open", "eval", "exec", "compile", "__import__", "getattr", "setattr", "delattr", "globals",
+                    "locals", "vars", "input", "breakpoint", "memoryview", "importlib", "__builtins__", "__loader__"}
+_OS_OK = {"environ", "path"}                     # do módulo os só dá pra ler KEMY_OUT e montar caminhos
+_BPY_PROIBIDO = {"app", "utils"}                 # bpy.app.handlers / bpy.utils podem registrar código e rodar scripts
+_OPS_PROIBIDO = {"script", "wm.open_mainfile", "wm.append", "wm.link", "preferences", "text", "file", "sound"}
 
 
 def limpar_script(codigo: str) -> str:
@@ -259,9 +264,43 @@ def limpar_script(codigo: str) -> str:
 
 
 def script_seguro(codigo: str) -> str:
-    """'' se ok; senão o trecho proibido encontrado (o script não roda)."""
-    m = _PROIBIDO_BLENDER.search(codigo or "")
-    return m.group(0) if m else ""
+    """Confere a ÁRVORE do script (não texto): só módulos da lista, nada de open/eval/getattr, do os só
+    environ/path, e nada de dunder. '' se ok; senão o motivo (o script não roda)."""
+    import ast
+    try:
+        arv = ast.parse(codigo or "")
+    except SyntaxError as e:
+        return f"erro de sintaxe na linha {e.lineno}"
+    for no in ast.walk(arv):
+        if isinstance(no, ast.Import):
+            for a in no.names:
+                if a.name.split(".")[0] not in _MODULOS_OK:
+                    return f"import {a.name}"
+        elif isinstance(no, ast.ImportFrom):
+            if (no.module or "").split(".")[0] not in _MODULOS_OK or no.level:
+                return f"from {no.module} import"
+            if (no.module or "").split(".")[0] == "os" and any(a.name not in _OS_OK for a in no.names):
+                return "from os import ..."
+        elif isinstance(no, ast.Name) and no.id in _NOMES_PROIBIDOS:
+            return no.id
+        elif isinstance(no, ast.Attribute):
+            if no.attr.startswith("__"):
+                return no.attr
+            if isinstance(no.value, ast.Name) and no.value.id == "os" and no.attr not in _OS_OK:
+                return f"os.{no.attr}"
+            if isinstance(no.value, ast.Attribute) and isinstance(no.value.value, ast.Name) and \
+                    no.value.value.id == "os" and no.value.attr == "path" and no.attr not in {"join", "dirname", "basename", "exists"}:
+                return f"os.path.{no.attr}"
+            if isinstance(no.value, ast.Name) and no.value.id == "bpy" and no.attr in _BPY_PROIBIDO:
+                return f"bpy.{no.attr}"
+            if isinstance(no.value, ast.Attribute) and isinstance(no.value.value, ast.Name) and no.value.value.id == "bpy" \
+                    and no.value.attr == "ops" and (no.attr in _OPS_PROIBIDO):
+                return f"bpy.ops.{no.attr}"
+            if isinstance(no.value, ast.Attribute) and isinstance(no.value.value, ast.Attribute) and \
+                    isinstance(no.value.value.value, ast.Name) and no.value.value.value.id == "bpy" and \
+                    no.value.value.attr == "ops" and f"{no.value.attr}.{no.attr}" in _OPS_PROIBIDO:
+                return f"bpy.ops.{no.value.attr}.{no.attr}"
+    return ""
 
 
 def rodar_blender(exe: str, codigo: str, saida: Path, timeout: int = 600) -> tuple:
@@ -269,7 +308,11 @@ def rodar_blender(exe: str, codigo: str, saida: Path, timeout: int = 600) -> tup
     saida.mkdir(parents=True, exist_ok=True)
     script = saida / "kemy_cena.py"
     script.write_text(codigo, encoding="utf-8")
-    env = {**os.environ, "KEMY_OUT": str(saida)}
+    # ambiente mínimo: o script NÃO enxerga as chaves da Kemy (Gmail, IAs, tokens)
+    basicas = ("PATH", "SYSTEMROOT", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+               "HOMEDRIVE", "HOMEPATH", "PROGRAMDATA", "COMPUTERNAME", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
+    env = {k: os.environ[k] for k in basicas if k in os.environ}
+    env["KEMY_OUT"] = str(saida)
     try:
         r = subprocess.run([exe, "-b", "--factory-startup", "--python-exit-code", "1", "--python", str(script)],
                            capture_output=True, text=True, timeout=timeout, env=env,
