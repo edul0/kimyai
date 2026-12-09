@@ -1466,5 +1466,85 @@ class VozFofaTests(unittest.TestCase):
         self.assertEqual(K._voz_edge("pt-BR-FranciscaNeural", "-4%", "-6Hz"), ("pt-BR-FranciscaNeural", "-4%", "-6Hz"))
 
 
+class FerramentasNovasTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.cfg = Path(self._tmp.name)
+        self._p = um.patch.object(K, "config_dir", lambda: self.cfg)
+        self._p.start()
+
+    def tearDown(self):
+        self._p.stop()
+        self._tmp.cleanup()
+
+    def _app(self):
+        o = novo_app(self.cfg)
+        o.falas = []
+        o._say_reply = lambda m: o.falas.append(m)
+        o._actions = lambda a: None
+        o._state = lambda s: None
+        return o
+
+    def test_gmail_sem_senha_explica_como_configurar(self):
+        o = self._app()
+        with um.patch.dict(os.environ, {"GMAIL_ADDRESS": "", "GMAIL_APP_PASSWORD": ""}):
+            self.assertTrue(o._maybe_gmail("meus emails"))
+            self.assertTrue(o._maybe_gmail("manda meu currículo pra mim"))
+        self.assertIn("GMAIL_APP_PASSWORD", o.falas[0])
+        self.assertFalse(o._maybe_gmail("cria um site com formulário de email"))
+        self.assertFalse(o._maybe_gmail("qual é a capital da frança"))
+
+    def test_gmail_envio_sempre_pede_confirmacao(self):
+        o = self._app()
+        o.llm = type("L", (), {"available": False})()
+        enviados = []
+        o._confirma = lambda titulo, texto: (enviados.append(texto), False)[1]
+        with um.patch.dict(os.environ, {"GMAIL_ADDRESS": "eu@gmail.com", "GMAIL_APP_PASSWORD": "abcd efgh ijkl mnop"}), \
+                um.patch.object(K.KF, "gmail_enviar") as envia, \
+                um.patch.object(type(o), "_buscar_arquivos", lambda self, termos, n: [str(self_pdf)]):
+            self_pdf = self.cfg / "Curriculo Eduardo.pdf"
+            self_pdf.write_bytes(b"%PDF")
+            o._gmail_envio("manda meu currículo pra mim", "manda meu curriculo pra mim")
+        envia.assert_not_called()
+        self.assertIn("Para: eu@gmail.com", enviados[0])
+        self.assertIn("Curriculo Eduardo.pdf", enviados[0])
+
+    def test_organizar_pasta_move_e_desfaz(self):
+        pasta = self.cfg / "Downloads"
+        pasta.mkdir()
+        velho = time.time() - 3600
+        for n in ("foto.jpg", "nota.pdf", "app.exe", "coisa.xyz", "baixando.crdownload"):
+            (pasta / n).write_text("x")
+            os.utime(pasta / n, (velho, velho))
+        plano = K.KF.plano_organizar(pasta)
+        self.assertEqual({k: [p.name for p in v] for k, v in plano.items()},
+                         {"Imagens": ["foto.jpg"], "Documentos": ["nota.pdf"], "Instaladores": ["app.exe"], "Outros": ["coisa.xyz"]})
+        (pasta / "Imagens").mkdir()
+        (pasta / "Imagens" / "foto.jpg").write_text("ja existia")
+        log = self.cfg / "log.json"
+        self.assertEqual(K.KF.aplicar_organizar(pasta, plano, log), 4)
+        self.assertTrue((pasta / "Imagens" / "foto (2).jpg").exists())   # não sobrescreve
+        self.assertTrue((pasta / "baixando.crdownload").exists())         # download em andamento fica
+        self.assertEqual(K.KF.desfazer_organizar(log), 4)
+        self.assertTrue((pasta / "foto.jpg").exists() and (pasta / "nota.pdf").exists())
+        self.assertFalse((pasta / "Documentos").exists())
+
+    def test_blender_bloqueia_script_perigoso(self):
+        self.assertEqual(K.KF.script_seguro("import bpy\nbpy.ops.mesh.primitive_cube_add()"), "")
+        self.assertEqual(K.KF.script_seguro("import subprocess; subprocess.run('del')"), "subprocess")
+        self.assertEqual(K.KF.limpar_script("aqui:\n```python\nimport bpy\n```"), "import bpy")
+
+    def test_noticias_resumidas_sem_links(self):
+        o = self._app()
+        o.llm = type("L", (), {"available": True, "chat": lambda self, *a, **k: "1. Algo (G1) veja em https://g1.com"})()
+        itens = [{"titulo": f"Manchete {i}", "fonte": "G1", "quando": ""} for i in range(6)]
+        with um.patch.object(type(o), "_noticias_rss", staticmethod(lambda tema="", n=10: itens)), \
+                um.patch.object(K.threading, "Thread", lambda target, args=(), daemon=None: type("T", (), {"start": lambda s: target(*args)})()):
+            self.assertTrue(o._maybe_noticias("me passa as novas notícias"))
+        self.assertNotIn("http", o.falas[-1])      # IA mandou link: cai pra lista de manchetes
+        self.assertIn("Manchete 0", o.falas[-1])
+        self.assertFalse(o._maybe_noticias("me conta mais sobre esta notícia: Manchete 0"))
+
+
 if __name__ == "__main__":
     unittest.main()
