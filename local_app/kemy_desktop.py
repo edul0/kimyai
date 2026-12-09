@@ -19325,6 +19325,15 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 pass
             if self._wait_port("127.0.0.1", port, 1.5, p) or self._wait_port("localhost", port, 0.5, p):
                 url = f"http://localhost:{port}"
+                erro = self._pagina_quebrada(url) if label == "site" else ""
+                if erro:   # porta abriu mas a página dá erro: devolve pro conserto automático
+                    self._matar_arvore(p)
+                    tail = ""
+                    try:
+                        tail = log.read_text(encoding="utf-8", errors="ignore")[-1500:]
+                    except Exception:
+                        pass
+                    return False, (tail + "\n\nA PÁGINA ABRIU COM ERRO:\n" + erro)[-2500:]
                 self._site_url = {**getattr(self, "_site_url", {}), str(base): url}
                 abrir_url(url)
                 self._msg("sys", f"✅ {label} no ar: {url}", store=False)
@@ -19339,6 +19348,50 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         except Exception:
             pass
         return False, tail
+
+    @staticmethod
+    def _matar_arvore(p) -> None:
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, timeout=15, **proc_quiet())
+            else:
+                p.kill()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _pagina_quebrada(url: str) -> str:
+        """Abre a página como o navegador abriria (o Next compila na 1ª visita). '' se ok; senão o erro."""
+        fim = time.time() + 120
+        while time.time() < fim:
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 Kemy", "Accept": "text/html"})
+                with urllib.request.urlopen(req, timeout=90) as r:
+                    corpo = r.read(400000).decode("utf-8", "ignore")
+            except urllib.error.HTTPError as e:
+                try:
+                    corpo = e.read(400000).decode("utf-8", "ignore")
+                except Exception:
+                    corpo = ""
+                if e.code >= 500:
+                    txt = re.sub(r"<[^>]+>", " ", corpo)
+                    return f"HTTP {e.code}: " + re.sub(r"\s+", " ", txt)[:1200]
+                return ""
+            except Exception:
+                time.sleep(2)
+                continue
+            if "missing required error components" in corpo:
+                time.sleep(4)          # às vezes é só a 1ª compilação: tenta de novo antes de culpar
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 Kemy"}),
+                                                timeout=90) as r:
+                        corpo = r.read(400000).decode("utf-8", "ignore")
+                except Exception:
+                    pass
+                if "missing required error components" in corpo:
+                    return "Next em loop: 'missing required error components' (pasta app/ incompleta ou erro de compilação)"
+            return ""
+        return ""
 
     def _autofix_server(self, base: Path, kind: str, log_tail: str) -> bool:
         """Lê o erro do servidor + arquivos do projeto e pede pro modelo CORRIGIR. Aplica os
@@ -19657,10 +19710,37 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 except Exception:
                     pass
 
+    def _arruma_next(self, base: Path) -> None:
+        """Next com pages/ e uma pasta app/ sem layout (resto de geração) = o Next acha que é app router
+        quebrado e fica em loop. Tira a app/ do caminho (renomeia, não apaga)."""
+        for raiz in (base, base / "src"):
+            app, pages = raiz / "app", raiz / "pages"
+            if app.is_dir() and pages.is_dir() and not any(app.glob("layout.*")):
+                destino = raiz / "_app_antigo_kemy"
+                n = 1
+                while destino.exists():
+                    n += 1
+                    destino = raiz / f"_app_antigo_kemy{n}"
+                try:
+                    app.rename(destino)
+                    self._msg("sys", f"🧹 Tirei a pasta app/ incompleta (movida para {destino.name}); o site usa pages/.",
+                              store=False)
+                except Exception:
+                    pass
+
     def _serve_project(self, base: Path, kind: str, target: Path) -> None:
         """Sobe o servidor, esperando subir DE VERDADE. Se cair, lê o erro, corrige e tenta
         de novo (loop subir-e-corrigir) — até entregar rodando."""
         try:
+            # Next no Windows entra em loop "missing required error components, refreshing..." quando a pasta
+            # é aberta com maiúsculas/minúsculas diferentes do disco (c:\ vs C:\). resolve() devolve o nome real.
+            try:
+                base = base.resolve()
+                target = target.resolve()
+            except Exception:
+                pass
+            if kind == "node":
+                self._arruma_next(base)
             # Passa credenciais de banco (Supabase) pro projeto, se o usuario configurou.
             child_env = dict(os.environ)
             for k in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "DATABASE_URL",
