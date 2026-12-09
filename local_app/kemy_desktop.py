@@ -19907,8 +19907,14 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 ".txt", ".csv", ".java", ".c", ".cpp", ".cs", ".php", ".rb", ".go", ".rs", ".sql", ".xml", ".yml")
         files = []
         try:
+            pula = {"node_modules", ".next", ".git", "dist", "build", "out", ".vercel", "__pycache__", ".venv", "venv"}
+            log = base / "_kemy_server.log"
+            if log.is_file():   # o log do servidor primeiro: é onde aparece o erro do site
+                files.append({"path": log.name, "size": log.stat().st_size})
             for p in sorted(base.rglob("*")):
-                if p.is_file() and p.suffix.lower() in exts and not p.name.startswith("_"):
+                if any(x in pula for x in p.relative_to(base).parts[:-1]):
+                    continue
+                if p.is_file() and p.suffix.lower() in exts:
                     try:
                         size = p.stat().st_size
                     except Exception:
