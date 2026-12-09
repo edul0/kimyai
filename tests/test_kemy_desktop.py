@@ -1551,9 +1551,17 @@ class FerramentasNovasTests(unittest.TestCase):
                      "import bpy\nbpy.ops.render.render(write_still=True)",
                      "import bpy\nbpy.context.scene.render.filepath = 'C:/Windows/x'",
                      "import bpy\nbpy.data.images['a'].save()",
-                     "import os\nos.path.join = lambda *a: 'C:/x'"):
+                     "import os\nos.path.join = lambda *a: 'C:/x'",
+                     "import os\nos.environ['KEMY_OUT'] = 'C:/Windows'",
+                     "import os\nos.environ.update(KEMY_OUT='C:/')",
+                     "import bpy\nbpy.context.scene.node_tree.nodes['F'].base_path = 'C:/'",
+                     "import bpy\nbpy.context.scene.render.use_compositing = True",
+                     "import bpy\nc = bpy.context.scene\nc.render.frame_path = 1"):
             self.assertNotEqual(K.KF.script_seguro(ruim), "", ruim)
         self.assertIn("render.png", K.KF.FINAL_BLENDER)
+        self.assertNotIn("environ", K.KF.FINAL_BLENDER)
+        self.assertEqual(K.KF.script_seguro("import bpy, os\nx = os.environ.get('KEMY_OUT')\n"
+                                            "bpy.context.scene.render.engine = 'CYCLES'"), "")
         self.assertEqual(K.KF.limpar_script("aqui:\n```python\nimport bpy\n```"), "import bpy")
 
     def test_noticias_resumidas_sem_links(self):

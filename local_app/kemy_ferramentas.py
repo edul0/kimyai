@@ -275,13 +275,17 @@ _OPS_CATEGORIAS = {"mesh", "object", "transform", "material", "curve", "surface"
 _OPS_UNICOS = {("wm", "read_factory_settings")}
 # o script nunca escolhe onde gravar: quem salva e renderiza (em caminho fixo) é o final que a Kemy acrescenta
 _SEGMENTOS_PROIBIDOS |= {"filepath", "filepath_raw", "save_as_mainfile", "save_mainfile", "save", "pack", "unpack",
-                         "save_render", "write_still", "write"}
+                         "save_render", "write_still", "write", "base_path", "file_slots", "bake", "use_disk_cache",
+                         "use_compositing"}   # use_nodes fica livre (materiais); o final desliga o compositor
+_ATTR_CAMINHO = re.compile(r"(path|directory|dir|_file|filename)$")
 FINAL_BLENDER = """
 
 # ---- adicionado pela Kemy: salva e renderiza só na pasta de saída ----
 import bpy as _k_bpy, os as _k_os
-_k_out = _k_os.environ["KEMY_OUT"]
+_k_out = __KEMY_OUT__
 _k_cena = _k_bpy.context.scene
+_k_cena.use_nodes = False                      # sem compositor (nó File Output gravaria fora)
+_k_cena.render.use_compositing = False
 for _k_eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE", "CYCLES"):
     try:
         _k_cena.render.engine = _k_eng
@@ -346,6 +350,13 @@ def script_seguro(codigo: str) -> str:
                 cad = _cadeia(pais_topo(no, pais))
                 if no.id == "os" and not isinstance(getattr(pais_topo(no, pais), "ctx", None), ast.Load):
                     return "alterar " + ".".join(cad)
+                if no.id == "os" and cad[:2] == ["os", "environ"]:
+                    topo = pais_topo(no, pais)
+                    sobe = pais.get(topo)
+                    leitura = (len(cad) == 2 and isinstance(sobe, ast.Subscript) and isinstance(sobe.ctx, ast.Load)) or \
+                        (cad == ["os", "environ", "get"] and isinstance(sobe, ast.Call))
+                    if not leitura:
+                        return "alterar os.environ"
                 if no.id == "os" and not (cad[:2] == ["os", "environ"] or
                                           (cad[:2] == ["os", "path"] and len(cad) >= 3 and cad[2] in
                                            {"join", "dirname", "basename", "exists"})):
@@ -357,7 +368,8 @@ def script_seguro(codigo: str) -> str:
                 if no.id == "bpy" and len(cad) >= 2 and cad[1] == "ops":
                     if len(cad) < 4 or not (cad[2] in _OPS_CATEGORIAS or (cad[2], cad[3]) in _OPS_UNICOS):
                         return ".".join(cad)
-        elif isinstance(no, ast.Attribute) and (no.attr.startswith("__") or no.attr in _SEGMENTOS_PROIBIDOS):
+        elif isinstance(no, ast.Attribute) and (no.attr.startswith("__") or no.attr in _SEGMENTOS_PROIBIDOS
+                                                or _ATTR_CAMINHO.search(no.attr)):
             return no.attr
     return ""
 
@@ -375,7 +387,7 @@ def rodar_blender(exe: str, codigo: str, saida: Path, timeout: int = 600) -> tup
     """Roda o script em segundo plano (sem abrir a janela). (ok, últimas linhas do log)."""
     saida.mkdir(parents=True, exist_ok=True)
     script = saida / "kemy_cena.py"
-    script.write_text(codigo + FINAL_BLENDER, encoding="utf-8")
+    script.write_text(codigo + FINAL_BLENDER.replace("__KEMY_OUT__", repr(str(saida))), encoding="utf-8")
     # ambiente mínimo: o script NÃO enxerga as chaves da Kemy (Gmail, IAs, tokens)
     basicas = ("PATH", "SYSTEMROOT", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
                "HOMEDRIVE", "HOMEPATH", "PROGRAMDATA", "COMPUTERNAME", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
