@@ -1325,5 +1325,65 @@ class VozEscolhaTests(unittest.TestCase):
             self.assertFalse(o._maybe_voz(nada), nada)
 
 
+class ImagemEDocumentoTests(unittest.TestCase):
+    def _png(self, w=300, h=200, fmt="PNG"):
+        import io
+        from PIL import Image
+        b = io.BytesIO(); Image.effect_noise((w, h), 60).convert("RGB").save(b, fmt); return b.getvalue()
+
+    def test_imagem_valida_recorta_e_salva_no_formato_da_extensao(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            dest = Path(d) / "a.png"
+            self.assertFalse(K._salvar_imagem(b"<html>erro 503</html>" * 100, dest, 512, 512))
+            self.assertFalse(dest.exists())
+            self.assertTrue(K._salvar_imagem(self._png(fmt="JPEG"), dest, 400, 400))
+            im = Image.open(dest)
+            self.assertEqual((im.format, im.size), ("PNG", (400, 400)))
+
+    def test_cadeia_de_geradores_espera_quando_o_gratis_esta_cheio(self):
+        respostas = [(503, b""), (200, self._png())]
+        with tempfile.TemporaryDirectory() as d, \
+                um.patch.object(K, "GEMINI_IMAGE_KEY", ""), um.patch.object(K, "CLOUDFLARE_IMAGE", ("", "")), \
+                um.patch.object(K, "POLLINATIONS_IMAGE_KEY", ""), um.patch.object(K.time, "sleep") as dorme, \
+                um.patch.object(K, "_baixar", side_effect=lambda *a, **k: respostas.pop(0)):
+            self.assertTrue(K.download_image("um gato", Path(d) / "g.png", "256x256"))
+            self.assertEqual(K.ULTIMO_GERADOR, "Pollinations grátis")
+            dorme.assert_called_once()
+
+    def test_cloudflare_vem_antes_do_gratis(self):
+        import base64
+        corpo = json.dumps({"result": {"image": base64.b64encode(self._png()).decode()}}).encode()
+        chamadas = []
+        def falso(url, *a, **k):
+            chamadas.append(url); return (200, corpo)
+        with tempfile.TemporaryDirectory() as d, \
+                um.patch.object(K, "GEMINI_IMAGE_KEY", ""), um.patch.object(K, "CLOUDFLARE_IMAGE", ("tok", "abc123")), \
+                um.patch.object(K, "_baixar", side_effect=falso):
+            self.assertTrue(K.download_image("um gato", Path(d) / "g.png", "256x256"))
+        self.assertEqual(K.ULTIMO_GERADOR, "Cloudflare Flux")
+        self.assertIn("flux-1-schnell", chamadas[0])
+
+    def test_json_do_modelo_com_texto_em_volta(self):
+        self.assertEqual(K._json_do_texto('Aqui está:\n```json\n{"a": [1, 2,],}\n```\nPronto!'), {"a": [1, 2]})
+        self.assertEqual(K._json_do_texto("sem json"), {})
+
+    def test_pdf_e_word_aguentam_simbolos_e_tem_capa_tabela(self):
+        import professional_artifacts as pa
+        spec = {"title": "P&D <2027>", "summary": "Resumo com **negrito** & símbolos",
+                "highlights": [{"value": "+30%", "label": "vendas"}],
+                "sections": [{"title": "Dados", "paragraphs": ["a < b & c"], "bullets": ["x"],
+                              "table": {"headers": ["Canal", "Meta"], "rows": [["Loja", "R$ 5k"]]},
+                              "callout": "importante"}], "conclusion": "fim"}
+        with tempfile.TemporaryDirectory() as d:
+            self.assertTrue(pa.build_pdf(spec, Path(d) / "a.pdf"))
+            self.assertTrue(pa.build_docx(spec, Path(d) / "a.docx"))
+            from docx import Document
+            doc = Document(str(Path(d) / "a.docx"))
+            textos = " ".join(c.text for t in doc.tables for r in t.rows for c in r.cells)
+            self.assertIn("P&D <2027>", textos)
+            self.assertIn("R$ 5k", textos)
+
+
 if __name__ == "__main__":
     unittest.main()

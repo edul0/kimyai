@@ -520,6 +520,22 @@ def _rank_models(ids: list, prov: str = "") -> list:
     return sorted(dict.fromkeys(ok), key=nota)
 
 
+def _json_do_texto(raw) -> dict:
+    """Extrai o JSON da resposta mesmo com ```json, texto antes/depois ou vírgula sobrando no fim."""
+    t = re.sub(r"```(?:json)?", "", str(raw or ""), flags=re.I).strip()
+    i, j = t.find("{"), t.rfind("}")
+    if i < 0 or j <= i:
+        return {}
+    t = t[i:j + 1]
+    for tent in (t, re.sub(r",\s*([}\]])", r"\1", t)):
+        try:
+            v = json.loads(tent)
+            return v if isinstance(v, dict) else {}
+        except Exception:
+            continue
+    return {}
+
+
 class LoopGuard:
     """Impede o agente de rodar em círculo: chamada IDÊNTICA (mesma ferramenta + mesmos args)
     repetida, ou vai-e-volta A-B-A-B. Avisa na 1ª vez (dá chance de corrigir), bloqueia na 2ª."""
@@ -1444,38 +1460,138 @@ def gemini_image(prompt: str, dest: Path, key: str, ref_b64: str | None = None) 
     return False
 
 
-def download_image(prompt: str, dest: Path, size: str = "1024x1024") -> bool:
-    """Gera uma imagem do tema e salva em disco. Tenta o Nano Banana (Gemini, gratis, melhor
-    qualidade) primeiro; cai pro Pollinations Flux (sem chave) se nao tiver chave/falhar."""
+# Outros geradores (preenchidos no boot a partir das chaves salvas). Todos grátis:
+# Cloudflare Workers AI (flux-1-schnell, ~100 imagens/dia) e Pollinations com chave (sem marca d'água).
+CLOUDFLARE_IMAGE: tuple = ("", "")      # (token, account_id)
+POLLINATIONS_IMAGE_KEY = ""
+ULTIMO_GERADOR = ""                     # qual serviço fez a última imagem (para a mensagem ao usuário)
+_IMG_LOCK = threading.Lock()            # o Pollinations sem chave derruba pedidos simultâneos (503)
+
+
+def _tamanho(size: str) -> tuple:
     w, h = 1024, 1024
     try:
-        a, _, b = size.lower().partition("x")
+        a, _, b = str(size or "").lower().partition("x")
         if a.strip().isdigit():
             w = max(64, min(2048, int(a.strip())))
         if b.strip().isdigit():
             h = max(64, min(2048, int(b.strip())))
     except Exception:
         pass
-    # 1) Nano Banana (Gemini Image) — melhor qualidade, texto legivel, consistencia.
-    if GEMINI_IMAGE_KEY:
-        ar = "square" if abs(w - h) < 60 else ("portrait" if h > w else "landscape")
-        gp = f"{prompt[:1600]}. High quality, {ar} composition ({w}x{h})."
-        if gemini_image(gp, dest, GEMINI_IMAGE_KEY):
-            return True
-    # 2) Pollinations Flux (gratis, sem chave) — reserva.
-    url = ("https://image.pollinations.ai/prompt/" + urllib.parse.quote(prompt[:300]) +
-           f"?width={w}&height={h}&nologo=true&enhance=true&model=flux&seed={random.randint(1, 99999)}")
+    return w, h
+
+
+def _salvar_imagem(raw: bytes, dest: Path, w: int, h: int) -> bool:
+    """Só grava se for imagem de verdade (antes, uma página de erro virava .png quebrado), recorta no tamanho
+    pedido sem distorcer e salva no formato da extensão (antes um JPEG ia parar dentro de um .png)."""
+    if not raw or len(raw) < 800:
+        return False
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "KemyDesktop"})
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            data = resp.read()
-        if len(data) < 800:  # provavel erro/HTML, nao imagem
+        from PIL import Image, ImageOps
+        import io as _io
+        im = Image.open(_io.BytesIO(raw))
+        im.load()
+        if im.width < 64 or im.height < 64:
             return False
+        if (im.width, im.height) != (w, h):
+            im = ImageOps.fit(im.convert("RGB"), (w, h), Image.LANCZOS)
+        ext = dest.suffix.lower()
+        fmt = {".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}.get(ext, "PNG")
+        if fmt == "JPEG" and im.mode != "RGB":
+            im = im.convert("RGB")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(data)
+        im.save(dest, fmt, **({"quality": 92} if fmt in ("JPEG", "WEBP") else {}))
         return True
+    except ImportError:
+        if raw[:4] in (b"\x89PNG", ) or raw[:3] == b"\xff\xd8\xff" or raw[8:12] == b"WEBP":
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(raw)
+            return True
+        return False
     except Exception:
         return False
+
+
+def _baixar(url: str, headers: dict | None = None, data: bytes | None = None, timeout: int = 120) -> tuple:
+    """(status, bytes). Status 0 = falha de rede."""
+    try:
+        req = urllib.request.Request(url, data=data, method="POST" if data else "GET",
+                                     headers={"User-Agent": "KemyDesktop", **(headers or {})})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, b""
+    except Exception:
+        return 0, b""
+
+
+def _img_cloudflare(prompt: str, w: int, h: int) -> bytes:
+    token, conta = CLOUDFLARE_IMAGE
+    if not (token and conta):
+        return b""
+    url = f"https://api.cloudflare.com/client/v4/accounts/{conta}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    corpo = json.dumps({"prompt": prompt[:2000], "steps": 8, "seed": random.randint(1, 2 ** 31)}).encode()
+    st, raw = _baixar(url, {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, corpo)
+    if st != 200:
+        return b""
+    try:
+        return base64.b64decode(json.loads(raw.decode("utf-8")).get("result", {}).get("image") or "")
+    except Exception:
+        return b""
+
+
+def _img_pollinations(prompt: str, w: int, h: int, chave: str = "") -> bytes:
+    seed = random.randint(1, 99999)
+    if chave:
+        url = (f"https://gen.pollinations.ai/image/{urllib.parse.quote(prompt[:900])}"
+               f"?width={w}&height={h}&seed={seed}&nologo=true&enhance=true&model=flux")
+        st, raw = _baixar(url, {"Authorization": f"Bearer {chave}"})
+        return raw if st == 200 else b""
+    url = (f"https://image.pollinations.ai/prompt/{urllib.parse.quote(prompt[:500])}"
+           f"?width={w}&height={h}&nologo=true&enhance=true&model=flux&seed={seed}")
+    with _IMG_LOCK:   # um de cada vez: sem chave, o 3º pedido seguido leva 503 "retry after 10s"
+        for tentativa in range(3):
+            st, raw = _baixar(url)
+            if st == 200 and raw:
+                return raw
+            if st not in (429, 503, 0):
+                return b""
+            time.sleep(6 + tentativa * 6)
+    return b""
+
+
+def download_image(prompt: str, dest: Path, size: str = "1024x1024") -> bool:
+    """Gera uma imagem e salva em disco, tentando do melhor para o mais simples:
+    Nano Banana (Gemini) → Cloudflare Flux → Pollinations com chave → Pollinations sem chave (com espera
+    quando o serviço está cheio). Confere se veio imagem de verdade e entrega no tamanho pedido."""
+    global ULTIMO_GERADOR
+    w, h = _tamanho(size)
+    prompt = re.sub(r"\s+", " ", str(prompt or "")).strip()
+    if not prompt:
+        return False
+    if GEMINI_IMAGE_KEY:
+        ar = "square" if abs(w - h) < 60 else ("portrait" if h > w else "landscape")
+        tmp = dest.with_name(dest.stem + ".gemini.tmp")
+        try:
+            if gemini_image(f"{prompt[:1600]}. High quality, {ar} composition ({w}x{h}).", tmp, GEMINI_IMAGE_KEY):
+                if _salvar_imagem(tmp.read_bytes(), dest, w, h):
+                    ULTIMO_GERADOR = "Nano Banana (Gemini)"
+                    return True
+        finally:
+            try:
+                tmp.unlink()
+            except Exception:
+                pass
+    for nome, gerar in (("Cloudflare Flux", lambda: _img_cloudflare(prompt, w, h)),
+                        ("Pollinations", lambda: _img_pollinations(prompt, w, h, POLLINATIONS_IMAGE_KEY) if POLLINATIONS_IMAGE_KEY else b""),
+                        ("Pollinations grátis", lambda: _img_pollinations(prompt, w, h))):
+        try:
+            if _salvar_imagem(gerar(), dest, w, h):
+                ULTIMO_GERADOR = nome
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def _thumb_font(size: int):
@@ -3368,6 +3484,10 @@ class LLMClient:
         if self.gemini:
             global GEMINI_IMAGE_KEY
             GEMINI_IMAGE_KEY = self.gemini
+        global CLOUDFLARE_IMAGE, POLLINATIONS_IMAGE_KEY
+        if self.cloudflare_keys and self.cloudflare_account:
+            CLOUDFLARE_IMAGE = (self.cloudflare_keys[0], self.cloudflare_account)
+        POLLINATIONS_IMAGE_KEY = str(env.get("POLLINATIONS_API_KEY") or "").strip()
 
         def _list(key: str, default: list[str]) -> list[str]:
             raw = (env.get(key) or "").strip()
@@ -8121,7 +8241,7 @@ class WebApi:
     SETTINGS_KEYS = [
         "NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
         "GITHUB_MODELS_TOKEN", "MISTRAL_API_KEY", "SAMBANOVA_API_KEY", "OPENROUTER_API_KEY",
-        "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "KEMY_OLLAMA_MODEL", "KEMY_LOCAL_FIRST", "GITHUB_MCP_TOKEN",
+        "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "POLLINATIONS_API_KEY", "KEMY_OLLAMA_MODEL", "KEMY_LOCAL_FIRST", "GITHUB_MCP_TOKEN",
         "SUPABASE_URL", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
         "SIEG_API_KEY", "NFE_API_KEY",
         "KEMY_VOICE", "KEMY_ELEVENLABS_KEY", "KEMY_ELEVENLABS_VOICE",
@@ -8130,7 +8250,7 @@ class WebApi:
     ]
     SECRET_KEYS = {"NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
                    "GITHUB_MODELS_TOKEN", "MISTRAL_API_KEY", "SAMBANOVA_API_KEY",
-                   "OPENROUTER_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
+                   "OPENROUTER_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "POLLINATIONS_API_KEY", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
                    "SIEG_API_KEY", "NFE_API_KEY", "KEMY_ELEVENLABS_KEY", "GITHUB_MCP_TOKEN"}
 
     def get_settings(self) -> dict:
@@ -17623,17 +17743,21 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             schema = '{"brand":"","primary":"7657E8","accent":"FF8B7B","slides":[{"title":"","subtitle":"","bullets":[""]}]}'
             rule = "Crie 8 a 12 slides, narrativa capa-problema-insights-solução-plano-conclusão, no máximo 6 bullets curtos."
         else:
-            schema = '{"title":"","subtitle":"","brand":"","primary":"7657E8","sections":[{"title":"","paragraphs":[""],"bullets":[""]}]}'
-            rule = "Crie seções completas, linguagem profissional, conteúdo útil e pronto para entregar; não use placeholders."
+            schema = ('{"title":"","subtitle":"","brand":"","primary":"6A4FD6","accent":"","summary":"",'
+                      '"highlights":[{"value":"","label":""}],'
+                      '"sections":[{"title":"","paragraphs":[""],"bullets":[""],'
+                      '"table":{"headers":[""],"rows":[[""]]},"callout":""}],"conclusion":""}')
+            rule = ("Escreva um documento completo e pronto para entregar, em português do Brasil, sem placeholders. "
+                    "summary: resumo executivo de 2 a 4 frases. highlights: 2 a 4 números-chave curtos (ex.: '+30%', 'R$ 12 mil'), "
+                    "só se fizerem sentido. 4 a 8 seções; cada uma com 1 a 3 parágrafos densos; bullets, table e callout "
+                    "são opcionais: use tabela quando houver comparação, preços, cronograma ou dados; callout para a ideia "
+                    "mais importante da seção. Marque termos-chave com **negrito** com moderação. "
+                    "primary: cor da marca em hex sem #, se o pedido citar uma; senão 6A4FD6. Omita campos vazios.")
         prompt = ("Retorne SOMENTE JSON válido no esquema " + schema + ". " + rule +
                   "\nPedido do usuário: " + (text or "")[:1800])
         raw = self.llm.chat("Você é diretor editorial e designer de informação.", [{"role": "user", "content": prompt}],
-                            max_tokens=4200, fast=False)
-        try:
-            raw = re.sub(r"^```(?:json)?|```$", "", (raw or "").strip(), flags=re.I).strip()
-            return json.loads(raw)
-        except Exception:
-            return {}
+                            max_tokens=7000, fast=False)
+        return _json_do_texto(raw)
 
     def _maybe_make_professional_artifacts(self, base: Path, text: str) -> None:
         """Gera arquivos Office e identidade visual reais, além do preview HTML."""
@@ -17737,7 +17861,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             except Exception:
                 pass
             png = assets / f"img{i}.png"
-            if prompt and GEMINI_IMAGE_KEY and download_image(prompt, png, size):
+            if prompt and (GEMINI_IMAGE_KEY or CLOUDFLARE_IMAGE[0] or POLLINATIONS_IMAGE_KEY) and download_image(prompt, png, size):
                 mapping[u] = f"assets/img{i}.png"
             else:
                 jpg = assets / f"img{i}.jpg"   # reserva: baixa a do Pollinations
@@ -17792,14 +17916,23 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
     def _gen_images(self, reqs: list[dict], base: Path) -> None:
         if not reqs:
             return
+        reqs = reqs[:6]
         self._msg("sys", f"🎨 Gerando {len(reqs)} imagem(ns)…", store=False)
         ok: list[str] = []
-        for r in reqs[:6]:
+        usados: set = set()
+        for r in reqs:
             dest = base / r["file"]
             if download_image(r["prompt"], dest, r.get("size", "1024x1024")):
-                ok.append(r["file"])
+                ok.append(r["file"]); usados.add(ULTIMO_GERADOR)
         if ok:
-            self._msg("sys", f"🖼 Pronto: {', '.join(ok)} (em {base})", store=False)
+            falhou = len(reqs) - len(ok)
+            extra = f" ({falhou} não saiu, pede de novo que eu refaço)" if falhou else ""
+            self._msg("sys", f"🖼 Pronto: {', '.join(ok)}{extra}. Feito com {', '.join(sorted(usados))}. Pasta: {base}", store=False)
+            if usados == {"Pollinations grátis"} and not getattr(self, "_dica_img", False):
+                self._dica_img = True
+                self._msg("sys", "Dica: essas saíram pelo gerador sem chave, que é mais simples e às vezes fica cheio. "
+                                 "Com a chave grátis do Gemini (aistudio.google.com) ou da Cloudflare em ⚙ Configurações, "
+                                 "as imagens ficam bem melhores.", store=False)
             try:
                 first = base / ok[0]
                 if os.name == "nt":
@@ -17809,7 +17942,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             except Exception:
                 pass
         else:
-            self._msg("sys", "Nao consegui gerar a imagem agora (tente de novo).", store=False)
+            self._msg("sys", "Não consegui gerar a imagem agora: todos os geradores falharam ou estão cheios. "
+                             "Tenta de novo em um minuto.", store=False)
 
     def _thumb_reference(self, topic: str) -> str:
         """Olha thumbnails reais parecidas e extrai o estilo (como um designer faz)."""
