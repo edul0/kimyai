@@ -15230,6 +15230,9 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 vivas = [r for r in res if r[2]]
                 add(bool(vivas), "IAs", f"{len(vivas)}/{len(res)} vivas: " +
                     ", ".join(r[0] for r in vivas)[:80])
+                for r in res:
+                    if not r[2]:
+                        add(False, f"IA {r[0]}", "não funciona: " + str(r[3])[:90])
             except Exception as e:
                 add(False, "IAs", str(e)[:60])
             # Voz (TTS)
