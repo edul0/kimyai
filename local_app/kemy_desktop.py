@@ -18592,6 +18592,74 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         except Exception:
             pass
         self._localizar_imgs(base)
+        try:
+            self._guarda_contraste(base)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _js_contraste() -> str:
+        for c in (ROOT_DIR / "assets" / "kemy-contraste.js", Path(__file__).resolve().parent / "assets" / "kemy-contraste.js"):
+            try:
+                return c.read_text(encoding="utf-8")
+            except Exception:
+                continue
+        return ""
+
+    def _guarda_contraste(self, base: Path) -> bool:
+        """Põe no site o script que corrige texto ilegível (claro em fundo claro) direto no navegador.
+        HTML puro e Vite: tag antes do </body>. Next: no _document (pages) ou no layout (app)."""
+        js = self._js_contraste()
+        if not js:
+            return False
+        tag_nome = "kemy-contraste.js"
+        node = (base / "package.json").exists()
+        if not node:
+            (base / tag_nome).write_text(js, encoding="utf-8")
+            feito = False
+            for f in base.glob("*.html"):
+                txt = f.read_text(encoding="utf-8", errors="ignore")
+                if tag_nome not in txt and "</body>" in txt:
+                    f.write_text(txt.replace("</body>", f'<script src="{tag_nome}" defer></script>\n</body>', 1), encoding="utf-8")
+                    feito = True
+            return feito
+        pub = base / "public"
+        pub.mkdir(exist_ok=True)
+        (pub / tag_nome).write_text(js, encoding="utf-8")
+        tag = f'<script src="/{tag_nome}" defer></script>'
+        alvos = []
+        for raiz in ("", "src/"):
+            alvos += [base / f"{raiz}app/layout.{e}" for e in ("tsx", "jsx", "js", "ts")]
+        alvos += [base / "index.html"]
+        for f in alvos:
+            if f.is_file():
+                txt = f.read_text(encoding="utf-8", errors="ignore")
+                if tag_nome in txt:
+                    return True
+                if "</body>" in txt:
+                    f.write_text(txt.replace("</body>", tag + "\n</body>", 1), encoding="utf-8")
+                    return True
+        for raiz in ("pages", "src/pages"):
+            pg = base / raiz
+            if not pg.is_dir():
+                continue
+            doc = next((pg / f"_document.{e}" for e in ("tsx", "jsx", "js", "ts") if (pg / f"_document.{e}").is_file()), None)
+            if doc:
+                txt = doc.read_text(encoding="utf-8", errors="ignore")
+                if tag_nome in txt:
+                    return True
+                if "<NextScript" in txt:
+                    txt = re.sub(r"(<NextScript\s*/>)", r"\1\n        " + tag.replace("\\", "\\\\"), txt, count=1)
+                    doc.write_text(txt, encoding="utf-8")
+                    return True
+                return False
+            (pg / "_document.js").write_text(
+                'import { Html, Head, Main, NextScript } from "next/document";\n\n'
+                "export default function Document() {\n  return (\n    <Html lang=\"pt-BR\">\n      <Head />\n"
+                "      <body>\n        <Main />\n        <NextScript />\n        " + tag + "\n      </body>\n    </Html>\n  );\n}\n",
+                encoding="utf-8")
+            return True
+        return False
 
     def _localizar_imgs(self, base: Path) -> None:
         """Gera as imagens citadas por URL do Pollinations (em qualquer arquivo do projeto, inclusive

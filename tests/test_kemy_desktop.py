@@ -1600,6 +1600,20 @@ class SiteConsertoTests(unittest.TestCase):
             self.assertTrue((base / "public" / "assets" / "img1.jpg").exists())
             self.assertNotIn("<Footer", pg)
             self.assertNotIn("import Footer", pg)
+            doc = (base / "pages" / "_document.js").read_text(encoding="utf-8")
+            self.assertIn('/kemy-contraste.js', doc)
+            self.assertTrue((base / "public" / "kemy-contraste.js").exists())
+
+    def test_guarda_contraste_em_html(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            (base / "index.html").write_text("<html><body><h1>x</h1></body></html>", encoding="utf-8")
+            api = K.WebApi.__new__(K.WebApi)
+            api._msg = lambda *a, **k: None
+            self.assertTrue(api._guarda_contraste(base))
+            api._guarda_contraste(base)   # não duplica
+            self.assertEqual((base / "index.html").read_text(encoding="utf-8").count("kemy-contraste.js"), 1)
 
 
 class NodeSiteTests(unittest.TestCase):
