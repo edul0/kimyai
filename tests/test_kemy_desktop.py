@@ -1204,6 +1204,23 @@ class InternetRemotoTests(Base):
         self.assertEqual(get("/m/l2d/../segredo.txt")[0], 404)
         self.assertEqual(get("/m/l2d/%2e%2e/segredo.txt")[0], 404)
 
+        def post(path, dados, tok="tokPainel"):
+            r = urllib.request.Request(base + path, data=json.dumps(dados).encode(), method="POST",
+                                       headers={"Content-Type": "application/json", **({"X-Kemy-Token": tok} if tok else {})})
+            try:
+                with urllib.request.urlopen(r, timeout=5) as resp:
+                    return resp.status, json.loads(resp.read())
+            except urllib.error.HTTPError as e:
+                return e.code, {}
+        self.assertEqual(post("/m/tts", {"t": "oi"}, tok=None)[0], 401)
+        mp3 = self.cfg / "fala.mp3"
+        mp3.write_bytes(b"ID3fake")
+        o.speaker = type("Fala", (), {"voice": "kemy-fofa", "_synth_edge": lambda self, t, e="neutro": str(mp3)})()
+        st, d = post("/m/tts", {"t": "oi **tudo bem**"})
+        self.assertEqual((st, d["voz"], d["tom"]), (200, "kemy-fofa", [1.35, 1.12]))
+        self.assertEqual(d["mp3"], "SUQzZmFrZQ==")
+        self.assertFalse(mp3.exists())   # o arquivo temporário é apagado
+
     def test_aviso_pro_celular_cifrado_no_formato_do_app(self):
         import base64, hashlib
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM

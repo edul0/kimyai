@@ -572,7 +572,7 @@ async function atualizarApp(){ if(!versaoNova){await verAtualizacao(false);if(!v
   b.textContent=r.st===200?"Instalando…":"Atualizar agora";if(r.st!==200&&r.body)document.getElementById("updinfo").textContent=r.body;}
 
 /* ============ voz e palmas (nativo) ============ */
-function ouvir(){N.stopSpeak();document.getElementById("mic").classList.add("on");status("ouvindo…");N.listen();}
+function ouvir(){pararFala();document.getElementById("mic").classList.add("on");status("ouvindo…");N.listen();}
 window.onVoice=function(t){document.getElementById("mic").classList.remove("on");status();if(t)enviar(t,true);};
 window.onVoiceErr=function(){document.getElementById("mic").classList.remove("on");status("não entendi — toque no 🎙 de novo");};
 window.onClap=function(){ if(!ocupado)ouvir(); };
@@ -592,7 +592,28 @@ try{var hj=new Date().toDateString();if(localStorage.getItem("kemy_upd")!==hj){l
 var VZ_CORE_SRI="sha384-MeKqhuhBpq1ZqqshjOzqDOQJ/00BuDVdnNeYgPKul9hmgROzmT17WkmUeFJ9Jlrb";
 var HARU="https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display@v0.4.0/test/assets/haru/haru_greeter_t03.model3.json";
 var vozOn=false,_falandoK=false,_avApp=null,_avModel=null,_avDoPc=false,_avIniciado=false,_avModo="";
-function falaK(t){ _falandoK=true; vzEstado("falando"); if(vozOn){ var l=String(t||"").trim(); document.getElementById("vzLeg").textContent=l.length>280?l.slice(0,277)+"…":l; } N.speak(t); }
+// Voz: igual à do PC (Thalita, Fofa…) quando o PC responde rápido; senão a voz do celular com o mesmo tom.
+var _aud=null,_ttsPcFalhou=0,_falaSeq=0;
+function pararFala(){ _falaSeq++; try{N.stopSpeak();}catch(e){} if(_aud){ try{_aud.pause();}catch(e){} _aud=null; } }
+function _aplicaTom(j){ try{ if(j&&j.tom&&j.tom.length==2){ N.setTom(j.tom[0],j.tom[1]); } }catch(e){} }
+function _falaLocal(t){ N.speak(t); }
+function _falaTexto(t){
+  var seq=++_falaSeq, limpo=String(t||"").replace(/[*_`#>]/g,"").trim();
+  if(!limpo){ window.onSpeakDone&&onSpeakDone(); return; }
+  if(Date.now()-_ttsPcFalhou<180000){ _falaLocal(limpo); return; }   // PC fora: não fica esperando
+  var desistiu=false, tm=setTimeout(function(){ desistiu=true; _ttsPcFalhou=Date.now(); if(seq===_falaSeq) _falaLocal(limpo); },3500);
+  chama("pc",["POST","/m/tts",JSON.stringify({t:limpo.slice(0,700)})]).then(function(r){
+    if(desistiu||seq!==_falaSeq) return; clearTimeout(tm);
+    var j=null; try{ j=JSON.parse(r.body); }catch(e){}
+    _aplicaTom(j);
+    if(r.st!==200||!j||!j.mp3){ if(r.st!==200) _ttsPcFalhou=Date.now(); _falaLocal(limpo); return; }
+    _aud=new Audio("data:audio/mpeg;base64,"+j.mp3);
+    _aud.onended=function(){ if(seq===_falaSeq){ _aud=null; window.onSpeakDone&&onSpeakDone(); } };
+    _aud.onerror=function(){ if(seq===_falaSeq){ _aud=null; _falaLocal(limpo); } };
+    _aud.play().catch(function(){ if(seq===_falaSeq){ _aud=null; _falaLocal(limpo); } });
+  });
+}
+function falaK(t){ _falandoK=true; vzEstado("falando"); if(vozOn){ var l=String(t||"").trim(); document.getElementById("vzLeg").textContent=l.length>280?l.slice(0,277)+"…":l; } _falaTexto(t); }
 function vzEstado(e){ var el=document.getElementById("vzEst"); if(el) el.textContent=e||"";
   var m=document.getElementById("vzMic"); if(m) m.classList.toggle("on", e==="ouvindo"); }
 (function(){
@@ -607,11 +628,11 @@ function vzEstado(e){ var el=document.getElementById("vzEst"); if(el) el.textCon
     return _sd&&_sd(); };
 })();
 function ouvirVoz(){ vzEstado("ouvindo"); ouvir(); }
-function vozMic(){ if(document.getElementById("vzMic").classList.contains("on")){ return; } N.stopSpeak(); _falandoK=false; ouvirVoz(); }
+function vozMic(){ if(document.getElementById("vzMic").classList.contains("on")){ return; } pararFala(); _falandoK=false; ouvirVoz(); }
 function modoVoz(on){ vozOn=!!on; var v=document.getElementById("voz"); v.classList.toggle("on",vozOn); v.setAttribute("aria-hidden",vozOn?"false":"true");
   if(vozOn){ document.getElementById("vzLeg").textContent="Pode falar, tô te ouvindo."; document.getElementById("vzVc").textContent="";
     avCarrega(); ouvirVoz(); }
-  else { try{N.stopSpeak();}catch(e){} _falandoK=false; document.getElementById("mic").classList.remove("on"); status(); }
+  else { pararFala(); _falandoK=false; document.getElementById("mic").classList.remove("on"); status(); }
   avPosiciona(); }
 window.vozVoltar=function(){ if(vozOn){ modoVoz(false); return 1; } return 0; };
 function _vzScript(src,sri){ return new Promise(function(ok,erro){ var s=document.createElement("script"); s.src=src;

@@ -7545,6 +7545,28 @@ def start_mobile_server(api, port: int = 8800) -> int | None:
                     return self._send(200, {"token": tok})
                 return self._send(200, {"error": ("PIN incorreto ou expirado — gere outro no PC (menu › Celular)"
                                                   + (" — bloqueado por 5 min" if n >= 5 else ""))})
+            if u.path == "/m/tts":   # o celular fala com a MESMA voz do PC (só pareado)
+                if not token_ok(self.headers.get("X-Kemy-Token", "")):
+                    return self._send(401, {"error": "não pareado"})
+                txt = strip_emojis(str(body.get("t") or ""))[:700].strip()
+                voz = getattr(api.speaker, "voice", VOZ_PADRAO)
+                tom = {"kemy-fofa": [1.35, 1.12]}.get(voz, [1.0, 1.04])   # reserva no próprio celular (sem PC)
+                if not txt:
+                    return self._send(200, {"voz": voz, "tom": tom})
+                caminho = None
+                try:
+                    caminho = api.speaker._synth_edge(txt, str(body.get("emo") or "neutro"))
+                    with open(caminho, "rb") as fh:
+                        mp3 = base64.b64encode(fh.read()).decode("ascii")
+                    return self._send(200, {"mp3": mp3, "voz": voz, "tom": tom})
+                except Exception:
+                    return self._send(200, {"erro": "sem voz neural agora", "voz": voz, "tom": tom})
+                finally:
+                    if caminho:
+                        try:
+                            os.remove(caminho)
+                        except Exception:
+                            pass
             if u.path in ("/m/sync", "/m/keys"):
                 if not token_ok(self.headers.get("X-Kemy-Token", "")):
                     return self._send(401, {"error": "não pareado", "auth": True})

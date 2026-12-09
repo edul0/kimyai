@@ -86,7 +86,8 @@ public class MainActivity extends AppCompatActivity {
             if (status == TextToSpeech.SUCCESS) {
                 tts.setLanguage(new Locale("pt", "BR"));
                 escolherVoz(prefs.getString("tts_voz", ""));
-                tts.setSpeechRate(1.04f);   // um tiquinho mais viva que o padrão robótico
+                tts.setSpeechRate(prefs.getFloat("tts_vel", 1.04f));
+                tts.setPitch(prefs.getFloat("tts_tom", 1.0f));   // um tiquinho mais viva que o padrão robótico
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     public void onStart(String id) {}
                     public void onDone(String id) { js("window.onSpeakDone&&onSpeakDone()"); }   // conversa contínua
@@ -470,7 +471,7 @@ public class MainActivity extends AppCompatActivity {
                     JSONObject h = new JSONObject();
                     h.put("Content-Type", "application/json");
                     h.put("X-Kemy-Token", prefs.getString("pc_token", ""));
-                    String[] r = request(method, base + path, h, body, "/m/keys".equals(path) ? 90000 : 25000);
+                    String[] r = request(method, base + path, h, body, "/m/keys".equals(path) ? 90000 : "/m/tts".equals(path) ? 6000 : 25000);
                     cbHttp(id, Integer.parseInt(r[0]), r[1]);
                 } catch (Exception e) { cbHttp(id, 0, ""); }
             }).start();
@@ -1041,6 +1042,14 @@ public class MainActivity extends AppCompatActivity {
                     js("onVoiceErr('falha no microfone')");
                 }
             });
+        }
+
+        /** Tom e velocidade da voz do celular, iguais ao estilo escolhido no PC (ex.: Fofa = mais aguda). */
+        @JavascriptInterface
+        public void setTom(float tom, float vel) {
+            float t = Math.max(0.5f, Math.min(2f, tom)), v = Math.max(0.5f, Math.min(2f, vel));
+            prefs.edit().putFloat("tts_tom", t).putFloat("tts_vel", v).apply();
+            if (ttsOk) { tts.setPitch(t); tts.setSpeechRate(v); }
         }
 
         @JavascriptInterface
