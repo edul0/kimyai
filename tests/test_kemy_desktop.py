@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+import types
 import unittest.mock as um
 from pathlib import Path
 
@@ -1585,6 +1586,28 @@ class ImagemColadaTests(unittest.TestCase):
         vazio = api._prompt_visao("")
         self.assertIn("transcreva", vazio.lower())
         self.assertIn("olha esse erro", vazio)
+
+
+class GerarImagemTests(unittest.TestCase):
+    def test_pedido_vira_prompt_e_tamanho_certo(self):
+        import tempfile
+        api = K.WebApi.__new__(K.WebApi)
+        msgs, chamadas = [], []
+        api._msg = lambda r, t, *a, **k: msgs.append((r, t))
+        api._state = lambda *a: None
+        api._actions = lambda *a, **k: None
+        api._mostrar_imagens = lambda c: None
+        api.llm = types.SimpleNamespace(chat=lambda *a, **k: '{"prompt":"a cute cat astronaut, 3D render","nome":"gato-astronauta"}')
+
+        def fake(prompt, dest, size):
+            chamadas.append((prompt, size)); Path(dest).write_bytes(b"x"); return True
+        with tempfile.TemporaryDirectory() as d, um.patch.object(K.Path, "home", return_value=Path(d)), \
+                um.patch.object(K, "download_image", side_effect=fake):
+            self.assertTrue(K.WebApi._GERA_IMG_RE.search(api._norm("me faz 3 imagens de um gato astronauta pro story")) is not None)
+            api._gerar_imagem("me faz 3 imagens de um gato astronauta pro story")
+        self.assertEqual(len(chamadas), 3)
+        self.assertEqual(chamadas[0], ("a cute cat astronaut, 3D render", "1080x1920"))
+        self.assertTrue(any("Pronto" in t for r, t in msgs if r == "kemy"))
 
 
 class CopiaCortadaTests(unittest.TestCase):

@@ -15036,6 +15036,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             return
         if self._maybe_rodar_site(text):   # 'executa esse site' / 'roda o projeto' / 'abre o site'
             return
+        if self._maybe_gerar_imagem(text):   # 'gera uma imagem de...', 'cria um logo', 'faz um wallpaper'
+            return
         if self._maybe_imagem_anterior(text):   # pergunta sobre a última imagem enviada
             return
         if self._maybe_voz(text):   # 'muda a voz' / 'voz thalita' / 'quais vozes'
@@ -19008,6 +19010,142 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             return ("\n\nINFORMACOES DA WEB (use estes dados atuais para responder; "
                     "cite os links quando relevante):" + extra)
         return ""
+
+    # ===================== GERAR IMAGEM (qualquer coisa) =====================
+    _GERA_IMG_RE = re.compile(
+        r"(?:kemy\s+)?(?:me\s+)?(?:ger[ae]r?|cri[ae]r?|fa[zc]a?|faze?r|desenh[ae]r?|ilustr[ae]r?|produz[ae]?|mont[ae]r?|quero|manda)\s+"
+        r"(?:(?:uma?|umas?|uns|\d+|tres|duas|dois|quatro|algumas?)\s+)?(?:nova\s+)?"
+        r"(imag(?:em|ens)|fotos?|desenhos?|ilustra[cç](?:ao|oes)|logos?|logotipos?|wallpapers?|papel de parede|pap[eé]is de parede|"
+        r"artes?|[ií]cones?|banners?|capas?|avatar(?:es)?|stickers?|figurinhas?|pinturas?|posters?|p[oô]steres?|"
+        r"thumbs?|thumbnails?|mascotes?|personagens?|cen[aá]rios?|retratos?|emojis?)\b"
+        r"|^(?:kemy\s+)?(?:me\s+)?desenh[ae]\s+\S")
+    _TAM_IMG = [(r"\b(story|stories|status|reels?|vertical|celular|tela do celular|fundo de tela do celular)\b", "1080x1920"),
+                (r"\b(wallpaper|papel de parede|desktop|monitor|paisagem|horizontal|widescreen|16:9)\b", "1920x1080"),
+                (r"\b(banner|capa do (?:twitter|x|linkedin)|cabecalho)\b", "1500x500"),
+                (r"\b(capa do youtube|thumb|thumbnail|miniatura)\b", "1280x720"),
+                (r"\b(poster|cartaz|retrato vertical|a4|flyer|panfleto)\b", "1024x1536"),
+                (r"\b(logo|logotipo|icone|avatar|sticker|figurinha|emoji|perfil|quadrad)", "1024x1024")]
+
+    def _maybe_gerar_imagem(self, text: str) -> bool:
+        t = self._norm(text)
+        if re.fullmatch(r"(?:abr[ae]|abrir|mostr[ae])\s+a\s+pasta\s+(?:kemy\s+)?imagens", t):
+            pasta = Path.home() / "Documents" / "Kemy Imagens"
+            if not pasta.exists():
+                pasta = Path.home() / "Kemy Imagens"
+            try:
+                pasta.mkdir(parents=True, exist_ok=True)
+                os.startfile(str(pasta)) if os.name == "nt" else abrir_url(pasta.as_uri())  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            self._say_reply("Abri a pasta das imagens.")
+            return True
+        # ajuste da última imagem gerada: "mais realista", "muda o fundo pra azul", "formato story"
+        ult = getattr(self, "_ultimo_pedido_img", None)
+        if ult and time.time() - ult[1] < 900 and len(t) < 160 and not self._GERA_IMG_RE.search(t) and re.match(
+                r"(?:agora\s+|e\s+)?(?:mais|menos|muda|mude|troca|troque|coloca|coloque|poe|ponha|tira|tire|deixa|deixe|"
+                r"faz|faca|outr[oa]|sem|com|em\s+(?:estilo|formato)|estilo|formato|versao|refaz|refaca|melhora|melhore)\b", t):
+            threading.Thread(target=self._gerar_imagem, args=(ult[0] + ". Ajuste pedido: " + text,), daemon=True).start()
+            return True
+        m = self._GERA_IMG_RE.search(t)
+        if not m or m.start() > 25 or is_build_request(text) and re.search(r"\b(site|pagina|landing|app|sistema)\b", t):
+            return False
+        threading.Thread(target=self._gerar_imagem, args=(text,), daemon=True).start()
+        return True
+
+    def _gerar_imagem(self, pedido: str) -> None:
+        """Pedido em português -> prompt profissional em inglês (estilo, luz, composição) -> gera N variações
+        no tamanho certo -> mostra na conversa."""
+        self.busy = True
+        self._state("thinking")
+        self._ultimo_pedido_img = (pedido[:600], time.time())
+        t = self._norm(pedido)
+        try:
+            size = next((tam for rx, tam in self._TAM_IMG if re.search(rx, t)), "1024x1024")
+            mm = re.search(r"\b(\d)\s+(?:imagens|fotos|versoes|variacoes|opcoes|logos|desenhos)", t)
+            n = int(mm.group(1)) if mm else (3 if re.search(r"\b(variac|opcoes|versoes|algumas|tres)\b", t) else
+                                             2 if re.search(r"\b(duas|dois)\b", t) else 1)
+            n = max(1, min(n, 4))
+            plano = {}
+            try:
+                out = self.llm.chat(
+                    "Você transforma pedidos de imagem (em português) em prompts PROFISSIONAIS pra um gerador tipo "
+                    "FLUX. Responda SÓ um JSON: {\"prompt\":\"...\",\"nome\":\"slug-curto\",\"tamanho\":\"LxA ou vazio\"}. "
+                    "O prompt em INGLÊS, 40-90 palavras: sujeito exato do pedido com detalhes concretos, estilo "
+                    "(fotografia realista com lente e luz / ilustração / 3D render / anime / aquarela / pixel art / "
+                    "vetor flat etc., o que combinar), composição e enquadramento, iluminação, paleta de cores, "
+                    "atmosfera, e termos de qualidade (highly detailed, sharp focus). Regras: LOGO = vector logo, "
+                    "flat, simple, centered, plain background, sem mockup; ÍCONE/EMOJI/STICKER = fundo liso, contorno "
+                    "limpo; TEXTO na imagem: só se o usuário pediu, escreva o texto exato entre aspas no prompt. "
+                    "Respeite tudo que o usuário especificou (cores, estilo, quantidade de pessoas, idioma do texto). "
+                    "tamanho: só preencha se o pedido deixar claro o formato.",
+                    [{"role": "user", "content": pedido}], max_tokens=420, fast=True)
+                plano = _json_do_texto(out) or {}
+            except Exception:
+                plano = {}
+            prompt = str(plano.get("prompt") or "").strip() or pedido
+            if re.fullmatch(r"\d{3,4}x\d{3,4}", str(plano.get("tamanho") or "")) and size == "1024x1024":
+                size = plano["tamanho"]
+            nome = re.sub(r"[^a-z0-9-]+", "-", str(plano.get("nome") or "imagem").lower()).strip("-")[:40] or "imagem"
+            pasta = Path.home() / "Documents" / "Kemy Imagens"
+            if not pasta.parent.exists():
+                pasta = Path.home() / "Kemy Imagens"
+            pasta.mkdir(parents=True, exist_ok=True)
+            self._msg("sys", f"🎨 Gerando {n} imagem(ns) {size}…", store=False)
+            feitas, geradores = [], set()
+            carimbo = time.strftime("%Y%m%d-%H%M%S")
+            for i in range(n):
+                destino = pasta / f"{nome}-{carimbo}{'-' + str(i + 1) if n > 1 else ''}.png"
+                variacao = prompt if i == 0 else prompt + f", alternative composition {i + 1}"
+                if download_image(variacao, destino, size):
+                    feitas.append(destino)
+                    geradores.add(ULTIMO_GERADOR)
+            if not feitas:
+                self._msg("kemy", "Não consegui gerar agora: os geradores grátis estão cheios ou sem resposta. "
+                                  "Tenta de novo em um minuto.")
+                return
+            self._mostrar_imagens(feitas)
+            self._ultimas_geradas = feitas
+            self._img_ult = (feitas[0], "image/png", time.time())   # 'melhora essa imagem' / 'o que tem nela'
+            falta = n - len(feitas)
+            self._msg("kemy", f"Pronto! {len(feitas)} imagem(ns) em **{pasta}**" +
+                      (f" ({falta} não saiu)" if falta else "") + f". Feito com {', '.join(sorted(geradores))}.\n\n"
+                      "Quer ajustar? É só dizer: *mais realista*, *outro estilo*, *muda a cor*, *formato de story*…")
+            self._actions([("Mais 3 variações", "gera 3 variações: " + pedido[:150]),
+                           ("Abrir pasta", "abre a pasta Kemy Imagens")])
+        except Exception as e:
+            self._msg("sys", f"Falhei ao gerar a imagem: {e}", store=False)
+        finally:
+            self.busy = False
+            self._state("idle")
+
+    def _mostrar_imagens(self, caminhos: list) -> None:
+        """Mostra miniaturas na conversa (clicar abre o arquivo)."""
+        itens = []
+        for c in caminhos[:6]:
+            try:
+                from PIL import Image
+                import io as _io
+                im = Image.open(c)
+                im.thumbnail((640, 640))
+                buf = _io.BytesIO()
+                im.convert("RGB").save(buf, "JPEG", quality=82)
+                itens.append({"src": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(), "path": str(c)})
+            except Exception:
+                continue
+        if itens:
+            self._js(f"addImgs({json.dumps(itens)})")
+
+    def abrir_imagem(self, caminho: str) -> None:
+        """Abre uma imagem que a própria Kemy gerou (só dentro da pasta Kemy Imagens)."""
+        try:
+            p = Path(caminho).resolve()
+            if p.suffix.lower() in _MIMES_IMG and "Kemy Imagens" in p.parts and p.exists():
+                if os.name == "nt":
+                    os.startfile(str(p))  # type: ignore[attr-defined]
+                else:
+                    abrir_url(p.as_uri())
+        except Exception:
+            pass
 
     def _gen_images(self, reqs: list[dict], base: Path) -> None:
         if not reqs:
