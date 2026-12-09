@@ -1428,5 +1428,11 @@ class ModelosTests(unittest.TestCase):
         self.assertEqual(llm.gemini_models, ["gemini-2.5-flash"])
 
 
+class VozFofaTests(unittest.TestCase):
+    def test_estilo_fofa_soma_tom_e_velocidade_na_thalita(self):
+        self.assertEqual(K._voz_edge("kemy-fofa", "+14%", "+18Hz"), ("pt-BR-ThalitaMultilingualNeural", "+22%", "+56Hz"))
+        self.assertEqual(K._voz_edge("pt-BR-FranciscaNeural", "-4%", "-6Hz"), ("pt-BR-FranciscaNeural", "-4%", "-6Hz"))
+
+
 if __name__ == "__main__":
     unittest.main()

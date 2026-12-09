@@ -4625,12 +4625,23 @@ def detect_emotion(text: str) -> str:
 # Vozes neurais grátis (Microsoft Edge). A Thalita é a mais natural/expressiva em pt-BR; a Francisca fica de reserva.
 VOZES = [
     ("pt-BR-ThalitaMultilingualNeural", "Thalita", "natural e expressiva (padrão)"),
+    ("kemy-fofa", "Fofa", "estilo anime: mais aguda, animada e rapidinha"),
     ("pt-BR-FranciscaNeural", "Francisca", "clássica e bem clara"),
     ("en-US-AvaMultilingualNeural", "Ava", "suave, com um sotaque leve"),
     ("en-US-EmmaMultilingualNeural", "Emma", "jovem e animada, sotaque leve"),
     ("pt-BR-AntonioNeural", "Antônio", "masculina"),
 ]
 VOZ_PADRAO, VOZ_RESERVA = VOZES[0][0], "pt-BR-FranciscaNeural"
+# Estilos montados em cima de uma voz neural: (voz base, velocidade extra %, tom extra Hz)
+VOZ_ESTILO = {"kemy-fofa": ("pt-BR-ThalitaMultilingualNeural", 8, 38)}
+VOZ_APELIDO = {"anime": "kemy-fofa", "fofinha": "kemy-fofa"}
+
+
+def _voz_edge(voz: str, rate: str, pitch: str) -> tuple:
+    """Resolve um estilo (ex.: 'kemy-fofa') para a voz real + velocidade/tom somados à emoção."""
+    base, dr, dp = VOZ_ESTILO.get(voz, (voz, 0, 0))
+    num = lambda x: int(re.sub(r"[^\d-]", "", str(x)) or 0)
+    return base, f"{num(rate) + dr:+d}%", f"{num(pitch) + dp:+d}Hz"
 
 
 def voz_salva() -> str:
@@ -4852,7 +4863,8 @@ class Speaker:
         p = EMO_EDGE.get(emotion, EMO_EDGE["neutro"])
 
         async def _gen(voz: str) -> None:
-            await asyncio.wait_for(edge_tts.Communicate(text, voz, rate=p["rate"], pitch=p["pitch"]).save(path), 12)
+            v, r, pt = _voz_edge(voz, p["rate"], p["pitch"])
+            await asyncio.wait_for(edge_tts.Communicate(text, v, rate=r, pitch=pt).save(path), 12)
 
         try:
             asyncio.run(_gen(self.voice))
@@ -11629,7 +11641,8 @@ class WebApi:
         alvo = None
         if m:
             nome = m.group(1)
-            alvo = next((v for v in VOZES if self._norm(v[1]) == nome), None)
+            nome = VOZ_APELIDO.get(nome, nome)
+            alvo = next((v for v in VOZES if self._norm(v[1]) == nome or v[0] == nome), None)
             if not alvo:
                 return False
         elif not self._VOZ_LISTA_RE.match(t):
