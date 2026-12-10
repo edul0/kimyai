@@ -1610,6 +1610,50 @@ class GerarImagemTests(unittest.TestCase):
         self.assertTrue(any("Pronto" in t for r, t in msgs if r == "kemy"))
 
 
+class AlexaBasicoTests(unittest.TestCase):
+    def test_parsers(self):
+        KF = K.KF
+        self.assertEqual(KF.entender_timer("timer de 10 minutos"), 600)
+        self.assertEqual(KF.entender_timer("cronometra 1 hora e meia"), 5400)
+        self.assertEqual(KF.entender_timer("me lembra daqui a 10 minutos de tirar o bolo"), 0)
+        self.assertEqual(KF.entender_alarme("me acorda as 7h"), {"hora": "07:00", "dias": None})
+        self.assertEqual(KF.entender_alarme("alarme as 6 30 de segunda a sexta")["dias"], [0, 1, 2, 3, 4])
+        self.assertEqual(KF.entender_alarme("me acorda 9 da noite")["hora"], "21:00")
+        self.assertEqual(KF.entender_lista("adiciona leite e ovos na lista de compras"), ("add", ["leite", "ovos"]))
+        self.assertEqual(KF.entender_lista("qual a lista de presidentes do brasil"), ("", []))
+
+    def _api(self):
+        api = K.WebApi.__new__(K.WebApi)
+        api.falas = []
+        api._say_reply = lambda t, *a, **k: api.falas.append(t)
+        api._actions = lambda *a, **k: None
+        return api
+
+    def test_lista_timer_e_alarme(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, um.patch.object(K, "config_dir", return_value=Path(d)):
+            api = self._api()
+            self.assertTrue(api._maybe_alexa("adiciona leite, pão e café na lista de compras"))
+            self.assertTrue(api._maybe_alexa("tira pão da lista"))
+            self.assertEqual(api._lista(), ["leite", "cafe"])
+            self.assertTrue(api._maybe_alexa("timer de 5 minutos pro bolo"))
+            tm = list(api._timers.values())[0]
+            self.assertEqual((tm["dur"], tm["nome"]), (300, "bolo"))
+            self.assertTrue(api._maybe_alexa("cancela o timer"))
+            self.assertEqual(api._timers, {})
+            self.assertTrue(api._maybe_alexa("me acorda às 7h de segunda a sexta"))
+            a = api._alarmes()[0]
+            self.assertEqual((a["hora"], a["dias"]), ("07:00", [0, 1, 2, 3, 4]))
+            # vence: toca e reagenda (repete)
+            lst = api._alarmes(); lst[0]["quando"] = time.time() - 5; api._alarmes_salvar(lst)
+            with um.patch.object(api, "_despertar") as desp:
+                api._despertar = desp
+                api._checar_alarmes()
+                time.sleep(0.2)
+            self.assertGreater(api._alarmes()[0]["quando"], time.time())
+            self.assertFalse(api._maybe_alexa("qual a capital da franca"))
+
+
 class CasaTests(unittest.TestCase):
     def test_entende_comandos(self):
         C = K.CASA

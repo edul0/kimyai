@@ -12381,6 +12381,227 @@ class WebApi:
         if mudou:
             self._autos_salvar()
 
+    # ------------------------------------------------------------ timer, despertador, lista de compras (estilo Alexa)
+    def _tocar(self, segundos: float = 20.0, chave: str = "") -> None:
+        """Toca bipes até acabar o tempo ou alguém dizer 'para'. Só no Windows (winsound)."""
+        self._tocando = chave or "x"
+        fim = time.time() + segundos
+        try:
+            import winsound
+        except Exception:
+            return
+        while self._tocando and time.time() < fim:
+            try:
+                for f in (880, 1175, 880):
+                    winsound.Beep(f, 180)
+            except Exception:
+                return
+            time.sleep(0.6)
+        self._tocando = ""
+
+    @staticmethod
+    def _fmt_dur(seg: int) -> str:
+        h, r = divmod(int(seg), 3600)
+        m, s_ = divmod(r, 60)
+        partes = ([f"{h} h"] if h else []) + ([f"{m} min"] if m else []) + ([f"{s_} s"] if s_ and not h else [])
+        return " ".join(partes) or "0 s"
+
+    def _timer_fim(self, tid: str) -> None:
+        tm = (getattr(self, "_timers", {}) or {}).pop(tid, None)
+        if not tm:
+            return
+        nome = tm.get("nome") or self._fmt_dur(tm["dur"])
+        self._say_reply(f"⏰ Acabou o timer de {nome}!")
+        self._actions([("Parar", "para o alarme"), ("Mais 5 min", "timer de 5 minutos")])
+        try:
+            avisar_celular(self, "⏰ Timer", f"Acabou o timer de {nome}.")
+        except Exception:
+            pass
+        self._tocar(30, "timer")
+
+    def _alarmes_arq(self) -> Path:
+        return config_dir() / "kemy_alarmes.json"
+
+    def _alarmes(self) -> list:
+        try:
+            return json.loads(self._alarmes_arq().read_text(encoding="utf-8"))
+        except Exception:
+            return []
+
+    def _alarmes_salvar(self, lst: list) -> None:
+        try:
+            self._alarmes_arq().write_text(json.dumps(lst, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+    @staticmethod
+    def _prox_alarme(hora: str, dias, agora: float) -> float:
+        import datetime as dt
+        h, m = map(int, hora.split(":"))
+        base = dt.datetime.fromtimestamp(agora)
+        for i in range(0, 8):
+            c = (base + dt.timedelta(days=i)).replace(hour=h, minute=m, second=0, microsecond=0)
+            if c.timestamp() > agora + 1 and (dias is None or c.weekday() in dias):
+                return c.timestamp()
+        return agora + 86400
+
+    def _checar_alarmes(self) -> None:
+        agora = time.time()
+        lst, mudou = self._alarmes(), False
+        for a in list(lst):
+            if not a.get("ativo", True) or a.get("quando", 0) > agora:
+                continue
+            mudou = True
+            if agora - a["quando"] < 600:   # PC desligado na hora? não toca atrasado demais
+                threading.Thread(target=self._despertar, args=(a,), daemon=True).start()
+            if a.get("dias") is None:
+                lst.remove(a)
+            else:
+                a["quando"] = self._prox_alarme(a["hora"], a["dias"], agora)
+        if mudou:
+            self._alarmes_salvar(lst)
+
+    def _despertar(self, a: dict) -> None:
+        self._say_reply(f"⏰ São {a['hora']}! Hora de acordar. ☀️")
+        self._actions([("Parar", "para o alarme"), ("Soneca 9 min", "soneca")])
+        try:
+            avisar_celular(self, "⏰ Despertador", f"São {a['hora']}! Hora de acordar.")
+        except Exception:
+            pass
+        try:   # acende as luzes devagar se houver lâmpadas conectadas
+            for d in self._casa_alvos("luz"):
+                self._casa_cmd(d, True, 40, None, 2700)
+        except Exception:
+            pass
+        self._tocar(60, "alarme")
+
+    def _lista_arq(self) -> Path:
+        return config_dir() / "kemy_lista_compras.json"
+
+    def _lista(self) -> list:
+        try:
+            return json.loads(self._lista_arq().read_text(encoding="utf-8"))
+        except Exception:
+            return []
+
+    def _maybe_alexa(self, text: str) -> bool:
+        t = self._norm(text)
+        if not t or len(t) > 200:
+            return False
+        # parar / soneca
+        if re.fullmatch(r"(para|parar|chega|desliga|cala|silencio)( o| a)?( alarme| despertador| timer| barulho)?( kemy)?|ok( kemy)?|ja acordei", t) \
+                and getattr(self, "_tocando", ""):
+            self._tocando = ""
+            self._say_reply("Parei. 👍")
+            if t == "ja acordei" or "alarme" in t or "despertador" in t:
+                threading.Timer(3.0, lambda: self._daily_briefing(force=True)).start()
+            return True
+        if re.fullmatch(r"(soneca|mais (5|cinco|10|dez) minutos?|deixa eu dormir mais um pouco)", t):
+            self._tocando = ""
+            lst = self._alarmes()
+            lst.append({"hora": time.strftime("%H:%M", time.localtime(time.time() + 540)), "dias": None,
+                        "quando": time.time() + 540, "ativo": True})
+            self._alarmes_salvar(lst)
+            self._say_reply("Soneca de 9 minutos. 😴")
+            return True
+        # timers
+        if re.search(r"\b(quanto (tempo )?falta|como ta|como esta)\b.*\btimer", t) or t in ("meus timers", "timers"):
+            ts = getattr(self, "_timers", {}) or {}
+            if not ts:
+                self._say_reply("Nenhum timer rodando.")
+            else:
+                self._say_reply("\n".join(f"⏳ {tm.get('nome') or self._fmt_dur(tm['dur'])}: faltam "
+                                          f"{self._fmt_dur(max(0, tm['fim'] - time.time()))}" for tm in ts.values()))
+            return True
+        if re.search(r"\b(cancela|para|tira|desliga)\w*\b.*\btimers?\b", t):
+            ts = getattr(self, "_timers", {}) or {}
+            for tm in ts.values():
+                tm["t"].cancel()
+            n = len(ts)
+            self._timers = {}
+            self._say_reply(f"Cancelei {n} timer(s)." if n else "Não tinha timer rodando.")
+            return True
+        seg = KF.entender_timer(t)
+        if seg:
+            import uuid as _uuid
+            self._timers = getattr(self, "_timers", {}) or {}
+            tid = _uuid.uuid4().hex[:6]
+            nome = ""
+            m = re.search(r"\b(?:do|da|pro|pra|para o|para a)\s+([a-z ]{3,25})$", t)
+            if m and not re.search(r"\d|minuto|hora|segundo", m.group(1)):
+                nome = m.group(1).strip()
+            tm = threading.Timer(seg, self._timer_fim, args=(tid,))
+            tm.daemon = True
+            self._timers[tid] = {"t": tm, "dur": seg, "fim": time.time() + seg, "nome": nome}
+            tm.start()
+            self._say_reply(f"⏳ Timer de {self._fmt_dur(seg)}" + (f" ({nome})" if nome else "") + " começando agora.")
+            return True
+        # despertador
+        if re.fullmatch(r"(meus|quais) (alarmes|despertadores)|(lista|mostra) (os )?alarmes", t):
+            lst = self._alarmes()
+            dn = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
+            self._say_reply("\n".join(f"{i}. {a['hora']} " + ("(uma vez)" if a.get("dias") is None else
+                                      "todo dia" if len(a["dias"]) == 7 else ", ".join(dn[d] for d in a["dias"]))
+                                      for i, a in enumerate(lst, 1)) if lst else "Nenhum despertador marcado.")
+            return True
+        m = re.fullmatch(r"(cancela|apaga|tira|desliga|remove) (o |os |todos os )?(alarmes?|despertador(es)?)( (\d+))?", t)
+        if m:
+            lst = self._alarmes()
+            if m.group(6) and 0 < int(m.group(6)) <= len(lst):
+                a = lst.pop(int(m.group(6)) - 1)
+                self._say_reply(f"Apaguei o despertador das {a['hora']}.")
+            else:
+                n = len(lst)
+                lst = []
+                self._say_reply(f"Apaguei {n} despertador(es)." if n else "Não tinha despertador.")
+            self._alarmes_salvar(lst)
+            return True
+        al = KF.entender_alarme(t)
+        if al:
+            quando = self._prox_alarme(al["hora"], al["dias"], time.time())
+            lst = self._alarmes()
+            lst.append({"hora": al["hora"], "dias": al["dias"], "quando": quando, "ativo": True})
+            self._alarmes_salvar(lst)
+            dia = time.strftime("%d/%m", time.localtime(quando))
+            hoje = time.strftime("%d/%m")
+            quando_txt = "hoje" if dia == hoje else "amanhã" if quando - time.time() < 86400 * 1.5 else dia
+            rep_txt = "" if al["dias"] is None else " (todo dia)" if len(al["dias"]) == 7 else " (repete)"
+            self._say_reply(f"⏰ Despertador marcado: {quando_txt} às {al['hora']}{rep_txt}. "
+                            "Eu toco aqui no PC e aviso no celular. Deixe a Kemy aberta.")
+            self._actions([("Meus alarmes", "meus alarmes")])
+            return True
+        # lista de compras
+        acao, itens = KF.entender_lista(t)
+        if acao:
+            lst = self._lista()
+            if acao == "add":
+                novos = [i for i in itens if i.lower() not in {x.lower() for x in lst}]
+                lst += novos
+                self._say_reply(f"🛒 Anotei: {', '.join(novos)}. ({len(lst)} itens)" if novos else "Já estava na lista.")
+            elif acao == "tira":
+                antes = len(lst)
+                lst = [x for x in lst if not any(i.lower() in x.lower() for i in itens)]
+                self._say_reply(f"Tirei {antes - len(lst)} item(ns)." if antes != len(lst) else "Não achei isso na lista.")
+            elif acao == "limpa":
+                lst = []
+                self._say_reply("Lista de compras zerada. 🧹")
+            elif acao == "manda":
+                ok = bool(lst) and avisar_celular(self, "🛒 Lista de compras", "\n".join(f"• {x}" for x in lst))
+                self._say_reply("Mandei a lista pro celular. 📱" if ok else
+                                "A lista está vazia." if not lst else "Não consegui mandar: ligue os Avisos do PC no app.")
+                return True
+            else:
+                self._say_reply(("🛒 Sua lista:\n" + "\n".join(f"• {x}" for x in lst)) if lst else "Sua lista de compras está vazia.")
+                if lst:
+                    self._actions([("Mandar pro celular", "manda a lista pro celular"), ("Limpar", "limpa a lista de compras")])
+                return True
+            try:
+                self._lista_arq().write_text(json.dumps(lst, ensure_ascii=False), encoding="utf-8")
+            except Exception:
+                pass
+            return True
+        return False
+
     def _reminder_loop(self) -> None:
         """A cada 15s verifica lembretes/timers/agenda vencidos e AVISA em voz na hora certa.
         Tambem checa consciencia de sistema (bateria)."""
@@ -12390,6 +12611,10 @@ class WebApi:
             tick += 1
             try:
                 self._rodar_automacoes(tick)
+            except Exception:
+                pass
+            try:
+                self._checar_alarmes()
             except Exception:
                 pass
             if tick % 8 == 0:   # ~a cada 2 min
@@ -15599,6 +15824,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         self._last_user_ts = time.time()   # atividade -> reseta o relogio da proatividade
         self._msg("user", text)
         if self._maybe_confirm_habit(text):   # respondeu à oferta de atalho ("sim/não")
+            return
+        if self._maybe_alexa(text):   # timer, despertador, lista de compras
             return
         if self._maybe_automacao(text):   # 'todo dia às 8h me manda as notícias' / 'minhas automações'
             return

@@ -530,3 +530,86 @@ def proxima_execucao(quando: dict, depois: float) -> float:
         if alvo.timestamp() > depois and alvo.weekday() in dias:
             return alvo.timestamp()
     return depois + 86400
+
+
+# ================================================================= timer, despertador, lista de compras
+_NUM_EXT = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7,
+            "oito": 8, "nove": 9, "dez": 10, "quinze": 15, "vinte": 20, "trinta": 30, "quarenta": 40,
+            "quarenta e cinco": 45, "meia": 30}
+
+
+def _num(txt: str):
+    txt = (txt or "").strip()
+    if txt.isdigit():
+        return int(txt)
+    return _NUM_EXT.get(txt)
+
+
+def entender_timer(t: str) -> int:
+    """'timer de 10 minutos' / 'cronometra 1 hora e meia' / 'me avisa em 30 segundos' -> segundos (0 = não é timer)."""
+    if not re.search(r"\b(timer|temporizador|cronometr\w*|contagem regressiva|me avisa em|me chama em|alarme (de|em)|daqui a)\b", t) \
+            or re.search(r"\blembr", t):   # 'me lembra daqui a 10 min de X' é lembrete, não timer
+        return 0
+    total = 0
+    for n, un in re.findall(r"(\d+|uma|um|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|quinze|vinte|trinta|"
+                            r"quarenta e cinco|quarenta|meia)\s*(h|hora|horas|min|minuto|minutos|s|seg|segundo|segundos)\b", t):
+        v = _num(n) or 0
+        total += v * (3600 if un.startswith("h") else 60 if un.startswith("m") else 1)
+    if re.search(r"\bhoras? e meia\b", t):
+        total += 1800
+    elif re.search(r"\bminutos? e meio\b", t):
+        total += 30
+    return total if 0 < total <= 24 * 3600 else 0
+
+
+_DIAS_ALARME = {"segunda": 0, "terca": 1, "quarta": 2, "quinta": 3, "sexta": 4, "sabado": 5, "domingo": 6}
+
+
+def entender_alarme(t: str) -> dict:
+    """'me acorda às 7h' / 'alarme às 6:30 de segunda a sexta' / 'despertador todo dia 7 e meia'."""
+    if not re.search(r"\b(me acorda|despertador|alarme|me desperta)\b", t) or re.search(r"\b(alarme (de|em)|daqui a)\b", t):
+        return {}
+    m = re.search(r"\b(?:as|a|para as|pras|pra)?\s*(\d{1,2})(?:[:h ](\d{2}))?\s*(?:h|horas?)?(?:\s*e\s*(meia|\d{1,2}))?\b", t)
+    if not m:
+        return {}
+    h = int(m.group(1))
+    mi = int(m.group(2) or 0)
+    if m.group(3):
+        mi = 30 if m.group(3) == "meia" else int(m.group(3))
+    if re.search(r"\b(da tarde|da noite)\b", t) and h < 12:
+        h += 12
+    if h > 23 or mi > 59:
+        return {}
+    dias = None
+    if re.search(r"\b(todo dia|todos os dias|diariamente)\b", t):
+        dias = list(range(7))
+    elif re.search(r"\b(dia de semana|dias uteis|de segunda a sexta)\b", t):
+        dias = [0, 1, 2, 3, 4]
+    elif re.search(r"\b(fim de semana|sabado e domingo)\b", t):
+        dias = [5, 6]
+    return {"hora": f"{h:02d}:{mi:02d}", "dias": dias}
+
+
+def entender_lista(t: str) -> tuple:
+    """Lista de compras: ('add'|'tira'|'ver'|'limpa'|'manda', [itens]) ou ('', [])."""
+    if not re.search(r"\blistas? de compras?\b|\bminha lista\b|\b(na|da) lista$|\b(na|da) (minha )?lista\b(?! de)|"
+                     r"^(limpa|apaga|zera|esvazia|manda|envia|ve|mostra) a lista\b(?! de (?!compras))", t):
+        return "", []
+    if re.search(r"\b(limpa|apaga|zera|esvazia)\w*\b.*\blista\b", t):
+        return "limpa", []
+    if re.search(r"\b(manda|envia|passa)\w*\b.*\b(celular|telefone|zap|whats)", t):
+        return "manda", []
+    m = re.search(r"\b(?:adiciona|adicione|coloca|coloque|bota|bote|poe|ponha|inclui|anota|acrescenta)r?\s+(.+?)\s+(?:na|a|em)\s+(?:minha\s+)?lista", t)
+    if m:
+        return "add", _itens(m.group(1))
+    m = re.search(r"\b(?:tira|tire|remove|remova|risca|apaga|exclui)r?\s+(.+?)\s+da\s+(?:minha\s+)?lista", t)
+    if m:
+        return "tira", _itens(m.group(1))
+    if re.search(r"\b(o que tem|ve|ver|mostra|le|qual|minha)\b", t):
+        return "ver", []
+    return "", []
+
+
+def _itens(txt: str) -> list:
+    partes = re.split(r"\s*,\s*|\s+e\s+|\s{2,}", txt)   # vírgula vira espaço duplo no texto normalizado
+    return [re.sub(r"^(o|a|os|as|um|uma|uns|umas)\s+", "", p).strip() for p in partes if p.strip()][:20]
