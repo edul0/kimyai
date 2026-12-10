@@ -27,7 +27,9 @@ except Exception:
         sys.modules[_m] = _tk
 
 import kemy_desktop as K  # noqa: E402
-K.windows_admin = lambda: False   # o runner do CI roda como admin; os testes que precisam do caminho admin forçam
+K.windows_admin = lambda: False
+_BUSCAR_FOTO_REAL = K.buscar_foto
+K.buscar_foto = lambda *a, **k: False   # testes não buscam fotos na internet   # o runner do CI roda como admin; os testes que precisam do caminho admin forçam
 
 API = next(c for c in vars(K).values() if isinstance(c, type) and hasattr(c, "_agent_cycle"))
 
@@ -1910,6 +1912,24 @@ class SiteConsertoTests(unittest.TestCase):
                 self.assertEqual(chamadas, ["coconut candy"])
                 self.assertIsNotNone(K.imagem_sob_demanda("cake two", 400, 300))
                 self.assertIsNone(K.imagem_sob_demanda("cake three", 400, 300))          # limite por hora
+
+    def test_fotos_reais_primeiro_com_credito(self):
+        import tempfile
+        self.assertEqual(K._consulta_foto("Delicious chocolate cake on a wooden table, soft studio lighting, 4k"),
+                         "delicious chocolate cake wooden table")
+        with tempfile.TemporaryDirectory() as d, um.patch.object(K, "config_dir", return_value=Path(d)), \
+                um.patch.object(K, "buscar_foto", _BUSCAR_FOTO_REAL), \
+                um.patch.object(K, "_foto_pexels", return_value=(b"", "")), \
+                um.patch.object(K, "_foto_openverse", return_value=(b"FOTO", "Foto: Ana (CC BY 4.0) — https://x")), \
+                um.patch.object(K, "_salvar_imagem", side_effect=lambda raw, dest, w, h: Path(dest).write_bytes(raw) or True), \
+                um.patch.object(K, "download_image", return_value=False) as ia:
+            dest = Path(d) / "a.jpg"
+            self.assertTrue(K.imagem_para_site("chocolate cake, cinematic", dest, "800x600"))
+            self.assertEqual(K.ULTIMO_CREDITO, "Foto: Ana (CC BY 4.0) — https://x")
+            ia.assert_not_called()
+            (Path(d) / "kemy_modo_imagens.txt").write_text("ia", encoding="utf-8")
+            K.imagem_para_site("chocolate cake", dest, "800x600")
+            ia.assert_called_once()
 
     def test_guarda_contraste_em_html(self):
         import tempfile

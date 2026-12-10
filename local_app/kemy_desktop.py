@@ -1764,6 +1764,120 @@ def _img_pollinations(prompt: str, w: int, h: int, chave: str = "") -> bytes:
     return b""
 
 
+# ---------------------------------------------------------------- fotos reais de bancos gratuitos
+ULTIMO_CREDITO = ""   # "Foto: Fulano (CC BY) — link" quando a licença pede crédito
+_ESTILO_PALAVRAS = set("""photo photograph photography realistic photorealistic hyperrealistic cinematic dramatic
+lighting light soft studio professional high quality hq 4k 8k uhd hd detailed ultra sharp focus bokeh depth field
+of the a an with and in on at by for style shot closeup close up wide angle lens dslr award winning beautiful
+background composition vibrant colors color natural warm cool tones moody aesthetic minimal minimalist modern""".split())
+
+
+def _consulta_foto(prompt: str) -> str:
+    """'delicious chocolate cake on a table, soft studio lighting, 4k' -> 'delicious chocolate cake table'."""
+    p = re.split(r"[,.;|]", (prompt or "").lower())[0]
+    palavras = [w for w in re.findall(r"[a-zà-ú]+", p) if w not in _ESTILO_PALAVRAS and len(w) > 1]
+    return " ".join(palavras[:6])
+
+
+def _foto_pexels(q: str, w: int, h: int) -> tuple:
+    chave = os.environ.get("PEXELS_API_KEY", "").strip()
+    if not chave:
+        return b"", ""
+    ori = "landscape" if w > h * 1.15 else "portrait" if h > w * 1.15 else "square"
+    st, raw = _baixar(f"https://api.pexels.com/v1/search?query={urllib.parse.quote(q)}&per_page=8&orientation={ori}",
+                      {"Authorization": chave}, timeout=20)
+    if st != 200:
+        _log_img(f"Pexels: HTTP {st}")
+        return b"", ""
+    fotos = (json.loads(raw.decode("utf-8", "ignore")).get("photos") or [])
+    if not fotos:
+        return b"", ""
+    f = random.choice(fotos[:4])
+    st, img = _baixar(f["src"].get("large2x") or f["src"]["large"], timeout=40)
+    return (img if st == 200 else b""), ""   # licença Pexels: uso livre, sem crédito obrigatório
+
+
+def _foto_openverse(q: str, w: int, h: int) -> tuple:
+    ar = "wide" if w > h * 1.15 else "tall" if h > w * 1.15 else "square"
+    st, raw = _baixar("https://api.openverse.org/v1/images/?q=" + urllib.parse.quote(q) +
+                      f"&license_type=commercial,modification&category=photograph&aspect_ratio={ar}"
+                      "&size=large&mature=false&page_size=10", timeout=20)
+    if st != 200:
+        _log_img(f"Openverse: HTTP {st}")
+        return b"", ""
+    res = [r for r in (json.loads(raw.decode("utf-8", "ignore")).get("results") or []) if r.get("url")]
+    random.shuffle(res)
+    for r in res[:3]:
+        st, img = _baixar(r["url"], timeout=40)
+        if st == 200 and img:
+            lic = (r.get("license") or "").upper()
+            versao = f" {r['license_version']}" if r.get("license_version") else ""
+            cred = "" if lic in ("CC0", "PDM") else \
+                f"Foto: {r.get('creator') or 'autor desconhecido'} (CC {lic}{versao}) — {r.get('foreign_landing_url') or r['url']}"
+            return img, cred
+    return b"", ""
+
+
+def _foto_wikimedia(q: str, w: int, h: int) -> tuple:
+    url = ("https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6"
+           f"&gsrlimit=8&gsrsearch={urllib.parse.quote(q + ' filetype:bitmap')}&prop=imageinfo"
+           f"&iiprop=url|extmetadata&iiurlwidth={min(max(w, h), 1600)}")
+    st, raw = _baixar(url, {"User-Agent": "KemyDesktop/1.0 (assistente pessoal)"}, timeout=20)
+    if st != 200:
+        return b"", ""
+    pags = list(((json.loads(raw.decode("utf-8", "ignore")).get("query") or {}).get("pages") or {}).values())
+    random.shuffle(pags)
+    for pg in pags[:3]:
+        ii = (pg.get("imageinfo") or [{}])[0]
+        meta = ii.get("extmetadata") or {}
+        lic = re.sub("<[^>]+>", "", (meta.get("LicenseShortName") or {}).get("value", ""))
+        if re.search(r"\bNC\b|ND|fair use", lic, re.I) or not ii.get("thumburl"):
+            continue
+        st, img = _baixar(ii["thumburl"], {"User-Agent": "KemyDesktop/1.0 (assistente pessoal)"}, timeout=40)
+        if st == 200 and img:
+            autor = re.sub("<[^>]+>", "", (meta.get("Artist") or {}).get("value", "")).strip()[:80] or "Wikimedia Commons"
+            cred = "" if re.search(r"public domain|cc0", lic, re.I) else f"Foto: {autor} ({lic}) — {ii.get('descriptionurl', '')}"
+            return img, cred
+    return b"", ""
+
+
+def buscar_foto(prompt: str, dest: Path, size: str = "1200x800") -> bool:
+    """Foto REAL de banco gratuito com licença de uso comercial (Pexels com chave grátis, Openverse, Wikimedia).
+    Rápido (sem fila de 45 s). Guarda em ULTIMO_CREDITO o crédito quando a licença exige."""
+    global ULTIMO_GERADOR, ULTIMO_CREDITO
+    w, h = _tamanho(size)
+    q = _consulta_foto(prompt)
+    if len(q) < 3:
+        return False
+    for nome, fn in (("Pexels", _foto_pexels), ("Openverse", _foto_openverse), ("Wikimedia Commons", _foto_wikimedia)):
+        try:
+            raw, cred = fn(q, w, h)
+            if raw and _salvar_imagem(raw, dest, w, h):
+                ULTIMO_GERADOR, ULTIMO_CREDITO = f"foto do {nome}", cred
+                return True
+        except Exception as e:
+            _log_img(f"{nome}: {e}")
+    return False
+
+
+def modo_imagens_site() -> str:
+    """'foto' (padrão: fotos reais, rápido) ou 'ia' (gerar tudo com IA)."""
+    try:
+        v = (config_dir() / "kemy_modo_imagens.txt").read_text(encoding="utf-8").strip()
+    except Exception:
+        v = ""
+    return v if v in ("foto", "ia") else "foto"
+
+
+def imagem_para_site(prompt: str, dest: Path, size: str = "1200x800") -> bool:
+    """Foto real primeiro (se o modo for 'foto'); se não achar, gera com IA."""
+    global ULTIMO_CREDITO
+    ULTIMO_CREDITO = ""
+    if modo_imagens_site() == "foto" and buscar_foto(prompt, dest, size):
+        return True
+    return download_image(prompt, dest, size)
+
+
 def download_image(prompt: str, dest: Path, size: str = "1024x1024") -> bool:
     """Gera uma imagem e salva em disco, tentando do melhor para o mais simples:
     Nano Banana (Gemini) → Cloudflare Flux → Pollinations com chave → Pollinations sem chave (com espera
@@ -7957,7 +8071,7 @@ def imagem_sob_demanda(prompt: str, w: int, h: int) -> Path | None:
         return arq if arq.exists() else None
     try:
         pasta.mkdir(parents=True, exist_ok=True)
-        ok = download_image(prompt, arq, f"{w}x{h}")
+        ok = imagem_para_site(prompt, arq, f"{w}x{h}")
         return arq if ok and arq.exists() else None
     finally:
         with st["lock"]:
@@ -8600,7 +8714,7 @@ class WebApi:
     SETTINGS_KEYS = [
         "NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
         "GITHUB_MODELS_TOKEN", "MISTRAL_API_KEY", "SAMBANOVA_API_KEY", "OPENROUTER_API_KEY",
-        "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "POLLINATIONS_API_KEY", "KEMY_SO_GRATIS", "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "BLENDER_PATH", "KEMY_OLLAMA_MODEL", "KEMY_LOCAL_FIRST", "GITHUB_MCP_TOKEN",
+        "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "POLLINATIONS_API_KEY", "PEXELS_API_KEY", "KEMY_SO_GRATIS", "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "BLENDER_PATH", "KEMY_OLLAMA_MODEL", "KEMY_LOCAL_FIRST", "GITHUB_MCP_TOKEN",
         "SUPABASE_URL", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
         "SIEG_API_KEY", "NFE_API_KEY",
         "KEMY_VOICE", "KEMY_ELEVENLABS_KEY", "KEMY_ELEVENLABS_VOICE",
@@ -8610,7 +8724,7 @@ class WebApi:
     ]
     SECRET_KEYS = {"NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
                    "GITHUB_MODELS_TOKEN", "MISTRAL_API_KEY", "SAMBANOVA_API_KEY",
-                   "OPENROUTER_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "POLLINATIONS_API_KEY", "GMAIL_APP_PASSWORD", "TUYA_ACCESS_SECRET", "HOME_ASSISTANT_TOKEN", "PS5_CREDENCIAL", "HUE_BRIDGE_KEY", "PHILIPS_TV_AUTH", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
+                   "OPENROUTER_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "POLLINATIONS_API_KEY", "PEXELS_API_KEY", "GMAIL_APP_PASSWORD", "TUYA_ACCESS_SECRET", "HOME_ASSISTANT_TOKEN", "PS5_CREDENCIAL", "HUE_BRIDGE_KEY", "PHILIPS_TV_AUTH", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
                    "SIEG_API_KEY", "NFE_API_KEY", "KEMY_ELEVENLABS_KEY", "GITHUB_MCP_TOKEN"}
 
     def get_settings(self) -> dict:
@@ -13833,6 +13947,19 @@ class WebApi:
 
     def _maybe_rodar_site(self, text: str) -> bool:
         t = self._norm(text)
+        m = re.fullmatch(r"(usa|use|usar|quero|prefiro|coloca|bota)( so)? (fotos? reais?|fotos? de verdade|fotos? de banco|imagens? reais?|"
+                         r"imagens? (geradas? )?(por|com) (ia|inteligencia artificial)|gerar (as )?imagens?( com ia)?)( nos sites| no site| nos projetos)?", t)
+        if m:
+            modo = "ia" if re.search(r"\bia\b|inteligencia|gerar", t) else "foto"
+            try:
+                (config_dir() / "kemy_modo_imagens.txt").write_text(modo, encoding="utf-8")
+            except Exception:
+                pass
+            self._say_reply("Combinado: nos sites eu uso **fotos reais** de bancos gratuitos (rápido) e só gero com IA "
+                            "o que não achar. 📷" if modo == "foto" else
+                            "Combinado: nos sites eu **gero as imagens com IA** (mais lento sem chave). 🎨")
+            self._actions([("Refazer imagens deste site", "refaz as imagens do site")])
+            return True
         if re.fullmatch(r"(refaz|refaca|gera|gere|arruma|conserta)r? (de novo )?(as )?imagens( do site| do projeto)?( de novo)?", t):
             it = self._cur()
             base = Path(it["project"]) if it and it.get("project") else None
@@ -19894,6 +20021,17 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         except Exception:
             pass
 
+    def _creditos_site(self, base: Path, reg: dict) -> None:
+        """CREDITOS-IMAGENS.txt: fotos com licença que pede crédito (mantenha no site ao publicar)."""
+        linhas = [f"{k}: {v['credito']}" for k, v in reg.items() if isinstance(v, dict) and v.get("credito")]
+        try:
+            (base / "CREDITOS-IMAGENS.txt").write_text(
+                "Algumas fotos deste site têm licença Creative Commons que exige dar crédito ao autor.\n"
+                "Ao publicar, coloque estes créditos no rodapé ou numa página 'Créditos':\n\n" + "\n".join(linhas) + "\n",
+                encoding="utf-8")
+        except Exception:
+            pass
+
     def _imgs_completar(self, base: Path) -> None:
         """Gera, em segundo plano, as imagens que ainda estão com o fundo de reserva."""
         if getattr(self, "_imgs_rodando", None) == str(base):
@@ -19913,8 +20051,10 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             if not pend:
                 self._imgs_rodando = None
                 return
-            gratis = not (CLOUDFLARE_IMAGE[0] or POLLINATIONS_IMAGE_KEY)
-            aviso = f"🖼 Gerando {len(pend)} imagem(ns) do site em segundo plano. O site já abre; elas vão aparecendo."
+            gratis = not (CLOUDFLARE_IMAGE[0] or POLLINATIONS_IMAGE_KEY) and modo_imagens_site() == "ia"
+            aviso = (f"🖼 Buscando {len(pend)} foto(s) reais pro site (bancos gratuitos). O site já abre; elas vão aparecendo."
+                     if modo_imagens_site() == "foto" else
+                     f"🖼 Gerando {len(pend)} imagem(ns) do site com IA em segundo plano. O site já abre; elas vão aparecendo.")
             if gratis:
                 aviso += (f" Sem chave de imagem o gerador grátis libera 1 a cada 45 s (~{max(1, len(pend) * 46 // 60)} min). "
                           "Com o token grátis da Cloudflare em ⚙ sai bem mais rápido.")
@@ -19930,10 +20070,14 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 if not re.fullmatch(r"\d+x\d+", str(v.get("size", "1200x800"))):
                     v["size"] = "1200x800"
                 tmp = destino.with_name(destino.stem + ".novo" + destino.suffix)
-                if download_image(v["prompt"], tmp, v.get("size", "1200x800")):
+                if imagem_para_site(v["prompt"], tmp, v.get("size", "1200x800")):
                     try:
                         os.replace(tmp, destino)
                         v["ok"] = True
+                        v["fonte"] = ULTIMO_GERADOR
+                        v["credito"] = ULTIMO_CREDITO
+                        if ULTIMO_CREDITO:
+                            self._creditos_site(base, reg)
                         feitas += 1
                         reg_arq.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
                     except Exception:
