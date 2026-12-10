@@ -7,6 +7,7 @@ Só biblioteca padrão do Python.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -456,3 +457,86 @@ def philips_standby(ip: str) -> bool:
     """Modelos antigos (JointSpace v1, sem senha). Os Android usam ADB."""
     st, _ = _http("POST", f"http://{ip}:1925/1/input/key", {"key": "Standby"}, timeout=3)
     return st in (200, 204)
+
+
+# ----------------------------------------------------------------- Philips JointSpace v6 (Android TV com Ambilight)
+# Chave pública do protocolo de pareamento da Philips (a mesma usada pelo app oficial e por integrações abertas).
+_PHILIPS_CHAVE = base64.b64decode("ZmVay1EQVFOaZhwQ4Kv81ypLAZNczV9sG4KkseXWn1NEk6cXmPKO/MCa9sryslvLCFMnNe4Z4CPXzToowvhHvA==")
+
+
+def _philips_req(ip: str, metodo: str, caminho: str, corpo=None, usuario: str = "", senha: str = "", timeout: float = 5):
+    """HTTPS 1926 com digest auth. A TV usa certificado próprio: só aceitamos isso pra IP de rede local."""
+    import ipaddress
+    import ssl
+    if not ipaddress.ip_address(ip).is_private:
+        raise ValueError("só falo com TV na rede local")
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    url = f"https://{ip}:1926/6/{caminho}"
+    handlers = [urllib.request.HTTPSHandler(context=ctx)]
+    if usuario:
+        pm = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+        pm.add_password(None, url, usuario, senha)
+        handlers.append(urllib.request.HTTPDigestAuthHandler(pm))
+    op = urllib.request.build_opener(*handlers)
+    dados = json.dumps(corpo).encode() if corpo is not None else None
+    req = urllib.request.Request(url, data=dados, method=metodo, headers={"Content-Type": "application/json"})
+    try:
+        with op.open(req, timeout=timeout) as r:
+            txt = r.read().decode("utf-8", "ignore")
+            return r.status, (json.loads(txt) if txt.strip().startswith(("{", "[")) else txt)
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+    except Exception:
+        return 0, ""
+
+
+def _philips_dispositivo(dev_id: str) -> dict:
+    return {"device_name": "Kemy", "device_os": "Android", "app_name": "Kemy", "type": "native",
+            "app_id": "app.kemy", "id": dev_id}
+
+
+def philips_parear_inicio(ip: str) -> dict:
+    """Pede o pareamento: a TV mostra um PIN na tela. Devolve o estado pra concluir com o PIN."""
+    import secrets
+    dev_id = secrets.token_hex(8)
+    st, r = _philips_req(ip, "POST", "pair/request",
+                         {"scope": ["read", "write", "control"], "device": _philips_dispositivo(dev_id)})
+    if st != 200 or not isinstance(r, dict) or not r.get("auth_key"):
+        return {}
+    return {"ip": ip, "id": dev_id, "chave": r["auth_key"], "ts": str(r.get("timestamp", ""))}
+
+
+def philips_parear_fim(estado: dict, pin: str) -> bool:
+    assina = hmac.new(_PHILIPS_CHAVE, (estado["ts"] + str(pin)).encode(), hashlib.sha1).hexdigest()
+    corpo = {"auth": {"auth_AppId": "1", "pin": str(pin), "auth_timestamp": estado["ts"], "auth_signature": assina},
+             "device": _philips_dispositivo(estado["id"])}
+    st, _ = _philips_req(estado["ip"], "POST", "pair/grant", corpo, estado["id"], estado["chave"])
+    return st == 200
+
+
+def philips_cmd(ip: str, usuario: str, senha: str, caminho: str, corpo: dict) -> bool:
+    st, _ = _philips_req(ip, "POST", caminho, corpo, usuario, senha)
+    return st in (200, 204)
+
+
+def philips_energia(ip: str, usuario: str, senha: str, ligar: bool) -> bool:
+    return philips_cmd(ip, usuario, senha, "powerstate", {"powerstate": "On" if ligar else "Standby"}) or \
+        (not ligar and philips_cmd(ip, usuario, senha, "input/key", {"key": "Standby"}))
+
+
+def philips_ambilight(ip: str, usuario: str, senha: str, ligar=None, rgb=None, modo: str = "") -> bool:
+    ok = True
+    if ligar is not None:
+        ok = philips_cmd(ip, usuario, senha, "ambilight/power", {"power": "On" if ligar else "Off"})
+    if rgb:
+        ok = philips_cmd(ip, usuario, senha, "ambilight/mode", {"current": "manual"}) and \
+            philips_cmd(ip, usuario, senha, "ambilight/cached", {"r": rgb[0], "g": rgb[1], "b": rgb[2]})
+    elif modo:
+        estilos = {"video": ("FOLLOW_VIDEO", "STANDARD"), "audio": ("FOLLOW_AUDIO", "ENERGY_ADAPTIVE_BRIGHTNESS"),
+                   "relax": ("FOLLOW_COLOR", "HOT_LAVA")}
+        s, m = estilos.get(modo, estilos["video"])
+        ok = philips_cmd(ip, usuario, senha, "ambilight/currentconfiguration",
+                         {"styleName": s, "isExpert": False, "menuSetting": m})
+    return ok

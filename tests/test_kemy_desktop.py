@@ -1670,11 +1670,59 @@ class CasaTests(unittest.TestCase):
             api = self._api(d)
             api._tv_adb = um.Mock(return_value=(True, ""))
             api._casa_salvar([{"tipo": "philips-tv", "ip": "192.168.0.20", "nome": "TV Philips", "mac": "aa:bb:cc:dd:ee:ff"}])
+            api.save_settings = um.Mock()
+            self.assertTrue(api._maybe_casa("liga a tv"))     # ainda não confirmada: não usa
+            wol.assert_not_called()
+            self.assertTrue(api._maybe_casa("usar a tv 192.168.0.20"))
+            api.save_settings.assert_called_once()
             self.assertTrue(api._maybe_casa("liga a tv"))
             wol.assert_called_once_with("aa:bb:cc:dd:ee:ff")
             self.assertTrue(api._maybe_casa("desliga a tv"))
             api._tv_adb.assert_called_with(["shell", "input", "keyevent", "223"])
             self.assertEqual(api.env_vars["KEMY_TV_IP"], "192.168.0.20")
+
+    def test_philips_pareia_e_controla_ambilight(self):
+        import tempfile
+        cofre = {}
+
+        class Cofre:
+            def __init__(self, *_):
+                pass
+
+            def load(self):
+                return dict(cofre)
+
+            def update(self, v):
+                cofre.update(v)
+
+        with tempfile.TemporaryDirectory() as d, um.patch.object(K, "config_dir", return_value=Path(d)), \
+                um.patch.object(K, "CredentialVault", Cofre), \
+                um.patch.object(K.CASA, "philips_parear_inicio", return_value={"ip": "192.168.0.20", "id": "u1", "chave": "k1", "ts": "9"}), \
+                um.patch.object(K.CASA, "philips_parear_fim", return_value=True), \
+                um.patch.object(K.CASA, "philips_ambilight", return_value=True) as amb:
+            api = self._api(d)
+            api._casa_salvar([{"tipo": "philips-tv", "ip": "192.168.0.20", "nome": "TV Philips", "confirmada": True}])
+            self.assertTrue(api._maybe_casa("ambilight azul"))
+            amb.assert_not_called()                       # sem pareamento ainda
+            api._philips_parear()
+            self.assertTrue(api._maybe_casa("pin 4821"))
+            self.assertEqual(cofre["PHILIPS_TV_AUTH"], "192.168.0.20|u1|k1")
+            self.assertTrue(api._maybe_casa("ambilight azul"))
+            amb.assert_called_with("192.168.0.20", "u1", "k1", True, K.CASA.CORES["azul"], "")
+            self.assertTrue(api._maybe_casa("desliga o ambilight"))
+            self.assertEqual(amb.call_args[0][3], False)
+
+    def test_assinatura_pareamento_philips(self):
+        import hashlib, hmac
+        est = {"ip": "192.168.0.20", "id": "u1", "chave": "k1", "ts": "12345"}
+        with um.patch.object(K.CASA, "_philips_req", return_value=(200, {})) as req:
+            self.assertTrue(K.CASA.philips_parear_fim(est, "4821"))
+        corpo = req.call_args[0][3]
+        self.assertEqual(corpo["auth"]["auth_signature"],
+                         hmac.new(K.CASA._PHILIPS_CHAVE, b"123454821", hashlib.sha1).hexdigest())
+        self.assertEqual(req.call_args[0][4:], ("u1", "k1"))
+        with self.assertRaises(ValueError):
+            K.CASA._philips_req("8.8.8.8", "GET", "system")
 
     def test_sem_aparelhos_nao_rouba_conversa(self):
         import tempfile

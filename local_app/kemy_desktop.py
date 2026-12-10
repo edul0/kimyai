@@ -8497,7 +8497,7 @@ class WebApi:
     ]
     SECRET_KEYS = {"NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
                    "GITHUB_MODELS_TOKEN", "MISTRAL_API_KEY", "SAMBANOVA_API_KEY",
-                   "OPENROUTER_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "POLLINATIONS_API_KEY", "GMAIL_APP_PASSWORD", "TUYA_ACCESS_SECRET", "HOME_ASSISTANT_TOKEN", "PS5_CREDENCIAL", "HUE_BRIDGE_KEY", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
+                   "OPENROUTER_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "POLLINATIONS_API_KEY", "GMAIL_APP_PASSWORD", "TUYA_ACCESS_SECRET", "HOME_ASSISTANT_TOKEN", "PS5_CREDENCIAL", "HUE_BRIDGE_KEY", "PHILIPS_TV_AUTH", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
                    "SIEG_API_KEY", "NFE_API_KEY", "KEMY_ELEVENLABS_KEY", "GITHUB_MCP_TOKEN"}
 
     def get_settings(self) -> dict:
@@ -12688,6 +12688,32 @@ class WebApi:
             ip, chave = chave.split("|", 1)
         return (ip, chave) if ip and chave and self._ip_local(ip) else ("", "")
 
+    def _philips_cred(self) -> tuple:
+        """(ip, usuario, senha) do pareamento da TV Philips, só pra TV confirmada por você."""
+        try:
+            v = CredentialVault(config_dir() / "credentials.dpapi").load().get("PHILIPS_TV_AUTH", "")
+        except Exception:
+            v = ""
+        v = v or os.environ.get("PHILIPS_TV_AUTH", "")
+        partes = v.split("|")
+        if len(partes) != 3:
+            return ("", "", "")
+        ip = partes[0]
+        conf = any(d.get("tipo") == "philips-tv" and d.get("confirmada") and d.get("ip") == ip for d in self._casa_disp())
+        return tuple(partes) if conf and self._ip_local(ip) else ("", "", "")
+
+    def _philips_parear(self) -> None:
+        tv = next((d for d in self._casa_disp() if d.get("tipo") == "philips-tv" and d.get("confirmada")), None)
+        if not tv:
+            self._say_reply("Primeiro diga **procura dispositivos** e confirme qual é a sua TV.")
+            return
+        est = CASA.philips_parear_inicio(tv["ip"])
+        if not est:
+            self._say_reply("A TV não aceitou o pareamento. Ela precisa estar ligada (não em espera) e no mesmo Wi-Fi.")
+            return
+        self._philips_par = (time.time(), est)
+        self._say_reply("Apareceu um código na tela da TV. Me diga: **pin 1234** (com o número que aparecer).")
+
     def _casa_tuya(self):
         i, sg = os.environ.get("TUYA_ACCESS_ID", "").strip(), os.environ.get("TUYA_ACCESS_SECRET", "").strip()
         return CASA.Tuya(i, sg, os.environ.get("TUYA_REGIAO", "us").strip() or "us") if i and sg else None
@@ -12721,6 +12747,10 @@ class WebApi:
                     avisos.append(f"{nome}: {e}")
         # mantém apelidos que você deu
         apelidos = {(d.get("tipo"), d.get("ip"), d.get("id")): d.get("apelido") for d in antigos if d.get("apelido")}
+        conf = {d.get("ip") for d in antigos if d.get("confirmada")}
+        for d in achados:
+            if d.get("tipo") == "philips-tv" and d.get("ip") in conf:
+                d["confirmada"] = True
         for d in achados:
             a = apelidos.get((d.get("tipo"), d.get("ip"), d.get("id")))
             if a:
@@ -12789,9 +12819,10 @@ class WebApi:
         """Liga/desliga a TV pelo que existir: Roku/HA/Tuya, Philips (Wake-on-LAN + ADB), ou ADB já configurado."""
         tvs = self._casa_alvos("tv")
         ok = any(self._casa_cmd(d, ligar) for d in tvs if d.get("tipo") != "philips-tv")
-        for d in [d for d in tvs if d.get("tipo") == "philips-tv"]:
-            if not (self.env_vars.get("KEMY_TV_IP") or "").strip():
-                self.env_vars["KEMY_TV_IP"] = d["ip"]          # ADB usa a TV achada
+        ip_ph, us_ph, se_ph = self._philips_cred()
+        if not ok and ip_ph:
+            ok = CASA.philips_energia(ip_ph, us_ph, se_ph, ligar)
+        for d in [d for d in tvs if d.get("tipo") == "philips-tv" and d.get("confirmada")]:
             if not ok and ligar and d.get("mac"):
                 ok = CASA.wake_on_lan(d["mac"])
             if not ok and not ligar:
@@ -12828,6 +12859,9 @@ class WebApi:
             feito += [f"{n} luz(es) a 15% quente"] if n else []
             if self._casa_tv(True):
                 feito.append("TV ligada")
+            ip_ph, us_ph, se_ph = self._philips_cred()
+            if ip_ph and CASA.philips_ambilight(ip_ph, us_ph, se_ph, True, None, "video"):
+                feito.append("Ambilight seguindo o filme")
         elif cena == "gamer":
             if self._casa_tv(True):
                 feito.append("TV ligada")
@@ -12864,8 +12898,63 @@ class WebApi:
                     extra = "\n\nAchei uma ponte Philips Hue: aperte o botão dela e diga **parear hue**."
                 self._say_reply(f"Achei {len(achados)} aparelho(s):\n" + "\n".join(linhas[:30]) + extra +
                                 "\n\nAgora é só falar: *acende a luz*, *desliga a tv*, *modo cinema*…")
-                self._actions([("Modo cinema", "modo cinema"), ("Hora do jogo", "hora do jogo"), ("Apaga tudo", "apaga tudo")])
+                novas = [d for d in achados if d["tipo"] == "philips-tv" and self._ip_local(d["ip"])]
+                if novas:   # não confia sozinha no anúncio da rede: você confirma qual é a sua TV
+                    self._say_reply("Achei TV Philips. É essa a sua? Confirme no botão.")
+                    self._actions([(f"Usar {d['nome']}", f"usar a tv {d['ip']}") for d in novas[:3]])
+                else:
+                    self._actions([("Modo cinema", "modo cinema"), ("Hora do jogo", "hora do jogo"), ("Apaga tudo", "apaga tudo")])
             threading.Thread(target=_bg, daemon=True).start()
+            return True
+        m = re.fullmatch(r"usar (a )?tv (\d+ \d+ \d+ \d+)", t)
+        if m:
+            ip = m.group(2).replace(" ", ".")
+            lst = self._casa_disp()
+            alvo = next((d for d in lst if d.get("tipo") == "philips-tv" and d.get("ip") == ip), None)
+            if not alvo or not self._ip_local(ip):
+                self._say_reply("Não achei essa TV na lista. Diga **procura dispositivos** de novo.")
+                return True
+            alvo["confirmada"] = True
+            self._casa_salvar(lst)
+            self.save_settings({"KEMY_TV_IP": ip, "KEMY_TV_MAC": alvo.get("mac", "")})
+            self.env_vars["KEMY_TV_IP"] = ip
+            self._say_reply(f"Combinado: a TV é a {alvo['nome']} ({ip}). Agora vou parear pra controlar o Ambilight…")
+            threading.Thread(target=self._philips_parear, daemon=True).start()
+            return True
+        if re.fullmatch(r"(parear|pareia|conecta|conectar) (a |minha )?tv( philips)?|parear (o )?ambilight", t):
+            threading.Thread(target=self._philips_parear, daemon=True).start()
+            return True
+        m = re.fullmatch(r"(o )?(pin|codigo|code)( (e|eh|da tv))? (\d{4,8})", t)
+        par = getattr(self, "_philips_par", None)
+        if m and par and time.time() - par[0] < 300:
+            est = par[1]
+            if CASA.philips_parear_fim(est, m.group(5)):
+                CredentialVault(config_dir() / "credentials.dpapi").update(
+                    {"PHILIPS_TV_AUTH": f"{est['ip']}|{est['id']}|{est['chave']}"})
+                self._philips_par = None
+                self._say_reply("TV pareada! ✨ Agora: *liga o ambilight*, *ambilight azul*, *ambilight seguindo o vídeo*, "
+                                "*desliga a tv*.")
+                self._actions([("Ambilight roxo", "ambilight roxo"), ("Seguir o vídeo", "ambilight seguindo o video")])
+            else:
+                self._say_reply("O código não bateu. Diga **parear tv** pra gerar outro.")
+            return True
+        if re.search(r"\bambi ?light\b", t):
+            ip_ph, us_ph, se_ph = self._philips_cred()
+            if not ip_ph:
+                self._say_reply("Pra mexer no Ambilight preciso parear com a TV. Diga **parear tv** com ela ligada.")
+                return True
+            ligar = False if re.search(r"\b(desliga\w*|apag\w*|off)\b", t) else True if re.search(r"\b(liga\w*|acend\w*|on)\b", t) else None
+            cor = next((c for c in CASA.CORES if re.search(rf"\b{c}\b", t)), "")
+            modo = "video" if re.search(r"video|filme|jogo|tela", t) else "audio" if re.search(r"musica|som|audio", t) \
+                else "relax" if re.search(r"relax|calm|lava", t) else ""
+            if ligar is None and not cor and not modo:
+                ligar = True
+            ok = CASA.philips_ambilight(ip_ph, us_ph, se_ph, ligar if ligar is False or not (cor or modo) else True,
+                                        CASA.CORES.get(cor), modo)
+            oq = "desliguei o Ambilight" if ligar is False else f"Ambilight {cor}" if cor else \
+                f"Ambilight seguindo o {'vídeo' if modo == 'video' else 'som' if modo == 'audio' else 'modo relax'}" if modo \
+                else "liguei o Ambilight"
+            self._say_reply(f"Pronto, {oq}. 🌈" if ok else "A TV não respondeu. Ela está ligada e no mesmo Wi-Fi?")
             return True
         if re.fullmatch(r"(parear|pareia|conecta|conectar) (a )?(hue|philips hue|ponte hue)", t):
             pontes = [d for d in (self._casa_disp() or []) + CASA.hue_procurar()
