@@ -1610,6 +1610,55 @@ class GerarImagemTests(unittest.TestCase):
         self.assertTrue(any("Pronto" in t for r, t in msgs if r == "kemy"))
 
 
+class CasaTests(unittest.TestCase):
+    def test_entende_comandos(self):
+        C = K.CASA
+        self.assertEqual(C.entender("acende a luz do quarto em azul 40 por cento"),
+                         {"alvo": "luz", "ligar": True, "brilho": 40, "rgb": C.CORES["azul"], "onde": "quarto"})
+        self.assertEqual(C.entender("desliga a tv"), {"alvo": "tv", "ligar": False})
+        self.assertEqual(C.entender("liga o ps5"), {"alvo": "ps5", "ligar": True})
+        self.assertEqual(C.entender("luz da sala quente")["onde"], "sala")
+        self.assertEqual(C.entender("abre o console do chrome"), {})
+        self.assertEqual(C.entender("crie um site para advocacia"), {})
+
+    def _api(self, d):
+        api = K.WebApi.__new__(K.WebApi)
+        api.falas = []
+        api._say_reply = lambda t, *a, **k: api.falas.append(t)
+        api._actions = lambda *a, **k: None
+        api.env_vars = {}
+        return api
+
+    def test_roteia_luz_e_cena(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, um.patch.object(K, "config_dir", return_value=Path(d)), \
+                um.patch.object(K.CASA, "wiz_comando", return_value=True) as wiz, \
+                um.patch.object(K.CASA, "roku_tecla", return_value=True) as roku:
+            api = self._api(d)
+            api._casa_salvar([{"tipo": "wiz", "ip": "10.0.0.5", "nome": "Lâmpada Quarto"},
+                              {"tipo": "wiz", "ip": "10.0.0.6", "nome": "Lâmpada Sala"},
+                              {"tipo": "roku", "ip": "10.0.0.9", "nome": "TV"}])
+            self.assertTrue(api._maybe_casa("acende a luz do quarto em 40%"))
+            wiz.assert_called_once_with("10.0.0.5", True, 40, None, None)
+            self.assertTrue(api._maybe_casa("desliga a tv"))
+            roku.assert_called_with("10.0.0.9", "PowerOff")
+            wiz.reset_mock()
+            self.assertTrue(api._maybe_casa("modo cinema"))
+            self.assertEqual(wiz.call_count, 2)
+            self.assertFalse(api._maybe_casa("aumenta o volume da tv"))   # fica pro ADB
+            self.assertFalse(api._maybe_casa("qual a capital da franca"))
+
+    def test_sem_aparelhos_nao_rouba_conversa(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, um.patch.object(K, "config_dir", return_value=Path(d)), \
+                um.patch.dict(K.os.environ, {"KEMY_TV_IP": "", "KEMY_TV_MAC": ""}):
+            api = self._api(d)
+            self.assertFalse(api._maybe_casa("apaga tudo"))
+            self.assertFalse(api._maybe_casa("desliga a tv"))   # ADB continua tratando
+            self.assertTrue(api._maybe_casa("acende a luz"))      # explica como configurar
+            self.assertIn("procura dispositivos", api.falas[-1])
+
+
 class AutomacoesTests(unittest.TestCase):
     def test_entende_pedidos(self):
         KF = K.KF

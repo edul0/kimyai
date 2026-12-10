@@ -48,10 +48,12 @@ try:
     from runtime_services import CredentialVault, TaskStore, activity, migrate_env_secrets
     from professional_artifacts import build_docx, build_logo_kit, build_pdf, build_pptx, validate_artifact
     import kemy_ferramentas as KF
+    import kemy_casa as CASA
 except ImportError:  # importado como pacote em testes
     from local_app.runtime_services import CredentialVault, TaskStore, activity, migrate_env_secrets
     from local_app.professional_artifacts import build_docx, build_logo_kit, build_pdf, build_pptx, validate_artifact
     from local_app import kemy_ferramentas as KF
+    from local_app import kemy_casa as CASA
 
 if getattr(sys, "frozen", False):
     ROOT_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
@@ -8489,12 +8491,13 @@ class WebApi:
         "SUPABASE_URL", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
         "SIEG_API_KEY", "NFE_API_KEY",
         "KEMY_VOICE", "KEMY_ELEVENLABS_KEY", "KEMY_ELEVENLABS_VOICE",
-        "KEMY_TV_IP",
+        "KEMY_TV_IP", "KEMY_TV_MAC", "PS5_IP", "PS5_CREDENCIAL", "TUYA_ACCESS_ID", "TUYA_ACCESS_SECRET", "TUYA_REGIAO",
+        "HOME_ASSISTANT_URL", "HOME_ASSISTANT_TOKEN",
         "MC_HOST", "MC_PORT", "MC_USER", "MC_AUTH", "MC_VERSION",
     ]
     SECRET_KEYS = {"NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
                    "GITHUB_MODELS_TOKEN", "MISTRAL_API_KEY", "SAMBANOVA_API_KEY",
-                   "OPENROUTER_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "POLLINATIONS_API_KEY", "GMAIL_APP_PASSWORD", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
+                   "OPENROUTER_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "POLLINATIONS_API_KEY", "GMAIL_APP_PASSWORD", "TUYA_ACCESS_SECRET", "HOME_ASSISTANT_TOKEN", "PS5_CREDENCIAL", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
                    "SIEG_API_KEY", "NFE_API_KEY", "KEMY_ELEVENLABS_KEY", "GITHUB_MCP_TOKEN"}
 
     def get_settings(self) -> dict:
@@ -12639,6 +12642,283 @@ class WebApi:
         ok, _ = self._tv_adb(["shell", "input", "keyevent", code])
         return ok
 
+    # ------------------------------------------------------------ casa inteligente (estilo Alexa)
+    _CASA_PROCURA_RE = re.compile(r"(procura|busca|acha|encontra|configura|escaneia)r? (os |meus )?(dispositivos|aparelhos|lampadas|luzes)( da casa| de casa)?|configura(r)? (a )?casa")
+    _CASA_LISTA_RE = re.compile(r"(meus|quais) (dispositivos|aparelhos)( de casa| da casa)?|minha casa|casa inteligente")
+    _CENAS = {
+        "cinema": r"modo cinema|hora do filme|vamos ver (um )?filme",
+        "gamer": r"hora do jogo|modo gamer|bora jogar|vamos jogar( ps5| no ps5)?",
+        "dormir": r"modo dormir|apaga tudo|desliga tudo da casa|apaga todas as luzes",
+        "acender": r"acende tudo|liga todas as luzes|acende todas as luzes",
+    }
+
+    def _casa_arq(self) -> Path:
+        return config_dir() / "kemy_casa_disp.json"
+
+    def _casa_disp(self) -> list:
+        try:
+            return json.loads(self._casa_arq().read_text(encoding="utf-8"))
+        except Exception:
+            return []
+
+    def _casa_salvar(self, lista: list) -> None:
+        try:
+            self._casa_arq().write_text(json.dumps(lista, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _casa_tuya(self):
+        i, sg = os.environ.get("TUYA_ACCESS_ID", "").strip(), os.environ.get("TUYA_ACCESS_SECRET", "").strip()
+        return CASA.Tuya(i, sg, os.environ.get("TUYA_REGIAO", "us").strip() or "us") if i and sg else None
+
+    def _casa_ha(self):
+        u, tk = os.environ.get("HOME_ASSISTANT_URL", "").strip(), os.environ.get("HOME_ASSISTANT_TOKEN", "").strip()
+        return CASA.HomeAssistant(u, tk) if u and tk else None
+
+    def _casa_procurar(self) -> list:
+        """Varre a rede (e as contas Tuya/Home Assistant, se configuradas). Mantém a chave Hue já pareada."""
+        achados, avisos = [], []
+        for nome, fn in (("WiZ", CASA.wiz_procurar), ("Yeelight", CASA.yeelight_procurar), ("Roku", CASA.roku_procurar),
+                         ("PlayStation", CASA.ps5_procurar), ("Hue", CASA.hue_procurar)):
+            try:
+                achados += fn()
+            except Exception as e:
+                avisos.append(f"{nome}: {e}")
+        antigos = self._casa_disp()
+        chave_hue = next((d.get("chave") for d in antigos if d.get("tipo") == "hue" and d.get("chave")), "")
+        for b in [d for d in achados if d["tipo"] == "hue-bridge"]:
+            if chave_hue:
+                try:
+                    achados += CASA.hue_luzes(b["ip"], chave_hue)
+                except Exception:
+                    pass
+        for nome, cli, fn in (("Tuya", self._casa_tuya(), "dispositivos"), ("Home Assistant", self._casa_ha(), "entidades")):
+            if cli:
+                try:
+                    achados += getattr(cli, fn)()
+                except Exception as e:
+                    avisos.append(f"{nome}: {e}")
+        # mantém apelidos que você deu
+        apelidos = {(d.get("tipo"), d.get("ip"), d.get("id")): d.get("apelido") for d in antigos if d.get("apelido")}
+        for d in achados:
+            a = apelidos.get((d.get("tipo"), d.get("ip"), d.get("id")))
+            if a:
+                d["apelido"] = a
+        self._casa_salvar(achados)
+        return achados, avisos
+
+    @staticmethod
+    def _casa_classe(d: dict) -> str:
+        t = d.get("tipo")
+        if t in ("wiz", "yeelight", "hue"):
+            return "luz"
+        if t == "roku":
+            return "tv"
+        if t in ("ps5", "ps4"):
+            return "ps5"
+        if t == "tuya":
+            return d.get("classe", "outro")
+        if t == "ha":
+            dom = d.get("id", "").split(".")[0]
+            nm = (d.get("nome") or "").lower()
+            if dom == "light":
+                return "luz"
+            if dom == "media_player":
+                return "ps5" if re.search(r"playstation|ps5|ps4", nm) else "tv"
+            if dom == "switch":
+                return "ps5" if re.search(r"playstation|ps5", nm) else "tomada"
+        return "outro"
+
+    def _casa_alvos(self, alvo: str, onde: str = "") -> list:
+        lista = [d for d in self._casa_disp() if self._casa_classe(d) == alvo]
+        if onde:
+            o = self._norm(onde)
+            filtrados = [d for d in lista if o in self._norm((d.get("apelido") or "") + " " + (d.get("nome") or ""))]
+            return filtrados
+        return lista
+
+    def _casa_cmd(self, d: dict, ligar=None, brilho=None, rgb=None, temp=None) -> bool:
+        t = d.get("tipo")
+        try:
+            if t == "wiz":
+                return CASA.wiz_comando(d["ip"], ligar, brilho, rgb, temp)
+            if t == "yeelight":
+                return CASA.yeelight_comando(d["ip"], ligar, brilho, rgb, temp)
+            if t == "hue":
+                return CASA.hue_comando(d["ip"], d.get("chave", ""), d["id"], ligar, brilho, rgb, temp)
+            if t == "roku":
+                return CASA.roku_tecla(d["ip"], "PowerOn" if ligar else "PowerOff") if ligar is not None else False
+            if t == "tuya":
+                cli = self._casa_tuya()
+                return bool(cli and cli.comando(d["id"], d.get("classe", ""), ligar, brilho, rgb, temp))
+            if t == "ha":
+                cli = self._casa_ha()
+                return bool(cli and cli.comando(d["id"], ligar, brilho, rgb, temp))
+            if t in ("ps5", "ps4") and ligar:
+                return CASA.ps5_acordar(d.get("ip") or os.environ.get("PS5_IP", ""), os.environ.get("PS5_CREDENCIAL", ""))
+        except Exception:
+            return False
+        return False
+
+    def _casa_tv(self, ligar: bool) -> bool:
+        """Liga/desliga a TV pelo que existir: Roku/HA/Tuya, Wake-on-LAN, ou ADB (já configurado)."""
+        ok = any(self._casa_cmd(d, ligar) for d in self._casa_alvos("tv"))
+        if not ok and ligar and os.environ.get("KEMY_TV_MAC", "").strip():
+            ok = CASA.wake_on_lan(os.environ["KEMY_TV_MAC"])
+        if not ok and (self.env_vars.get("KEMY_TV_IP") or "").strip():
+            ok, _ = self._tv_adb(["shell", "input", "keyevent", "224" if ligar else "223"])
+        return bool(ok)
+
+    def _casa_ps5(self, ligar: bool) -> tuple:
+        """(ok, como). Tenta Home Assistant, depois credencial de Remote Play, depois HDMI pela TV."""
+        for d in self._casa_alvos("ps5"):
+            if d.get("tipo") == "ha" and self._casa_cmd(d, ligar):
+                return True, "pelo Home Assistant"
+        if ligar and os.environ.get("PS5_CREDENCIAL", "").strip():
+            ip = os.environ.get("PS5_IP", "").strip() or next((d.get("ip") for d in self._casa_alvos("ps5") if d.get("ip")), "")
+            if ip and CASA.ps5_acordar(ip, os.environ["PS5_CREDENCIAL"]):
+                return True, "pela rede"
+        if self._casa_tv(ligar):
+            return True, "pela TV (HDMI)"
+        return False, ""
+
+    _CASA_COMO = ("Ainda não achei nenhum aparelho seu. Diga **procura dispositivos** com eles ligados no mesmo Wi-Fi do PC.\n"
+                  "Funciona direto na rede: lâmpadas **WiZ**, **Yeelight**, **Philips Hue** e TVs **Roku**.\n"
+                  "Para Smart Life/Tuya (Positivo, Intelbras, Nova Digital…) coloque em ⚙ `TUYA_ACCESS_ID`, "
+                  "`TUYA_ACCESS_SECRET` e `TUYA_REGIAO`. Com **Home Assistant**, `HOME_ASSISTANT_URL` e `HOME_ASSISTANT_TOKEN`.")
+
+    def _casa_cena(self, cena: str) -> str:
+        luzes = self._casa_alvos("luz")
+        feito = []
+        if cena == "cinema":
+            n = sum(self._casa_cmd(d, True, 15, None, 2700) for d in luzes)
+            feito += [f"{n} luz(es) a 15% quente"] if n else []
+            if self._casa_tv(True):
+                feito.append("TV ligada")
+        elif cena == "gamer":
+            if self._casa_tv(True):
+                feito.append("TV ligada")
+            ok, como = self._casa_ps5(True)
+            if ok:
+                feito.append(f"PS5 ligando {como}")
+            n = sum(self._casa_cmd(d, True, 30, (138, 43, 226)) for d in luzes)
+            feito += [f"{n} luz(es) roxa(s) a 30%"] if n else []
+        elif cena == "dormir":
+            n = sum(self._casa_cmd(d, False) for d in luzes + self._casa_alvos("tomada"))
+            feito += [f"{n} aparelho(s) desligado(s)"] if n else []
+            if self._casa_tv(False):
+                feito.append("TV desligada")
+        elif cena == "acender":
+            n = sum(self._casa_cmd(d, True, 100) for d in luzes)
+            feito += [f"{n} luz(es) acesa(s)"] if n else []
+        return ", ".join(feito)
+
+    def _maybe_casa(self, text: str) -> bool:
+        t = self._norm((text or "").replace("%", " por cento "))
+        if not t or len(t) > 160:
+            return False
+        if self._CASA_PROCURA_RE.search(t):
+            self._say_reply("Procurando aparelhos na sua rede… 🔎")
+
+            def _bg():
+                achados, avisos = self._casa_procurar()
+                if not achados:
+                    self._say_reply(self._CASA_COMO + ("\n\n" + "\n".join(avisos) if avisos else ""))
+                    return
+                linhas = [f"{i}. {d.get('apelido') or d.get('nome')} — {self._casa_classe(d)}" for i, d in enumerate(achados, 1)]
+                extra = ""
+                if any(d["tipo"] == "hue-bridge" for d in achados) and not any(d["tipo"] == "hue" for d in achados):
+                    extra = "\n\nAchei uma ponte Philips Hue: aperte o botão dela e diga **parear hue**."
+                self._say_reply(f"Achei {len(achados)} aparelho(s):\n" + "\n".join(linhas[:30]) + extra +
+                                "\n\nAgora é só falar: *acende a luz*, *desliga a tv*, *modo cinema*…")
+                self._actions([("Modo cinema", "modo cinema"), ("Hora do jogo", "hora do jogo"), ("Apaga tudo", "apaga tudo")])
+            threading.Thread(target=_bg, daemon=True).start()
+            return True
+        if re.fullmatch(r"(parear|pareia|conecta|conectar) (a )?(hue|philips hue|ponte hue)", t):
+            pontes = [d for d in self._casa_disp() if d.get("tipo") == "hue-bridge"] or CASA.hue_procurar()
+            if not pontes:
+                self._say_reply("Não achei ponte Hue na rede. Ela precisa estar ligada no mesmo Wi-Fi.")
+                return True
+            chave = CASA.hue_parear(pontes[0]["ip"])
+            if not chave:
+                self._say_reply("A ponte não aceitou. Aperte o botão redondo dela e diga **parear hue** em até 30 segundos.")
+                return True
+            lst = [d for d in self._casa_disp() if d.get("tipo") != "hue"] + CASA.hue_luzes(pontes[0]["ip"], chave)
+            self._casa_salvar(lst)
+            self._say_reply(f"Hue pareada! {sum(1 for d in lst if d.get('tipo') == 'hue')} luz(es) prontas. 💡")
+            return True
+        if self._CASA_LISTA_RE.fullmatch(t) or re.fullmatch(r"(quais|meus) (dispositivos|aparelhos)", t):
+            lst = self._casa_disp()
+            if not lst:
+                self._say_reply(self._CASA_COMO)
+            else:
+                self._say_reply("Seus aparelhos:\n" + "\n".join(
+                    f"{i}. {d.get('apelido') or d.get('nome')} — {self._casa_classe(d)}" for i, d in enumerate(lst, 1)))
+                self._actions([("Procurar de novo", "procura dispositivos")])
+            return True
+        for cena, rx in self._CENAS.items():
+            if re.fullmatch(rf"(ativa |liga |coloca )?(o )?({rx})", t):
+                if not self._casa_disp() and not os.environ.get("KEMY_TV_IP") and not os.environ.get("KEMY_TV_MAC"):
+                    if not t.startswith("modo"):
+                        return False
+                    self._say_reply(self._CASA_COMO)
+                    return True
+                feito = self._casa_cena(cena)
+                self._say_reply((f"Pronto: {feito}. ✨" if feito else
+                                 "Tentei, mas nenhum aparelho respondeu. Eles estão ligados na tomada e no mesmo Wi-Fi?"))
+                return True
+        p = CASA.entender(t)
+        if not p:
+            return False
+        alvo, ligar = p["alvo"], p.get("ligar")
+        if alvo == "ps5":
+            if ligar is None or re.search(r"\b(como esta|status|ta ligad|esta ligad)", t):
+                achou = CASA.ps5_procurar(os.environ.get("PS5_IP", "").strip())
+                self._say_reply(f"{achou[0]['nome']} está {achou[0]['estado']}. 🎮" if achou else
+                                "Não achei o PlayStation na rede (desligado da tomada ou em outra rede).")
+                return True
+            ok, como = self._casa_ps5(ligar)
+            if ok:
+                self._say_reply(f"{'Ligando' if ligar else 'Desligando'} o PS5 {como}. 🎮")
+            else:
+                self._say_reply("Não consegui mexer no PS5 direto. O jeito mais fácil: no PS5 vá em Configurações › Sistema › "
+                                "HDMI e ligue **Ativar Link de Dispositivo HDMI**. Aí, quando eu ligar/desligar a TV, o PS5 vai junto.\n"
+                                "Se usar Home Assistant, cadastre ele lá que eu controlo por lá.")
+            return True
+        if alvo == "tv":
+            if ligar is None:
+                return False   # volume, canais etc. ficam com o controle via ADB
+            if not self._casa_alvos("tv") and not os.environ.get("KEMY_TV_MAC", "").strip():
+                return False   # sem Roku/HA/WOL: deixa o ADB tentar
+            ok = self._casa_tv(ligar)
+            self._say_reply((f"TV {'ligada' if ligar else 'desligada'}. 📺") if ok else
+                            "A TV não respondeu. Ela está no mesmo Wi-Fi? (pra ligar de desligada, a TV precisa "
+                            "do 'ligar pela rede' ativado)")
+            return True
+        alvos = self._casa_alvos(alvo, p.get("onde", ""))
+        if not alvos:
+            if p.get("onde") and self._casa_alvos(alvo):
+                self._say_reply(f"Não achei {alvo} com o nome “{p['onde']}”. Diga **meus dispositivos** pra ver os nomes.")
+            elif not self._casa_disp():
+                self._say_reply(self._CASA_COMO)
+            else:
+                return False
+            return True
+        n = sum(self._casa_cmd(d, ligar, p.get("brilho"), p.get("rgb"), p.get("temp")) for d in alvos)
+        if not n:
+            self._say_reply("Nenhum aparelho respondeu. Confere se estão ligados na tomada e no mesmo Wi-Fi do PC.")
+            return True
+        oq = "luz" if alvo == "luz" else "aparelho"
+        acao = "apaguei" if ligar is False else "acendi" if (ligar and alvo == "luz") else "liguei" if ligar else "ajustei"
+        det = []
+        if p.get("brilho") is not None:
+            det.append(f"{p['brilho']}%")
+        cor = next((c for c, v in CASA.CORES.items() if v == p.get("rgb")), "")
+        if cor:
+            det.append(cor)
+        self._say_reply(f"Pronto, {acao} {n} {oq}{'s' if n > 1 else ''}" + (f" ({', '.join(det)})" if det else "") + ". 💡")
+        return True
+
     def _maybe_tv(self, text: str) -> bool:
         """Comandos de TV (precisa citar 'tv'/'televisao' pra nao confundir com o volume do PC)."""
         low = (text or "").strip().lower()
@@ -15273,6 +15553,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         if self._maybe_reminder(text):   # relógio/lembrete/timer/agenda (Jarvis)
             return
         if self._maybe_briefing(text):   # "bom dia / meu dia / resumo" → briefing proativo
+            return
+        if self._maybe_casa(text):   # luz, TV, PS5, cenas (estilo Alexa)
             return
         if self._maybe_tv(text):   # controle da TV (Android TV via ADB)
             return
