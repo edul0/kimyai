@@ -7926,6 +7926,45 @@ def start_obs_server(api, port: int = 8777) -> int | None:
     return None
 
 
+_IMG_SOB_DEMANDA = {"lock": threading.Lock(), "fazendo": {}, "hora": [], "max_hora": 60}
+
+
+def imagem_sob_demanda(prompt: str, w: int, h: int) -> Path | None:
+    """Gera (uma vez) e guarda em cache a imagem pedida pelo site no navegador. Fila única, no máximo
+    60 imagens novas por hora (pra nenhuma página gastar sua cota do gerador)."""
+    prompt = re.sub(r"\s+", " ", (prompt or "")).strip()[:500]
+    if len(prompt) < 3:
+        return None
+    w, h = max(64, min(int(w or 1024), 1920)), max(64, min(int(h or 1024), 1920))
+    chave = hashlib.sha1(f"{prompt.lower()}|{w}x{h}".encode()).hexdigest()
+    pasta = config_dir() / "img_cache"
+    arq = pasta / f"{chave}.jpg"
+    if arq.exists():
+        return arq
+    st = _IMG_SOB_DEMANDA
+    with st["lock"]:
+        ev = st["fazendo"].get(chave)
+        dono = ev is None
+        if dono:
+            agora = time.time()
+            st["hora"] = [t for t in st["hora"] if agora - t < 3600]
+            if len(st["hora"]) >= st["max_hora"]:
+                return None
+            st["hora"].append(agora)
+            ev = st["fazendo"][chave] = threading.Event()
+    if not dono:
+        ev.wait(600)
+        return arq if arq.exists() else None
+    try:
+        pasta.mkdir(parents=True, exist_ok=True)
+        ok = download_image(prompt, arq, f"{w}x{h}")
+        return arq if ok and arq.exists() else None
+    finally:
+        with st["lock"]:
+            st["fazendo"].pop(chave, None)
+        ev.set()
+
+
 def start_preview_server(api, port: int = 8799) -> int | None:
     """Servidor estatico local pro PREVIEW. Serve a pasta do projeto atual (api._preview_dir)
     por http://127.0.0.1:PORT — faz fetch/modulos/caminhos/JSON funcionarem (file:// quebra)."""
@@ -7975,6 +8014,24 @@ def start_preview_server(api, port: int = 8799) -> int | None:
 
         def do_GET(self):
             p = self.path.split("?")[0]
+            if p == "/_kemy_img":   # imagem pedida pelo site (endereço antigo do Pollinations guardado no navegador)
+                ref = self.headers.get("Referer", "") or self.headers.get("Origin", "")
+                if not re.match(r"https?://(127\.0\.0\.1|localhost)(:\d+)?/", ref):
+                    self.send_response(403); self.end_headers(); return
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                try:
+                    arq = imagem_sob_demanda(q.get("p", [""])[0], int(q.get("w", ["1024"])[0]), int(q.get("h", ["1024"])[0]))
+                except Exception:
+                    arq = None
+                if not arq:
+                    self.send_response(503); self.end_headers(); return
+                body = arq.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             # injeta o capturador de erro nos HTML servidos
             if p.endswith("/") or p.endswith(".html") or p.endswith(".htm"):
                 fp = self.translate_path(self.path)
@@ -19781,7 +19838,9 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         except Exception:
             reg = {}
         if not urls:
-            if any(not v.get("ok") for v in reg.values()):
+            if reg:
+                self._imgs_mapa(base, reg)
+            if any(not v.get("ok") for v in reg.values() if isinstance(v, dict)):
                 self._imgs_completar(base)
             return
         node = (base / "package.json").exists()
@@ -19817,7 +19876,23 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             reg_arq.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
         except Exception:
             pass
+        self._imgs_mapa(base, reg)
         self._imgs_completar(base)
+
+    def _imgs_mapa(self, base: Path, reg: dict) -> None:
+        """kemy-imagens.json ao lado do kemy-contraste.js: pedido da imagem -> arquivo local.
+        O navegador usa isso pra trocar endereços antigos do Pollinations (até os guardados no localStorage)."""
+        mapa = {}
+        for k, v in reg.items():
+            if isinstance(v, dict) and isinstance(v.get("prompt"), str) and re.fullmatch(r"(?:public/)?assets/img\d{1,4}\.jpg", str(k)):
+                chave = re.sub(r"\s+", " ", v["prompt"].lower()).strip()
+                mapa[chave] = str(k).removeprefix("public/")
+        pasta = base / "public" if (base / "package.json").exists() else base
+        try:
+            pasta.mkdir(exist_ok=True)
+            (pasta / "kemy-imagens.json").write_text(json.dumps(mapa, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
 
     def _imgs_completar(self, base: Path) -> None:
         """Gera, em segundo plano, as imagens que ainda estão com o fundo de reserva."""

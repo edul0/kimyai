@@ -2,16 +2,43 @@
    por exemplo quando a imagem de fundo não carregou), escurece o fundo da seção ou troca a cor do texto. */
 (function () {
   if (window.__kemyContraste) return; window.__kemyContraste = 1;
-  // imagem ao vivo do Pollinations (URL montada no código, que a Kemy não consegue salvar): sem chave ela
-  // vira a tela "Free limit reached". Troca por um degradê suave em vez de mostrar o aviso.
-  var DEG = "linear-gradient(135deg,#3a3346,#5b4d6b)";
-  function semPollinations() {
-    Array.prototype.forEach.call(document.querySelectorAll("img[src*='pollinations.ai']"), function (im) {
-      im.removeAttribute("srcset"); im.src = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
-      im.style.background = DEG; im.style.objectFit = "cover"; });
-    Array.prototype.forEach.call(document.querySelectorAll("[style*='pollinations.ai']"), function (el) {
-      el.style.backgroundImage = DEG; });
+  // imagem ao vivo do Pollinations (sem chave vira a tela "Free limit reached"): troca pela imagem que a Kemy
+  // gerou e salvou no projeto (kemy-imagens.json: pedido -> arquivo). Também conserta os endereços antigos
+  // guardados no navegador (localStorage), ex.: produtos cadastrados no painel da loja.
+  var DEG = "linear-gradient(135deg,#3a3346,#5b4d6b)", MAPA = null,
+    BASE = (document.currentScript && document.currentScript.src) || location.href,
+    POL = /https:\/\/(?:image\.pollinations\.ai\/prompt|gen\.pollinations\.ai\/image)\/[^\s"'`)<>\\]+/g;
+  function chaveDe(u) { var m = String(u).match(/\/(?:prompt|image)\/([^?]+)/); if (!m) return "";
+    try { return decodeURIComponent(m[1]).toLowerCase().replace(/\s+/g, " ").trim(); } catch (e) { return ""; } }
+  // sem arquivo salvo: pede à própria Kemy (servidor local), que gera uma vez e guarda em cache
+  var NA_KEMY = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+  function kemyDe(u) { var k = chaveDe(u); if (!k || !NA_KEMY) return "";
+    var w = (String(u).match(/width=(\d+)/) || [0, 1024])[1], h = (String(u).match(/height=(\d+)/) || [0, 1024])[1];
+    return (location.port === "8799" ? "" : "http://127.0.0.1:8799") + "/_kemy_img?p=" + encodeURIComponent(k) + "&w=" + w + "&h=" + h; }
+  function localDe(u) { var k = chaveDe(u); return MAPA && k && MAPA[k] ? new URL(MAPA[k], BASE).href : ""; }
+  function arrumaStorage() {
+    try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i), v = localStorage.getItem(k);
+      if (!v || v.indexOf("pollinations.ai") < 0) continue;
+      var n = v.replace(POL, function (u) { var l = localDe(u); return l ? new URL(l).pathname : u; }); if (n !== v) localStorage.setItem(k, n); } } catch (e) {}
   }
+  function semPollinations() {
+    if (!MAPA) return;
+    Array.prototype.forEach.call(document.querySelectorAll("img[src*='pollinations.ai']"), function (im) {
+      var l = localDe(im.getAttribute("src")); im.removeAttribute("srcset");
+      if (l) { im.src = l; return; }
+      var orig = im.getAttribute("src"), kk = kemyDe(orig);
+      im.style.background = DEG; im.style.objectFit = "cover";
+      im.src = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+      if (kk) { var t = new Image(); t.onload = function () { im.src = kk; }; t.src = kk; } });
+    Array.prototype.forEach.call(document.querySelectorAll("[style*='pollinations.ai']"), function (el) {
+      var u = (el.getAttribute("style").match(POL) || [""])[0], l = localDe(u), kk = l ? "" : kemyDe(u);
+      el.style.backgroundImage = l ? "url('" + l + "')" : DEG;
+      if (kk) { var t = new Image(); t.onload = function () { el.style.backgroundImage = "url('" + kk + "')"; }; t.src = kk; } });
+  }
+  try { fetch(new URL("kemy-imagens.json", BASE).href, { cache: "no-store" })
+    .then(function (r) { return r.ok ? r.json() : {}; })
+    .then(function (j) { MAPA = j || {}; arrumaStorage(); semPollinations(); })
+    .catch(function () { MAPA = {}; semPollinations(); }); } catch (e) { MAPA = {}; }
   var ESCURO = "#0b1220", ruins = {}, testadas = {};
   function rgb(c) { var m = (c || "").match(/[\d.]+/g); if (!m || m.length < 3) return null;
     var a = m.length > 3 ? +m[3] : 1; return a < 0.35 ? null : [+m[0], +m[1], +m[2]]; }

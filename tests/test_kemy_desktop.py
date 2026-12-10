@@ -1894,6 +1894,23 @@ class SiteConsertoTests(unittest.TestCase):
             self.assertEqual(gerados, [])
             self.assertIn("<img", (base / "index.html").read_text(encoding="utf-8"))
 
+    def test_imagem_sob_demanda_cache_e_limite(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, um.patch.object(K, "config_dir", return_value=Path(d)):
+            chamadas = []
+
+            def falso(prompt, dest, size="1024x1024"):
+                chamadas.append(prompt)
+                Path(dest).write_bytes(b"JPG")
+                return True
+            with um.patch.object(K, "download_image", side_effect=falso), \
+                    um.patch.dict(K._IMG_SOB_DEMANDA, {"hora": [], "max_hora": 2}):
+                a = K.imagem_sob_demanda("coconut candy", 400, 300)
+                self.assertEqual(K.imagem_sob_demanda("Coconut  candy", 400, 300), a)   # cache
+                self.assertEqual(chamadas, ["coconut candy"])
+                self.assertIsNotNone(K.imagem_sob_demanda("cake two", 400, 300))
+                self.assertIsNone(K.imagem_sob_demanda("cake three", 400, 300))          # limite por hora
+
     def test_guarda_contraste_em_html(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
