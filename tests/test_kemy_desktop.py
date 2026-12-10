@@ -1880,6 +1880,19 @@ class SiteConsertoTests(unittest.TestCase):
             self.assertEqual((base / "assets" / "img1.jpg").read_bytes(), b"IMG")
             reg = json.loads((base / "_kemy_imagens.json").read_text(encoding="utf-8"))
             self.assertTrue(reg["assets/img1.jpg"]["ok"])
+            # registro adulterado não escreve fora do lugar
+            reg["../../fora.jpg"] = {"prompt": "x", "size": "10x10", "ok": False}
+            reg["index.html"] = {"prompt": "x", "size": "10x10", "ok": False}
+            (base / "_kemy_imagens.json").write_text(json.dumps(reg), encoding="utf-8")
+            gerados.clear()
+            with um.patch.object(K, "download_image", side_effect=falso):
+                api._imgs_completar(base)
+                for _ in range(50):
+                    if getattr(api, "_imgs_rodando", None) is None:
+                        break
+                    time.sleep(0.05)
+            self.assertEqual(gerados, [])
+            self.assertIn("<img", (base / "index.html").read_text(encoding="utf-8"))
 
     def test_guarda_contraste_em_html(self):
         import tempfile

@@ -19831,7 +19831,10 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 reg = json.loads(reg_arq.read_text(encoding="utf-8"))
             except Exception:
                 reg = {}
-            pend = [k for k, v in reg.items() if not v.get("ok")]
+            # o registro mora na pasta do projeto (pode vir de fora): só aceita assets/imgN.jpg ou public/assets/imgN.jpg
+            pend = [k for k, v in reg.items() if not v.get("ok") and isinstance(v, dict)
+                    and re.fullmatch(r"(?:public/)?assets/img\d{1,4}\.jpg", str(k))
+                    and isinstance(v.get("prompt"), str)]
             if not pend:
                 self._imgs_rodando = None
                 return
@@ -19846,7 +19849,11 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 if getattr(self, "_quitting", False):
                     break
                 v = reg[k]
-                destino = base / k
+                destino = (base / k).resolve()
+                if not destino.is_relative_to(base.resolve()) or destino.is_symlink():
+                    continue
+                if not re.fullmatch(r"\d+x\d+", str(v.get("size", "1200x800"))):
+                    v["size"] = "1200x800"
                 tmp = destino.with_name(destino.stem + ".novo" + destino.suffix)
                 if download_image(v["prompt"], tmp, v.get("size", "1200x800")):
                     try:
