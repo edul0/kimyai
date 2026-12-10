@@ -1700,9 +1700,20 @@ def _baixar(url: str, headers: dict | None = None, data: bytes | None = None, ti
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, resp.read()
     except urllib.error.HTTPError as e:
-        return e.code, b""
+        try:
+            return e.code, e.read()[:4000]
+        except Exception:
+            return e.code, b""
     except Exception:
         return 0, b""
+
+
+def _log_img(msg: str) -> None:
+    try:
+        import logging
+        logging.getLogger("kemy.imagem").warning(msg)
+    except Exception:
+        pass
 
 
 def _img_cloudflare(prompt: str, w: int, h: int) -> bytes:
@@ -1713,11 +1724,15 @@ def _img_cloudflare(prompt: str, w: int, h: int) -> bytes:
     corpo = json.dumps({"prompt": prompt[:2000], "steps": 8, "seed": random.randint(1, 2 ** 31)}).encode()
     st, raw = _baixar(url, {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, corpo)
     if st != 200:
+        _log_img(f"Cloudflare Flux falhou: HTTP {st} {raw[:300]!r}")
         return b""
     try:
         return base64.b64decode(json.loads(raw.decode("utf-8")).get("result", {}).get("image") or "")
     except Exception:
         return b""
+
+
+_POL_ULTIMO = 0.0
 
 
 def _img_pollinations(prompt: str, w: int, h: int, chave: str = "") -> bytes:
@@ -1729,14 +1744,23 @@ def _img_pollinations(prompt: str, w: int, h: int, chave: str = "") -> bytes:
         return raw if st == 200 else b""
     url = (f"https://image.pollinations.ai/prompt/{urllib.parse.quote(prompt[:500])}"
            f"?width={w}&height={h}&nologo=true&enhance=true&model=flux&seed={seed}")
-    with _IMG_LOCK:   # um de cada vez: sem chave, o 3º pedido seguido leva 503 "retry after 10s"
-        for tentativa in range(3):
+    global _POL_ULTIMO
+    with _IMG_LOCK:   # sem chave o limite é 1 imagem a cada 45 s por IP: espera a vez em vez de falhar
+        for tentativa in range(4):
+            espera = _POL_ULTIMO + 46 - time.time()
+            if espera > 0:
+                time.sleep(min(espera, 50))
             st, raw = _baixar(url)
-            if st == 200 and raw:
+            _POL_ULTIMO = time.time()
+            if st == 200 and raw and not raw[:1] in (b"{", b"<"):
                 return raw
-            if st not in (429, 503, 0):
+            if st not in (402, 429, 503, 0):
+                _log_img(f"Pollinations grátis: HTTP {st} {raw[:200]!r}")
                 return b""
-            time.sleep(6 + tentativa * 6)
+            m = re.search(rb"[Rr]etry after (\d+)", raw or b"")
+            if m:
+                _POL_ULTIMO = time.time() - 46 + int(m.group(1)) + 1
+    _log_img("Pollinations grátis: desisti depois de 4 tentativas (limite por IP)")
     return b""
 
 
@@ -2559,6 +2583,8 @@ SYSTEM_PROMPT = (
     "designer senior.\n"
     "10) IMAGENS sempre CONTEXTUAIS, ligadas ao tema do site. Use o gerador gratuito "
     "(sem chave) https://image.pollinations.ai/prompt/<DESCRICAO>?width=1200&height=800&nologo=true "
+    "(SEMPRE a URL inteira escrita literalmente no código, uma por imagem; NUNCA monte a URL com função, "
+    "template ${...} ou concatenação, senão a Kemy não consegue salvar a imagem no projeto) "
     "onde <DESCRICAO> descreve a imagem em INGLES e url-encoded (espaco = %20), ex.: "
     "modern%20barbershop%20interior , man%20getting%20a%20haircut , barber%20cutting%20beard . "
     "Varie &seed=1, &seed=2, &seed=3 para imagens diferentes. Ajuste width/height ao uso (card "
@@ -13750,6 +13776,24 @@ class WebApi:
 
     def _maybe_rodar_site(self, text: str) -> bool:
         t = self._norm(text)
+        if re.fullmatch(r"(refaz|refaca|gera|gere|arruma|conserta)r? (de novo )?(as )?imagens( do site| do projeto)?( de novo)?", t):
+            it = self._cur()
+            base = Path(it["project"]) if it and it.get("project") else None
+            if not base or not base.is_dir():
+                return False
+            reg_arq = self._imgs_registro(base)
+            try:
+                reg = json.loads(reg_arq.read_text(encoding="utf-8"))
+            except Exception:
+                reg = {}
+            if reg and all(v.get("ok") for v in reg.values()):
+                for v in reg.values():
+                    v["ok"] = False
+                reg_arq.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
+            threading.Thread(target=self._localizar_imgs, args=(base,), daemon=True).start()
+            if not reg:
+                self._say_reply("Vou procurar as imagens do site e gerar as que faltam. 🖼")
+            return True
         if len(t) <= 90 and self._LER_PASTA_RE.fullmatch(t) and not re.search(r"\b(roda|rode|execut|sob|subir|inici)", t):
             it = self._cur()
             base = Path(it["project"]) if it else None
@@ -19700,17 +19744,23 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             return True
         return False
 
+    _IMG_PULA_TXT = {"node_modules", ".next", "dist", "build", ".git", "out", ".vercel"}
+
+    def _imgs_registro(self, base: Path) -> Path:
+        return base / "_kemy_imagens.json"
+
     def _localizar_imgs(self, base: Path) -> None:
-        """Gera as imagens citadas por URL do Pollinations (em qualquer arquivo do projeto, inclusive
-        Next/React) e troca por arquivos locais. O site nunca depende do gerador ao vivo, que fica
-        cheio e devolve a imagem 'Busy right now'. Se uma imagem não sair, entra um fundo escuro local
-        (o texto branco por cima continua legível)."""
+        """Troca as URLs do Pollinations do projeto (HTML, CSS, Next/React…) por arquivos locais.
+        O site nunca depende do gerador ao vivo (que devolve 'Free limit reached'/'Busy').
+        Primeiro entra um fundo de reserva na hora; depois as imagens de verdade são geradas uma a uma
+        em segundo plano e sobrescrevem o arquivo. O pedido de cada imagem fica salvo em _kemy_imagens.json
+        pra dar pra refazer depois ('refaz as imagens do site')."""
         alvos = []
         for f in base.rglob("*"):
             if len(alvos) >= 400:
                 break
             if f.is_file() and f.suffix.lower() in self._IMG_EXTS and \
-                    not any(p in self._IMG_PULA for p in f.relative_to(base).parts[:-1]):
+                    not any(p in self._IMG_PULA_TXT for p in f.relative_to(base).parts[:-1]):
                 alvos.append(f)
         conteudos: dict[Path, str] = {}
         urls: list[str] = []
@@ -19719,20 +19769,26 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 txt = f.read_text(encoding="utf-8")
             except Exception:
                 continue
-            achadas = self._IMG_URL_RE.findall(txt)
+            achadas = [u for u in self._IMG_URL_RE.findall(txt) if "${" not in u and "{" not in u and "+" not in u[-2:]]
             if achadas:
                 conteudos[f] = txt
                 for u in achadas:
                     if u not in urls:
                         urls.append(u)
+        reg_arq = self._imgs_registro(base)
+        try:
+            reg = json.loads(reg_arq.read_text(encoding="utf-8"))
+        except Exception:
+            reg = {}
         if not urls:
+            if any(not v.get("ok") for v in reg.values()):
+                self._imgs_completar(base)
             return
         node = (base / "package.json").exists()
         pasta = (base / "public" / "assets") if node else (base / "assets")
-        self._msg("sys", f"🖼 Gerando {len(urls)} imagem(ns) do site e salvando no projeto…", store=False)
+        n0 = len(reg)
         mapa: dict[str, Path] = {}
-        falhas = 0
-        for i, u in enumerate(urls[:20], 1):
+        for k, u in enumerate(urls[:20], 1):
             prompt, size = "", "1200x800"
             m = re.search(r"/(?:prompt|image)/([^?]+)", u)
             if m:
@@ -19740,31 +19796,78 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             qw, qh = re.search(r"width=(\d+)", u), re.search(r"height=(\d+)", u)
             if qw and qh:
                 size = f"{min(int(qw.group(1)), 1920)}x{min(int(qh.group(1)), 1920)}"
-            destino = pasta / f"img{i}.jpg"
-            if prompt and download_image(prompt, destino, size):
-                mapa[u] = destino
-            elif self._img_reserva(destino, size):
-                mapa[u] = destino
-                falhas += 1
+            destino = pasta / f"img{n0 + k}.jpg"
+            if not prompt or not self._img_reserva(destino, size):
+                continue
+            mapa[u] = destino
+            reg[destino.relative_to(base).as_posix()] = {"prompt": prompt, "size": size, "ok": False}
         if not mapa:
             return
         for f, txt in conteudos.items():
             novo = txt
             for u, arq in mapa.items():
-                if node:
-                    ref = "/assets/" + arq.name
-                else:
-                    ref = os.path.relpath(arq, f.parent).replace("\\", "/")
+                ref = "/assets/" + arq.name if node else os.path.relpath(arq, f.parent).replace("\\", "/")
                 novo = novo.replace(u, ref)
             if novo != txt:
                 try:
                     f.write_text(novo, encoding="utf-8")
                 except Exception:
                     pass
-        msg = f"✅ {len(mapa) - falhas} imagem(ns) geradas e salvas no projeto"
-        if falhas:
-            msg += f"; {falhas} não saíram agora (geradores cheios) e ficaram com fundo escuro. Peça 'refaz as imagens do site' depois"
-        self._msg("sys", msg + ".", store=False)
+        try:
+            reg_arq.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
+        self._imgs_completar(base)
+
+    def _imgs_completar(self, base: Path) -> None:
+        """Gera, em segundo plano, as imagens que ainda estão com o fundo de reserva."""
+        if getattr(self, "_imgs_rodando", None) == str(base):
+            return
+        self._imgs_rodando = str(base)
+
+        def _bg():
+            reg_arq = self._imgs_registro(base)
+            try:
+                reg = json.loads(reg_arq.read_text(encoding="utf-8"))
+            except Exception:
+                reg = {}
+            pend = [k for k, v in reg.items() if not v.get("ok")]
+            if not pend:
+                self._imgs_rodando = None
+                return
+            gratis = not (CLOUDFLARE_IMAGE[0] or POLLINATIONS_IMAGE_KEY)
+            aviso = f"🖼 Gerando {len(pend)} imagem(ns) do site em segundo plano. O site já abre; elas vão aparecendo."
+            if gratis:
+                aviso += (f" Sem chave de imagem o gerador grátis libera 1 a cada 45 s (~{max(1, len(pend) * 46 // 60)} min). "
+                          "Com o token grátis da Cloudflare em ⚙ sai bem mais rápido.")
+            self._msg("sys", aviso, store=False)
+            feitas = 0
+            for k in pend:
+                if getattr(self, "_quitting", False):
+                    break
+                v = reg[k]
+                destino = base / k
+                tmp = destino.with_name(destino.stem + ".novo" + destino.suffix)
+                if download_image(v["prompt"], tmp, v.get("size", "1200x800")):
+                    try:
+                        os.replace(tmp, destino)
+                        v["ok"] = True
+                        feitas += 1
+                        reg_arq.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        tmp.unlink()
+                    except Exception:
+                        pass
+            falta = sum(1 for v in reg.values() if not v.get("ok"))
+            self._imgs_rodando = None
+            msg = f"✅ {feitas} imagem(ns) do site prontas (atualize a página)."
+            if falta:
+                msg += f" {falta} não saíram agora: diga **refaz as imagens do site** mais tarde."
+            self._msg("sys", msg, store=False)
+        threading.Thread(target=_bg, daemon=True).start()
 
     def _sem_layout_duplicado(self, base: Path) -> int:
         """Next/React: se o Layout/_app já mostra Header/Navbar/Footer, tira a cópia das páginas
@@ -19815,8 +19918,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         try:
             from PIL import Image
             w, h = _tamanho(size)
-            im = Image.linear_gradient("L").resize((w, h)).point(lambda v: 18 + v // 9)
-            im = Image.merge("RGB", (im, im.point(lambda v: v + 2), im.point(lambda v: v + 8)))
+            im = Image.linear_gradient("L").resize((w, h)).point(lambda v: 38 + v // 6)   # degradê ameixa suave
+            im = Image.merge("RGB", (im.point(lambda v: v + 6), im, im.point(lambda v: v + 14)))
             destino.parent.mkdir(parents=True, exist_ok=True)
             im.save(destino, "JPEG", quality=88)
             return True

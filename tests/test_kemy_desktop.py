@@ -1852,6 +1852,35 @@ class SiteConsertoTests(unittest.TestCase):
             self.assertIn('/kemy-contraste.js', doc)
             self.assertTrue((base / "public" / "kemy-contraste.js").exists())
 
+    def test_imagens_reserva_primeiro_e_geracao_em_segundo_plano(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            u1 = "https://image.pollinations.ai/prompt/chocolate%20cake?width=800&height=600&nologo=true"
+            dyn = "https://image.pollinations.ai/prompt/${encodeURIComponent(p)}?width=800"
+            (base / "index.html").write_text(f'<img src="{u1}"><script>const f=p=>`{dyn}`</script>', encoding="utf-8")
+            api = K.WebApi.__new__(K.WebApi)
+            api._msg = lambda *a, **k: None
+            gerados = []
+
+            def falso(prompt, dest, size="1024x1024"):
+                gerados.append(prompt)
+                Path(dest).write_bytes(b"IMG")
+                return True
+            with um.patch.object(K, "download_image", side_effect=falso):
+                api._localizar_imgs(base)
+                for _ in range(50):
+                    if getattr(api, "_imgs_rodando", None) is None:
+                        break
+                    time.sleep(0.05)
+            html = (base / "index.html").read_text(encoding="utf-8")
+            self.assertIn('src="assets/img1.jpg"', html)
+            self.assertIn("${encodeURIComponent(p)}", html)      # URL dinâmica não é corrompida
+            self.assertEqual(gerados, ["chocolate cake"])
+            self.assertEqual((base / "assets" / "img1.jpg").read_bytes(), b"IMG")
+            reg = json.loads((base / "_kemy_imagens.json").read_text(encoding="utf-8"))
+            self.assertTrue(reg["assets/img1.jpg"]["ok"])
+
     def test_guarda_contraste_em_html(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:

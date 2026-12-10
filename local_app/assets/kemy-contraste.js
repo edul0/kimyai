@@ -2,6 +2,16 @@
    por exemplo quando a imagem de fundo não carregou), escurece o fundo da seção ou troca a cor do texto. */
 (function () {
   if (window.__kemyContraste) return; window.__kemyContraste = 1;
+  // imagem ao vivo do Pollinations (URL montada no código, que a Kemy não consegue salvar): sem chave ela
+  // vira a tela "Free limit reached". Troca por um degradê suave em vez de mostrar o aviso.
+  var DEG = "linear-gradient(135deg,#3a3346,#5b4d6b)";
+  function semPollinations() {
+    Array.prototype.forEach.call(document.querySelectorAll("img[src*='pollinations.ai']"), function (im) {
+      im.removeAttribute("srcset"); im.src = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+      im.style.background = DEG; im.style.objectFit = "cover"; });
+    Array.prototype.forEach.call(document.querySelectorAll("[style*='pollinations.ai']"), function (el) {
+      el.style.backgroundImage = DEG; });
+  }
   var ESCURO = "#0b1220", ruins = {}, testadas = {};
   function rgb(c) { var m = (c || "").match(/[\d.]+/g); if (!m || m.length < 3) return null;
     var a = m.length > 3 ? +m[3] : 1; return a < 0.35 ? null : [+m[0], +m[1], +m[2]]; }
@@ -28,6 +38,7 @@
   }
   function bloco(el) { return el.closest("header,nav,section,[class*=hero],[class*=Hero],[class*=banner],footer") || null; }
   function roda() {
+    try { semPollinations(); } catch (e) {}
     var vistos = new Set();
     document.querySelectorAll("h1,h2,h3,h4,p,a,span,li,small,label,strong,em,blockquote").forEach(function (el) {
       if (!el.offsetParent || !(el.textContent || "").trim() || el.closest("button,[role=button]")) return;
