@@ -1648,6 +1648,34 @@ class CasaTests(unittest.TestCase):
             self.assertFalse(api._maybe_casa("aumenta o volume da tv"))   # fica pro ADB
             self.assertFalse(api._maybe_casa("qual a capital da franca"))
 
+    def test_credencial_ps5_so_vai_pro_ip_configurado(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, um.patch.object(K, "config_dir", return_value=Path(d)), \
+                um.patch.object(K.CASA, "ps5_acordar", return_value=True) as acorda, \
+                um.patch.dict(K.os.environ, {"PS5_CREDENCIAL": "x", "PS5_IP": ""}):
+            api = self._api(d)
+            api._casa_salvar([{"tipo": "ps5", "ip": "192.168.0.66", "nome": "PS5 falso"}])
+            self.assertFalse(api._casa_cmd({"tipo": "ps5", "ip": "192.168.0.66"}, True))
+            acorda.assert_not_called()
+            K.os.environ["PS5_IP"] = "192.168.0.10"
+            self.assertTrue(api._casa_cmd({"tipo": "ps5", "ip": "192.168.0.66"}, True))
+            acorda.assert_called_once_with("192.168.0.10", "x")
+            self.assertFalse(api._ip_local("8.8.8.8"))
+
+    def test_tv_philips_liga_por_wol_e_desliga_por_adb(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, um.patch.object(K, "config_dir", return_value=Path(d)), \
+                um.patch.object(K.CASA, "wake_on_lan", return_value=True) as wol, \
+                um.patch.object(K.CASA, "philips_standby", return_value=False):
+            api = self._api(d)
+            api._tv_adb = um.Mock(return_value=(True, ""))
+            api._casa_salvar([{"tipo": "philips-tv", "ip": "192.168.0.20", "nome": "TV Philips", "mac": "aa:bb:cc:dd:ee:ff"}])
+            self.assertTrue(api._maybe_casa("liga a tv"))
+            wol.assert_called_once_with("aa:bb:cc:dd:ee:ff")
+            self.assertTrue(api._maybe_casa("desliga a tv"))
+            api._tv_adb.assert_called_with(["shell", "input", "keyevent", "223"])
+            self.assertEqual(api.env_vars["KEMY_TV_IP"], "192.168.0.20")
+
     def test_sem_aparelhos_nao_rouba_conversa(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d, um.patch.object(K, "config_dir", return_value=Path(d)), \

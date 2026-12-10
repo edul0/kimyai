@@ -8497,7 +8497,7 @@ class WebApi:
     ]
     SECRET_KEYS = {"NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
                    "GITHUB_MODELS_TOKEN", "MISTRAL_API_KEY", "SAMBANOVA_API_KEY",
-                   "OPENROUTER_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "POLLINATIONS_API_KEY", "GMAIL_APP_PASSWORD", "TUYA_ACCESS_SECRET", "HOME_ASSISTANT_TOKEN", "PS5_CREDENCIAL", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
+                   "OPENROUTER_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN", "POLLINATIONS_API_KEY", "GMAIL_APP_PASSWORD", "TUYA_ACCESS_SECRET", "HOME_ASSISTANT_TOKEN", "PS5_CREDENCIAL", "HUE_BRIDGE_KEY", "SUPABASE_ANON_KEY", "KEMY_NETLIFY_TOKEN",
                    "SIEG_API_KEY", "NFE_API_KEY", "KEMY_ELEVENLABS_KEY", "GITHUB_MCP_TOKEN"}
 
     def get_settings(self) -> dict:
@@ -12667,6 +12667,27 @@ class WebApi:
         except Exception:
             pass
 
+    @staticmethod
+    def _ip_local(ip: str) -> bool:
+        import ipaddress
+        try:
+            a = ipaddress.ip_address((ip or "").strip())
+            return a.is_private and not a.is_loopback
+        except ValueError:
+            return False
+
+    def _hue_cred(self) -> tuple:
+        """(ip da ponte pareada, chave). A chave fica no cofre, nunca no JSON de aparelhos."""
+        try:
+            v = CredentialVault(config_dir() / "credentials.dpapi").load()
+        except Exception:
+            v = {}
+        chave = (v.get("HUE_BRIDGE_KEY") or os.environ.get("HUE_BRIDGE_KEY", "")).strip()
+        ip = os.environ.get("HUE_BRIDGE_IP", "").strip()
+        if "|" in chave:   # formato "ip|chave": a chave só vale pra ponte onde foi pareada
+            ip, chave = chave.split("|", 1)
+        return (ip, chave) if ip and chave and self._ip_local(ip) else ("", "")
+
     def _casa_tuya(self):
         i, sg = os.environ.get("TUYA_ACCESS_ID", "").strip(), os.environ.get("TUYA_ACCESS_SECRET", "").strip()
         return CASA.Tuya(i, sg, os.environ.get("TUYA_REGIAO", "us").strip() or "us") if i and sg else None
@@ -12678,20 +12699,20 @@ class WebApi:
     def _casa_procurar(self) -> list:
         """Varre a rede (e as contas Tuya/Home Assistant, se configuradas). Mantém a chave Hue já pareada."""
         achados, avisos = [], []
-        for nome, fn in (("WiZ", CASA.wiz_procurar), ("Yeelight", CASA.yeelight_procurar), ("Roku", CASA.roku_procurar),
+        for nome, fn in (("WiZ", CASA.wiz_procurar), ("Yeelight", CASA.yeelight_procurar), ("Roku", CASA.roku_procurar), ("Philips", CASA.philips_procurar),
                          ("PlayStation", CASA.ps5_procurar), ("Hue", CASA.hue_procurar)):
             try:
                 achados += fn()
             except Exception as e:
                 avisos.append(f"{nome}: {e}")
         antigos = self._casa_disp()
-        chave_hue = next((d.get("chave") for d in antigos if d.get("tipo") == "hue" and d.get("chave")), "")
-        for b in [d for d in achados if d["tipo"] == "hue-bridge"]:
-            if chave_hue:
-                try:
-                    achados += CASA.hue_luzes(b["ip"], chave_hue)
-                except Exception:
-                    pass
+        achados = [d for d in achados if d["tipo"] != "hue-bridge" or self._ip_local(d.get("ip", ""))]
+        ip_hue, chave_hue = self._hue_cred()
+        if chave_hue and any(d["tipo"] == "hue-bridge" and d["ip"] == ip_hue for d in achados):
+            try:
+                achados += [{k: v for k, v in x.items() if k != "chave"} for x in CASA.hue_luzes(ip_hue, chave_hue)]
+            except Exception:
+                pass
         for nome, cli, fn in (("Tuya", self._casa_tuya(), "dispositivos"), ("Home Assistant", self._casa_ha(), "entidades")):
             if cli:
                 try:
@@ -12712,7 +12733,7 @@ class WebApi:
         t = d.get("tipo")
         if t in ("wiz", "yeelight", "hue"):
             return "luz"
-        if t == "roku":
+        if t in ("roku", "philips-tv"):
             return "tv"
         if t in ("ps5", "ps4"):
             return "ps5"
@@ -12745,7 +12766,10 @@ class WebApi:
             if t == "yeelight":
                 return CASA.yeelight_comando(d["ip"], ligar, brilho, rgb, temp)
             if t == "hue":
-                return CASA.hue_comando(d["ip"], d.get("chave", ""), d["id"], ligar, brilho, rgb, temp)
+                ip_hue, chave = self._hue_cred()
+                if not chave or d.get("ip") != ip_hue:
+                    return False   # só fala com a ponte onde a chave foi pareada
+                return CASA.hue_comando(ip_hue, chave, d["id"], ligar, brilho, rgb, temp)
             if t == "roku":
                 return CASA.roku_tecla(d["ip"], "PowerOn" if ligar else "PowerOff") if ligar is not None else False
             if t == "tuya":
@@ -12755,14 +12779,23 @@ class WebApi:
                 cli = self._casa_ha()
                 return bool(cli and cli.comando(d["id"], ligar, brilho, rgb, temp))
             if t in ("ps5", "ps4") and ligar:
-                return CASA.ps5_acordar(d.get("ip") or os.environ.get("PS5_IP", ""), os.environ.get("PS5_CREDENCIAL", ""))
+                ip = os.environ.get("PS5_IP", "").strip()   # credencial só vai pro IP que VOCÊ configurou
+                return bool(ip and self._ip_local(ip) and CASA.ps5_acordar(ip, os.environ.get("PS5_CREDENCIAL", "")))
         except Exception:
             return False
         return False
 
     def _casa_tv(self, ligar: bool) -> bool:
-        """Liga/desliga a TV pelo que existir: Roku/HA/Tuya, Wake-on-LAN, ou ADB (já configurado)."""
-        ok = any(self._casa_cmd(d, ligar) for d in self._casa_alvos("tv"))
+        """Liga/desliga a TV pelo que existir: Roku/HA/Tuya, Philips (Wake-on-LAN + ADB), ou ADB já configurado."""
+        tvs = self._casa_alvos("tv")
+        ok = any(self._casa_cmd(d, ligar) for d in tvs if d.get("tipo") != "philips-tv")
+        for d in [d for d in tvs if d.get("tipo") == "philips-tv"]:
+            if not (self.env_vars.get("KEMY_TV_IP") or "").strip():
+                self.env_vars["KEMY_TV_IP"] = d["ip"]          # ADB usa a TV achada
+            if not ok and ligar and d.get("mac"):
+                ok = CASA.wake_on_lan(d["mac"])
+            if not ok and not ligar:
+                ok = CASA.philips_standby(d["ip"])
         if not ok and ligar and os.environ.get("KEMY_TV_MAC", "").strip():
             ok = CASA.wake_on_lan(os.environ["KEMY_TV_MAC"])
         if not ok and (self.env_vars.get("KEMY_TV_IP") or "").strip():
@@ -12775,8 +12808,8 @@ class WebApi:
             if d.get("tipo") == "ha" and self._casa_cmd(d, ligar):
                 return True, "pelo Home Assistant"
         if ligar and os.environ.get("PS5_CREDENCIAL", "").strip():
-            ip = os.environ.get("PS5_IP", "").strip() or next((d.get("ip") for d in self._casa_alvos("ps5") if d.get("ip")), "")
-            if ip and CASA.ps5_acordar(ip, os.environ["PS5_CREDENCIAL"]):
+            ip = os.environ.get("PS5_IP", "").strip()   # nunca um IP achado na rede: poderia ser um aparelho falso
+            if ip and self._ip_local(ip) and CASA.ps5_acordar(ip, os.environ["PS5_CREDENCIAL"]):
                 return True, "pela rede"
         if self._casa_tv(ligar):
             return True, "pela TV (HDMI)"
@@ -12835,7 +12868,8 @@ class WebApi:
             threading.Thread(target=_bg, daemon=True).start()
             return True
         if re.fullmatch(r"(parear|pareia|conecta|conectar) (a )?(hue|philips hue|ponte hue)", t):
-            pontes = [d for d in self._casa_disp() if d.get("tipo") == "hue-bridge"] or CASA.hue_procurar()
+            pontes = [d for d in (self._casa_disp() or []) + CASA.hue_procurar()
+                      if d.get("tipo") == "hue-bridge" and self._ip_local(d.get("ip", ""))]
             if not pontes:
                 self._say_reply("Não achei ponte Hue na rede. Ela precisa estar ligada no mesmo Wi-Fi.")
                 return True
@@ -12843,7 +12877,13 @@ class WebApi:
             if not chave:
                 self._say_reply("A ponte não aceitou. Aperte o botão redondo dela e diga **parear hue** em até 30 segundos.")
                 return True
-            lst = [d for d in self._casa_disp() if d.get("tipo") != "hue"] + CASA.hue_luzes(pontes[0]["ip"], chave)
+            try:
+                CredentialVault(config_dir() / "credentials.dpapi").update({"HUE_BRIDGE_KEY": f"{pontes[0]['ip']}|{chave}"})
+            except Exception:
+                self._say_reply("Pareou, mas não consegui guardar a chave no cofre do Windows. Tente de novo.")
+                return True
+            luzes = [{k: v for k, v in x.items() if k != "chave"} for x in CASA.hue_luzes(pontes[0]["ip"], chave)]
+            lst = [d for d in self._casa_disp() if d.get("tipo") != "hue"] + luzes
             self._casa_salvar(lst)
             self._say_reply(f"Hue pareada! {sum(1 for d in lst if d.get('tipo') == 'hue')} luz(es) prontas. 💡")
             return True
@@ -12892,8 +12932,10 @@ class WebApi:
                 return False   # sem Roku/HA/WOL: deixa o ADB tentar
             ok = self._casa_tv(ligar)
             self._say_reply((f"TV {'ligada' if ligar else 'desligada'}. 📺") if ok else
-                            "A TV não respondeu. Ela está no mesmo Wi-Fi? (pra ligar de desligada, a TV precisa "
-                            "do 'ligar pela rede' ativado)")
+                            "A TV não respondeu. Na Philips (Android TV), confira:\n"
+                            "1. Configurações › Rede › **Ligar com Wi-Fi (WoWLAN)**: ligado (pra eu ligar a TV).\n"
+                            "2. Configurações › Sobre › clique 7× em *Build* › Opções do desenvolvedor › "
+                            "**Depuração USB/ADB**: ligada (pra eu desligar e mexer no volume). Aceite o aviso na TV.")
             return True
         alvos = self._casa_alvos(alvo, p.get("onde", ""))
         if not alvos:

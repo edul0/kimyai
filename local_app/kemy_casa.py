@@ -426,3 +426,33 @@ def ps5_acordar(ip: str, credencial: str) -> bool:
         return False
     finally:
         s.close()
+
+
+# ----------------------------------------------------------------- TV Philips (Android TV / Saphi)
+def philips_procurar() -> list:
+    """Acha TVs Philips pelo anúncio UPnP da rede."""
+    out, vistos = [], set()
+    for ip, txt in _ssdp("ssdp:all", espera=3.0):
+        if ip in vistos or not re.search(r"philips|tp vision|jointspace", txt, re.I):
+            continue
+        vistos.add(ip)
+        out.append({"tipo": "philips-tv", "ip": ip, "nome": f"TV Philips {ip.split('.')[-1]}", "mac": mac_do_ip(ip)})
+    return out
+
+
+def mac_do_ip(ip: str) -> str:
+    """MAC pela tabela ARP do Windows/Linux (a TV precisa ter respondido há pouco)."""
+    import subprocess
+    try:
+        txt = subprocess.run(["arp", "-a", ip], capture_output=True, text=True, timeout=4,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except Exception:
+        return ""
+    m = re.search(r"([0-9a-f]{2}[-:]){5}[0-9a-f]{2}", txt, re.I)
+    return m.group(0).replace("-", ":").lower() if m else ""
+
+
+def philips_standby(ip: str) -> bool:
+    """Modelos antigos (JointSpace v1, sem senha). Os Android usam ADB."""
+    st, _ = _http("POST", f"http://{ip}:1925/1/input/key", {"key": "Standby"}, timeout=3)
+    return st in (200, 204)
