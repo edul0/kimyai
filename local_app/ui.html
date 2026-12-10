@@ -2250,6 +2250,7 @@
     if(!(window.pywebview && window.pywebview.api && pywebview.api.bootstrap)){ return setTimeout(boot,150); }
     _booted=true;
     pywebview.api.bootstrap().then(function(st){
+      _bootOk=true;
       renderConvos(st.convos,st.active); kemyState(st.state||"idle");
       renderAIStatus(st.ai);
       setPerformanceProfile(st.performance_profile||'balanced'); setMudo(!!st.mudo);
@@ -2267,6 +2268,12 @@
   window.addEventListener('pywebviewready', boot);
   showWelcome();
   boot();
+  // vigia: se o núcleo (Python) não respondeu em 15s, avisa em vez de ficar parada sem avatar/conversas
+  var _bootOk=false;
+  setTimeout(function(){ if(_bootOk) return;
+    addMsg('sys','Não consegui falar com o núcleo da Kemy (sem avatar e sem conversas). '+
+      'Feche ela de vez pela bandeja (ícone perto do relógio › Sair) e abra de novo. '+
+      'Se repetir, me mande o arquivo %APPDATA%\\Kemy\\kemy_erros.log.'); }, 15000);
   // fallback duro: nunca ficar preso em "Conectando". Se nao entrou num estado ativo, assume pronto.
   setTimeout(function(){ var c=document.body.className;
     if(c==="idle"||c==="offline"||c===""){ kemyState('idle'); } }, 3500);

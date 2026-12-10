@@ -1393,6 +1393,31 @@ def _record_webview_error(reason: str) -> None:
         pass
 
 
+def ligar_log_de_erros() -> None:
+    """Grava erros (inclusive de threads e da ponte pywebview) em %APPDATA%\\Kemy\\kemy_erros.log."""
+    import logging
+    import logging.handlers
+    try:
+        h = logging.handlers.RotatingFileHandler(config_dir() / "kemy_erros.log", maxBytes=400_000, backupCount=1,
+                                                 encoding="utf-8")
+        h.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s %(message)s"))
+        h.setLevel(logging.WARNING)
+        raiz = logging.getLogger()
+        raiz.addHandler(h)
+        if raiz.level > logging.WARNING or raiz.level == logging.NOTSET:
+            raiz.setLevel(logging.WARNING)
+        logging.getLogger("pywebview").addHandler(h)
+    except Exception:
+        return
+    log = logging.getLogger("kemy")
+
+    def _exc(tipo, valor, tb):
+        log.error("erro não tratado", exc_info=(tipo, valor, tb))
+    sys.excepthook = _exc
+    threading.excepthook = lambda a: log.error(f"erro na thread {getattr(a.thread, 'name', '?')}",
+                                               exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
+
+
 def find_env_file() -> Path | None:
     names = (".env", "kemy.env", "kemy_bundled.env")
     dirs = (EXE_DIR, config_dir(), ROOT_DIR, Path.cwd())
@@ -8368,6 +8393,11 @@ class WebApi:
         threading.Timer(2.0, self._avatar_padrao_boot).start()   # modelo Live2D do usuário (ex.: Miku) já abre como padrão
         threading.Thread(target=self._start_obs, daemon=True).start()
         threading.Thread(target=self._start_preview, daemon=True).start()
+        try:
+            (config_dir() / "kemy_boot.txt").write_text(f"{time.strftime('%Y-%m-%d %H:%M:%S')} bootstrap ok {build_tag()}",
+                                                         encoding="utf-8")
+        except Exception:
+            pass
         it = self._cur() or {}
         return {"state": "idle" if self.connected else "offline", "active": self.active_id,
                 "convos": [{"id": c["id"], "title": c.get("title") or "Nova conversa"} for c in self.convos],
@@ -21485,6 +21515,7 @@ def run_webview(host: str, port: int) -> bool:
     if not html:
         _record_webview_error("ui.html nao encontrado no bundle")
         return False
+    ligar_log_de_erros()
     api = WebApi(host, port)
     api._start_obs()   # sobe o servidor do avatar ANTES, pro mascote/OBS ja terem a URL
     win = webview.create_window(f"Kemy - Assistente ({build_tag()})", url=html.as_uri(), js_api=api,
