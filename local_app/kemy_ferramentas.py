@@ -404,3 +404,129 @@ def rodar_blender(exe: str, codigo: str, saida: Path, timeout: int = 600) -> tup
     linhas = [l for l in log.splitlines() if l.strip()]
     erro = [l for l in linhas if re.search(r"Error|Traceback|Exception", l)]
     return ok, "\n".join((erro or linhas)[-8:])
+
+
+# ===================== AUTOMAÇÕES (rotinas) =====================
+# "todo dia às 8h me manda as notícias", "toda segunda às 9h status do pc", "a cada 2 horas ...",
+# "quando chegar email do banco me avisa no celular". Só a parte de entender e de calcular a hora fica aqui.
+_DIAS = {"segunda": 0, "terca": 1, "quarta": 2, "quinta": 3, "sexta": 4, "sabado": 5, "domingo": 6}
+_GATILHO_RE = re.compile(r"^(?:kemy\s*,?\s*)?(?:(?:eu\s+)?quero\s+que\s+(?:voce\s+)?)?(?:"
+                         r"tod[oa]s?\s+(?:os\s+|as\s+)?(?:dia|dias|manha|manhas|noite|noites|tarde|tardes|segunda|terca|quarta|"
+                         r"quinta|sexta|sabado|domingo|semana)s?|de\s+segunda\s+a\s+sexta|(?:nos?\s+)?dias\s+uteis|"
+                         r"(?:no\s+)?fim\s+de\s+semana|a\s+cada\s+\d+\s*(?:min|minutos?|h|horas?)|"
+                         r"sempre\s+que\s+chegar|quando\s+(?:chegar|receber|vier))\b")
+
+
+def _norm_auto(t: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFD", (t or "").lower())
+    return re.sub(r"\s+", " ", "".join(c for c in t if unicodedata.category(c) != "Mn")).strip(" .!?")
+
+
+def e_pedido_automacao(texto: str) -> bool:
+    return bool(_GATILHO_RE.match(_norm_auto(texto)))
+
+
+def entender_automacao(texto: str) -> dict:
+    """Texto -> {'quando': {...}, 'acao': '...', 'celular': bool, 'descricao': '...'} ou {} se não entendeu."""
+    t = _norm_auto(texto)
+    if not _GATILHO_RE.match(t):
+        return {}
+    celular = bool(re.search(r"\b(no|pro|para o|pelo)\s+(celular|telefone|cel)\b|\bnotifica", t))
+    resto = t
+    # e-mail
+    m = re.search(r"(?:sempre que|quando)\s+(?:chegar|receber|vier)\s+(?:um\s+|algum\s+|uma?\s+)?(?:novo\s+)?e-?mails?"
+                  r"(?:\s+(?:novo\s+)?(?:do|da|de|dos|das|sobre|com)\s+(.+?))?(?:\s*,|\s+(?:me|avisa|manda|fala|notifica)\b|$)", t)
+    if m:
+        filtro = (m.group(1) or "").strip()
+        return {"quando": {"tipo": "email", "filtro": filtro}, "acao": "", "celular": True if not re.search(r"\bso no pc\b", t) else celular,
+                "descricao": "Quando chegar e-mail" + (f" de/sobre '{filtro}'" if filtro else "") + ": avisar"}
+    quando: dict = {}
+    m = re.search(r"a\s+cada\s+(\d+)\s*(min|minutos?|h|horas?)\b", t)
+    if m:
+        n = int(m.group(1)) * (60 if m.group(2).startswith("h") else 1)
+        quando = {"tipo": "intervalo", "min": max(15, n)}
+        resto = resto.replace(m.group(0), " ")
+    else:
+        dias = list(range(7))
+        if re.search(r"de segunda a sexta|dias uteis", t):
+            dias = [0, 1, 2, 3, 4]
+        elif re.search(r"fim de semana", t):
+            dias = [5, 6]
+        else:
+            ach = [v for k, v in _DIAS.items() if re.search(rf"\btod[oa]s?\s+(?:as\s+|os\s+)?{k}", t)]
+            if ach:
+                dias = sorted(ach)
+        hh, mm = None, 0
+        mh = re.search(r"\b(?:as|a)\s+(\d{1,2})(?:\s*[:h]\s*(\d{2}))?\s*(?:h|horas?|hrs?)?\b", t) or \
+            re.search(r"\b(\d{1,2})\s*(?:[:h]\s*(\d{2})|h\b|horas?\b)", t)
+        if mh:
+            hh, mm = int(mh.group(1)), int(mh.group(2) or 0)
+            if re.search(r"\b(da|de) (tarde|noite)\b", t) and hh < 12:
+                hh += 12
+            resto = resto.replace(mh.group(0), " ")
+        elif re.search(r"\bmeio[- ]dia\b", t):
+            hh = 12
+        elif re.search(r"\bmanhas?\b", t):
+            hh = 8
+        elif re.search(r"\btardes?\b", t):
+            hh = 14
+        elif re.search(r"\bnoites?\b", t):
+            hh = 20
+        if hh is None or not (0 <= hh <= 23 and 0 <= mm <= 59):
+            return {}
+        quando = {"tipo": "diario", "hora": f"{hh:02d}:{mm:02d}", "dias": dias}
+    # a ação: tira a parte do "quando" e o jeito de pedir
+    resto = _GATILHO_RE.sub(" ", resto, count=1)
+    resto = re.sub(r"\b(de segunda a sexta|dias uteis|fim de semana|de manha|da manha|a tarde|da tarde|a noite|da noite|"
+                   r"meio[- ]dia|tod[oa]s?\s+(?:os\s+|as\s+)?(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)s?)\b", " ", resto)
+    resto = re.sub(r"\b(no|pro|para o|pelo)\s+(celular|telefone|cel)\b", " ", resto)
+    resto = re.sub(r"^[\s,]*(?:e\s+)?(?:(?:voce\s+)?(?:me\s+)?(?:manda|mande|mandar|fala|fale|diz|diga|mostra|mostre|"
+                   r"avisa|avise|faz|faca|da|de|traz|traga|envia|envie|roda|rode|executa|execute|le|leia)\s+)?"
+                   r"(?:pra mim\s+|para mim\s+)?(?:o|a|os|as|um|uma|meu|minha|meus|minhas)?\s*", "", resto)
+    acao = re.sub(r"\s+", " ", resto).strip(" ,.")
+    if not acao:
+        return {}
+    a = acao
+    ml = re.match(r"(?:me\s+)?lembr\w*\s+(?:de\s+|que\s+)?(.+)", a)
+    if ml:
+        acao = "aviso:" + ml.group(1)
+    elif re.search(r"\bnoticia|manchete", a):
+        tm = re.search(r"noticias?\s+(?:de|sobre|do|da)\s+(.+)", a)
+        acao = "notícias" + (f" de {tm.group(1)}" if tm else "")
+    elif re.search(r"\b(status|temperatura|saude)\b.*\bpc\b|\bpc\b.*\b(status|temperatura)", a):
+        acao = "status do pc"
+    elif re.search(r"\be-?mails?\b", a):
+        acao = "resume meus emails"
+    elif re.search(r"\b(previsao|clima|tempo)\b", a):
+        acao = "previsão do tempo"
+    elif re.search(r"\b(tarefas|afazeres)\b", a):
+        acao = "minhas tarefas"
+    elif re.search(r"\bagenda\b", a):
+        acao = "minha agenda"
+    dias_txt = ""
+    if quando["tipo"] == "diario":
+        d = quando["dias"]
+        dias_txt = "todo dia" if len(d) == 7 else "seg a sex" if d == [0, 1, 2, 3, 4] else "fim de semana" if d == [5, 6] else \
+            ", ".join(k for k, v in _DIAS.items() if v in d)
+        desc = f"{dias_txt} às {quando['hora']}: {acao}"
+    else:
+        desc = f"a cada {quando['min']} min: {acao}"
+    return {"quando": quando, "acao": acao, "celular": celular, "descricao": desc + (" (+ celular)" if celular else "")}
+
+
+def proxima_execucao(quando: dict, depois: float) -> float:
+    """Próximo horário (timestamp) depois de 'depois'. 0 para gatilhos de e-mail (são checados à parte)."""
+    import datetime as _dt
+    if quando.get("tipo") == "intervalo":
+        return depois + int(quando.get("min", 60)) * 60
+    if quando.get("tipo") != "diario":
+        return 0
+    hh, mm = (int(x) for x in str(quando.get("hora", "08:00")).split(":"))
+    dias = quando.get("dias") or list(range(7))
+    base = _dt.datetime.fromtimestamp(depois)
+    for k in range(0, 8):
+        alvo = (base + _dt.timedelta(days=k)).replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if alvo.timestamp() > depois and alvo.weekday() in dias:
+            return alvo.timestamp()
+    return depois + 86400

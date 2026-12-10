@@ -1610,6 +1610,42 @@ class GerarImagemTests(unittest.TestCase):
         self.assertTrue(any("Pronto" in t for r, t in msgs if r == "kemy"))
 
 
+class AutomacoesTests(unittest.TestCase):
+    def test_entende_pedidos(self):
+        KF = K.KF
+        a = KF.entender_automacao("todo dia às 8h me manda as notícias")
+        self.assertEqual((a["quando"]["hora"], a["acao"]), ("08:00", "notícias"))
+        b = KF.entender_automacao("de segunda a sexta às 7h me fala a previsão do tempo no celular")
+        self.assertEqual(b["quando"]["dias"], [0, 1, 2, 3, 4])
+        self.assertTrue(b["celular"])
+        self.assertEqual(KF.entender_automacao("quando chegar email do banco me avisa")["quando"],
+                         {"tipo": "email", "filtro": "banco"})
+        self.assertEqual(KF.entender_automacao("todo dia às 22h me lembra de tomar remédio")["acao"], "aviso:tomar remedio")
+        self.assertEqual(KF.entender_automacao("a cada 2 horas status do pc")["quando"], {"tipo": "intervalo", "min": 120})
+        self.assertFalse(KF.e_pedido_automacao("crie um site para advocacia"))
+        import datetime as dt
+        sab = dt.datetime(2026, 12, 12, 9, 0).timestamp()   # sábado
+        prox = dt.datetime.fromtimestamp(KF.proxima_execucao({"tipo": "diario", "hora": "07:00", "dias": [0, 1, 2, 3, 4]}, sab))
+        self.assertEqual((prox.weekday(), prox.hour), (0, 7))
+
+    def test_cria_lista_e_apaga(self):
+        import tempfile
+        api = K.WebApi.__new__(K.WebApi)
+        falas = []
+        api._say_reply = lambda t, *a, **k: falas.append(t)
+        api._actions = lambda *a, **k: None
+        api._gmail_cred = lambda: ("", "")
+        with tempfile.TemporaryDirectory() as d, um.patch.object(K, "config_dir", return_value=Path(d)):
+            api._automacoes = None
+            self.assertTrue(api._maybe_automacao("todo dia às 8h me manda as notícias"))
+            self.assertIn("Automação criada", falas[-1])
+            self.assertTrue(api._maybe_automacao("minhas automações"))
+            self.assertIn("notícias", falas[-1])
+            self.assertTrue(api._maybe_automacao("apaga a rotina 1"))
+            self.assertEqual(api._autos(), [])
+            self.assertFalse(api._maybe_automacao("qual a capital da frança"))
+
+
 class CopiaCortadaTests(unittest.TestCase):
     def test_celular_nao_devolve_resposta_cortada(self):
         longa = "Site completo:\n```jsx\n" + "const x = 1;\n" * 400 + "```"

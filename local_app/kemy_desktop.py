@@ -12209,6 +12209,175 @@ class WebApi:
         except Exception:
             pass
 
+    # ===================== CENTRAL DE AUTOMAÇÕES =====================
+    def _auto_arq(self) -> Path:
+        return config_dir() / "kemy_automacoes.json"
+
+    def _autos(self) -> list:
+        if getattr(self, "_automacoes", None) is None:
+            try:
+                self._automacoes = json.loads(self._auto_arq().read_text(encoding="utf-8"))
+            except Exception:
+                self._automacoes = []
+        return self._automacoes
+
+    def _autos_salvar(self) -> None:
+        try:
+            self._auto_arq().write_text(json.dumps(self._autos(), ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
+
+    _AUTO_LISTA_RE = re.compile(r"(?:minhas|quais|ver|mostra|lista)\s+(?:as\s+)?(?:minhas\s+)?(?:automacoes|rotinas)|"
+                                r"(?:automacoes|rotinas)|central de automac(?:ao|oes)")
+    _AUTO_MEXE_RE = re.compile(r"(apaga|apague|remove|remova|exclui|exclua|deleta|tira|pausa|pause|desliga|desative|desativa|"
+                               r"liga|ligue|ativa|ative|retoma|roda|rode|testa|teste)\s+(?:a\s+)?(?:automacao|rotina)\s+(\d+)")
+
+    def _maybe_automacao(self, text: str) -> bool:
+        t = self._norm(text)
+        autos = self._autos()
+        if self._AUTO_LISTA_RE.fullmatch(t):
+            if not autos:
+                self._say_reply("Você ainda não tem automações. Exemplos do que dá pra pedir:\n"
+                                "- *todo dia às 8h me manda as notícias*\n- *de segunda a sexta às 7h a previsão do tempo*\n"
+                                "- *a cada 2 horas status do pc*\n- *todo dia às 22h me lembra de tomar o remédio*\n"
+                                "- *quando chegar email do banco me avisa no celular*")
+                return True
+            linhas = [f"{i}. {'✅' if a.get('ativo', True) else '⏸️'} {a.get('descricao', '')}" for i, a in enumerate(autos, 1)]
+            self._say_reply("Suas automações:\n" + "\n".join(linhas) +
+                            "\n\nPra mexer: *pausa a rotina 1*, *liga a rotina 1*, *apaga a rotina 1*, *testa a rotina 1*.")
+            return True
+        m = self._AUTO_MEXE_RE.fullmatch(t)
+        if m:
+            i = int(m.group(2)) - 1
+            if not 0 <= i < len(autos):
+                self._say_reply(f"Não tenho a automação {i + 1}. Diga *minhas automações* pra ver a lista.")
+                return True
+            verbo, a = m.group(1), autos[i]
+            if verbo.startswith(("apag", "remov", "exclu", "delet", "tira")):
+                autos.pop(i)
+                msg = f"Apaguei: {a.get('descricao')}"
+            elif verbo.startswith(("paus", "deslig", "desativ")):
+                a["ativo"] = False
+                msg = f"Pausei: {a.get('descricao')}"
+            elif verbo.startswith(("rod", "test")):
+                self._say_reply(f"Rodando agora: {a.get('descricao')}")
+                threading.Thread(target=self._auto_executar, args=(a,), daemon=True).start()
+                return True
+            else:
+                a["ativo"] = True
+                a["prox"] = KF.proxima_execucao(a.get("quando") or {}, time.time())
+                msg = f"Liguei de novo: {a.get('descricao')}"
+            self._autos_salvar()
+            self._say_reply(msg)
+            return True
+        if not KF.e_pedido_automacao(text):
+            return False
+        plano = KF.entender_automacao(text)
+        if not plano:
+            self._say_reply("Quase! Não entendi o horário ou o que fazer. Tente assim: *todo dia às 8h me manda as notícias*, "
+                            "*de segunda a sexta às 7h a previsão do tempo* ou *quando chegar email do banco me avisa*.")
+            return True
+        if plano["quando"]["tipo"] == "email" and not all(self._gmail_cred()):
+            self._say_reply("Pra vigiar seus e-mails eu preciso do Gmail ligado.\n\n" + self._GMAIL_COMO)
+            return True
+        plano.update({"id": uuid.uuid4().hex[:8], "ativo": True, "criada": time.time(),
+                      "prox": KF.proxima_execucao(plano["quando"], time.time()), "vistos": []})
+        autos.append(plano)
+        self._autos_salvar()
+        quando = ""
+        if plano["prox"]:
+            quando = " Próxima vez: " + datetime.datetime.fromtimestamp(plano["prox"]).strftime("%d/%m às %H:%M") + "."
+        cel = " Também mando no celular." if plano.get("celular") else ""
+        self._say_reply(f"Automação criada: **{plano['descricao']}**.{quando}{cel}\n\n"
+                        "Funciona com a Kemy aberta (ela pode iniciar com o Windows: *inicia com o windows*).")
+        self._actions([("Testar agora", f"testa a rotina {len(autos)}"), ("Desfazer", f"apaga a rotina {len(autos)}"),
+                       ("Minhas automações", "minhas automações")])
+        return True
+
+    def _auto_executar(self, a: dict) -> None:
+        """Roda uma automação: aviso simples ou um pedido normal pra Kemy (notícias, status, e-mails…)."""
+        acao = str(a.get("acao") or "")
+        self._msg("sys", f"🤖 Automação: {a.get('descricao', acao)}", store=False)
+        if acao.startswith("aviso:"):
+            txt = "⏰ " + acao[6:].strip().capitalize()
+            self._msg("kemy", txt)
+            if self.speaker.available:
+                self.speaker.say(txt[2:][:200])
+            if a.get("celular"):
+                avisar_celular(self, "Kemy", txt[2:])
+            return
+        it = self._cur()
+        antes = len((it or {}).get("log") or [])
+        espera = time.time() + 60
+        while self.busy and time.time() < espera:   # não atropela uma resposta em andamento
+            time.sleep(3)
+        try:
+            self._handle(acao)
+        except Exception as e:
+            self._msg("sys", f"A automação falhou: {e}", store=False)
+            return
+        if not a.get("celular"):
+            return
+        fim = time.time() + 150
+        while time.time() < fim:
+            log = (self._cur() or {}).get("log") or []
+            nova = next((m for m in log[antes:] if m.get("r") == "kemy" and m.get("t")), None)
+            if nova and not self.busy:
+                avisar_celular(self, "Kemy · " + acao[:30], re.sub(r"[*_`#>]", "", nova["t"])[:400])
+                return
+            time.sleep(3)
+
+    def _auto_email(self, a: dict) -> None:
+        end, senha = self._gmail_cred()
+        if not (end and senha):
+            return
+        filtro = str((a.get("quando") or {}).get("filtro") or "").strip()
+        try:
+            itens = KF.gmail_listar(end, senha, busca=(filtro + " " if filtro else "") + "is:unread newer_than:2d",
+                                    so_nao_lidos=True, limite=10)
+        except Exception:
+            return
+        vistos = set(a.get("vistos") or [])
+        novos = [i for i in itens if i.get("uid") not in vistos]
+        primeira = not a.get("vistos_ok")
+        a["vistos"] = list(vistos | {i.get("uid") for i in itens})[-300:]
+        a["vistos_ok"] = True
+        self._autos_salvar()
+        if primeira or not novos:   # na 1ª checagem só anota o que já estava lá
+            return
+        for i in novos[:3]:
+            txt = f"📧 E-mail novo de {i.get('de')}: {i.get('assunto')}"
+            self._msg("kemy", txt)
+            if a.get("celular", True):
+                avisar_celular(self, "E-mail novo", f"{i.get('de')}: {i.get('assunto')}")
+        self._actions([("Abrir o e-mail", "abre o email 1"), ("Resumir", "resume meus emails")])
+
+    def _rodar_automacoes(self, tick: int) -> None:
+        agora = time.time()
+        mudou = False
+        for a in list(self._autos()):
+            if not a.get("ativo", True):
+                continue
+            q = a.get("quando") or {}
+            if q.get("tipo") == "email":
+                if tick % 20 == 0:   # ~5 min
+                    threading.Thread(target=self._auto_email, args=(a,), daemon=True).start()
+                continue
+            prox = float(a.get("prox") or 0)
+            if not prox:
+                a["prox"] = KF.proxima_execucao(q, agora)
+                mudou = True
+                continue
+            if prox > agora:
+                continue
+            a["prox"] = KF.proxima_execucao(q, agora)
+            mudou = True
+            if agora - prox > 7200:   # PC estava desligado: não despeja tudo atrasado
+                continue
+            threading.Thread(target=self._auto_executar, args=(a,), daemon=True).start()
+        if mudou:
+            self._autos_salvar()
+
     def _reminder_loop(self) -> None:
         """A cada 15s verifica lembretes/timers/agenda vencidos e AVISA em voz na hora certa.
         Tambem checa consciencia de sistema (bateria)."""
@@ -12216,6 +12385,10 @@ class WebApi:
         while not self._quitting:
             time.sleep(15)
             tick += 1
+            try:
+                self._rodar_automacoes(tick)
+            except Exception:
+                pass
             if tick % 8 == 0:   # ~a cada 2 min
                 self._check_system()
             try:
@@ -15015,6 +15188,8 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         self._last_user_ts = time.time()   # atividade -> reseta o relogio da proatividade
         self._msg("user", text)
         if self._maybe_confirm_habit(text):   # respondeu à oferta de atalho ("sim/não")
+            return
+        if self._maybe_automacao(text):   # 'todo dia às 8h me manda as notícias' / 'minhas automações'
             return
         if self._maybe_habilidades(text):   # 'minhas habilidades' / 'cria habilidade X quando Y: ...'
             return
