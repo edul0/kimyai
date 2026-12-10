@@ -7444,18 +7444,18 @@ def casa_fechar(chave: str, obj: dict) -> str:
 _AVISO_ULT = {"ts": 0.0}
 
 
-def avisar_celular(api, titulo: str, txt: str, publicar=None) -> bool:
+def avisar_celular(api, titulo: str, txt: str, publicar=None, alarme: bool = False) -> bool:
     """Manda um aviso pro celular pareado virar notificação (o app escuta, cifrado, se a pessoa ligou
     'Avisos do PC'). Só se houver celular pareado que já recebeu o segredo; no máx. 1 a cada 20s."""
     if not getattr(api, "_mob_tokens", None) or not (config_dir() / "kemy_casa.json").exists() or not relay_disponivel():
         return False
     agora = time.time()
-    if agora - _AVISO_ULT["ts"] < 20:
+    if agora - _AVISO_ULT["ts"] < 20 and not alarme:   # despertador/timer nunca é engolido pelo limite
         return False
     _AVISO_ULT["ts"] = agora
     c = casa_segredo()
     linha = casa_fechar(c["chave"], {"t": "aviso", "titulo": (titulo or "Kemy")[:60], "txt": (txt or "")[:400],
-                                     "ts": int(agora)})
+                                     "ts": int(agora), **({"alarme": 1} if alarme else {})})
     envia = publicar or relay_publicar
 
     def _vai():
@@ -12641,7 +12641,7 @@ class WebApi:
         self._say_reply(f"⏰ Acabou o timer de {nome}!")
         self._actions([("Parar", "para o alarme"), ("Mais 5 min", "timer de 5 minutos")])
         try:
-            avisar_celular(self, "⏰ Timer", f"Acabou o timer de {nome}.")
+            avisar_celular(self, "⏰ Timer", f"Acabou o timer de {nome}.", alarme=True)
         except Exception:
             pass
         self._tocar(30, "timer")
@@ -12692,7 +12692,7 @@ class WebApi:
         self._say_reply(f"⏰ São {a['hora']}! Hora de acordar. ☀️")
         self._actions([("Parar", "para o alarme"), ("Soneca 9 min", "soneca")])
         try:
-            avisar_celular(self, "⏰ Despertador", f"São {a['hora']}! Hora de acordar.")
+            avisar_celular(self, "⏰ Despertador", f"São {a['hora']}! Hora de acordar.", alarme=True)
         except Exception:
             pass
         try:   # acende as luzes devagar se houver lâmpadas conectadas

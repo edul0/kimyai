@@ -8,6 +8,9 @@ import android.app.Service;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 
@@ -25,7 +28,7 @@ import java.util.Map;
  *  "o PC está esquentando" ou "terminei o site" — e isto vira notificação. Só aceita mensagens que abrem
  *  com o segredo (que só aparelhos pareados recebem), recentes e sem repetição. */
 public class AvisosService extends Service {
-    private static final String CANAL_FIXO = "kemy_conectada", CANAL_AVISO = "kemy_avisos";
+    private static final String CANAL_FIXO = "kemy_conectada", CANAL_AVISO = "kemy_avisos", CANAL_ALARME = "kemy_alarme";
     private volatile boolean rodando = false;
     private Thread laco;
     private final Map<String, Long> vistos = new LinkedHashMap<>();
@@ -64,6 +67,17 @@ public class AvisosService extends Service {
             nm.createNotificationChannel(new NotificationChannel(CANAL_FIXO, "Kemy conectada", NotificationManager.IMPORTANCE_MIN));
         if (nm.getNotificationChannel(CANAL_AVISO) == null)
             nm.createNotificationChannel(new NotificationChannel(CANAL_AVISO, "Avisos do PC", NotificationManager.IMPORTANCE_HIGH));
+        if (nm.getNotificationChannel(CANAL_ALARME) == null) {   // despertador/timer: toca como alarme
+            NotificationChannel al = new NotificationChannel(CANAL_ALARME, "Despertador e timer", NotificationManager.IMPORTANCE_HIGH);
+            Uri som = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            if (som == null) som = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            al.setSound(som, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            al.enableVibration(true);
+            al.setVibrationPattern(new long[]{0, 600, 400, 600, 400, 600});
+            al.setBypassDnd(true);
+            nm.createNotificationChannel(al);
+        }
     }
 
     private Notification.Builder base(String canal) {
@@ -115,8 +129,18 @@ public class AvisosService extends Service {
         if (titulo.length() > 60) titulo = titulo.substring(0, 60);
         if (txt.length() > 400) txt = txt.substring(0, 400);
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        nm.notify(nId++ > 7399 ? (nId = 7300) : nId, base(CANAL_AVISO).setContentTitle(titulo).setContentText(txt)
-                .setStyle(new Notification.BigTextStyle().bigText(txt)).setAutoCancel(true).build());
+        boolean alarme = j.optInt("alarme", 0) == 1;
+        Notification.Builder nb = base(alarme ? CANAL_ALARME : CANAL_AVISO).setContentTitle(titulo).setContentText(txt)
+                .setStyle(new Notification.BigTextStyle().bigText(txt)).setAutoCancel(true);
+        if (alarme) {
+            nb.setCategory(Notification.CATEGORY_ALARM);
+            if (Build.VERSION.SDK_INT < 26) {
+                nb.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)).setPriority(Notification.PRIORITY_MAX);
+            }
+        }
+        Notification n = nb.build();
+        if (alarme) n.flags |= Notification.FLAG_INSISTENT;   // repete o som até tocar/arrastar a notificação
+        nm.notify(nId++ > 7399 ? (nId = 7300) : nId, n);
     }
 
     private void dormir(long ms) {

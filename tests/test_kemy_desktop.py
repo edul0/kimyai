@@ -1262,6 +1262,14 @@ class InternetRemotoTests(Base):
         obj = json.loads(AESGCM(k).decrypt(b[:12], b[12:], mid.encode()))
         self.assertEqual((obj["t"], obj["titulo"], obj["txt"]), ("aviso", "Kemy · PC", "O PC está esquentando"))
         self.assertLess(abs(obj["ts"] - time.time()), 5)
+        self.assertNotIn("alarme", obj)
+        # despertador passa mesmo dentro dos 20 s e vai marcado como alarme
+        self.assertTrue(K.avisar_celular(o, "⏰ Despertador", "Hora de acordar", alarme=True,
+                                         publicar=lambda t, l: enviados.append((t, l))))
+        time.sleep(0.3)
+        tipo, mid, dados = enviados[-1][1][0].split(".")
+        b = base64.urlsafe_b64decode(dados + "=" * (-len(dados) % 4))
+        self.assertEqual(json.loads(AESGCM(k).decrypt(b[:12], b[12:], mid.encode()))["alarme"], 1)
 
     def test_pagina_do_app_igual_a_do_pc(self):
         import importlib.util
