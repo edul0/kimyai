@@ -8302,6 +8302,18 @@ class VTubeStudio:
 class WebApi:
     """Ponte JS<->Python para a UI em HTML (pywebview)."""
 
+    def __setattr__(self, nome, valor):
+        # O pywebview percorre TODO atributo público (e os atributos deles) pra montar window.pywebview.api.
+        # Se cair numa janela nativa do Windows (.NET), o grafo é gigante/cíclico e a ponte nunca fica pronta:
+        # a tela abre sem avatar e sem conversas. Objetos internos ficam fora da ponte; só os métodos entram.
+        if not nome.startswith("_") and valor is not None and \
+                not isinstance(valor, (str, int, float, bool, bytes, dict, list, tuple, set, frozenset)):
+            try:
+                object.__setattr__(valor, "_serializable", False)
+            except Exception:
+                pass
+        object.__setattr__(self, nome, valor)
+
     def __init__(self, host: str, port: int) -> None:
         self.window = None
         self.host, self.port = host, int(port)

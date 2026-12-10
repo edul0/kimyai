@@ -1664,6 +1664,19 @@ class AlexaBasicoTests(unittest.TestCase):
             self.assertFalse(api._maybe_alexa("qual a capital da franca"))
 
 
+class PonteTests(unittest.TestCase):
+    def test_objetos_internos_ficam_fora_da_ponte_do_pywebview(self):
+        api = K.WebApi.__new__(K.WebApi)
+
+        class Janela:
+            pass
+        j = Janela()
+        api.window = j
+        api.nome = "x"
+        self.assertFalse(getattr(j, "_serializable", True))   # pywebview pula
+        self.assertEqual(api.nome, "x")
+
+
 class CasaTests(unittest.TestCase):
     def test_entende_comandos(self):
         C = K.CASA
