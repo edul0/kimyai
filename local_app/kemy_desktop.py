@@ -28,6 +28,7 @@ import hashlib
 import zlib
 import datetime
 import random
+import socket
 import threading
 import time
 import urllib.error
@@ -3102,7 +3103,7 @@ BUILD_HINTS = (
     "monte", "montar", "desenvolva", "construa", "edite", "editar", "altere", "alterar",
     "conserte", "corrija", "abra", "abrir", "instale", "instalar", "rode", "rodar", "execute",
     "thumb", "thumbnail", "capa", "miniatura", "logo", "imagem", "foto", "desenho", "arte",
-    "melhore", "melhora", "ajuste", "ajusta", "muda", "mude", "mudar", "deixa", "deixe",
+    "melhore", "melhora", "ajuste", "ajusta", "muda", "mude", "mudar",
     "refaça", "refaca", "refatore", "estilize", "estiliza", "design", "função", "funcao",
     "componente", "tela", "botão", "botao", "formulário", "formulario", "backend", "frontend",
     "doc", "documento", "pdf", "slide", "slides", "apresentação", "apresentacao", "planilha",
@@ -3112,9 +3113,15 @@ BUILD_HINTS = (
 )
 
 
+_BUILD_RE = None
+
+
 def is_build_request(text: str) -> bool:
-    t = (text or "").lower()
-    return any(k in t for k in BUILD_HINTS)
+    """Pedido de criar/editar algo? Palavra INTEIRA ('capital' não tem 'api', 'criança' não tem 'cria')."""
+    global _BUILD_RE
+    if _BUILD_RE is None:
+        _BUILD_RE = re.compile(r"(?<![\w])(?:" + "|".join(sorted(map(re.escape, BUILD_HINTS), key=len, reverse=True)) + r")(?![\w])")
+    return bool(_BUILD_RE.search((text or "").lower()))
 
 
 def _chat_tier_params(tier: str):
@@ -3820,6 +3827,9 @@ def relevant_project_files(base: Path, text: str, max_total: int = 22000) -> str
     return "".join(parts) + listagem
 
 
+_PRAZO_IA = threading.local()   # prazo da resposta em andamento (por thread)
+
+
 class LLMClient:
     def __init__(self, env: dict[str, str]) -> None:
         # Uma chave NVIDIA comeca SEMPRE com 'nvapi-'. Se ela for colada no campo errado
@@ -4201,11 +4211,19 @@ class LLMClient:
                 attempts.append(item)
         if prefer:  # revisao cruzada: tenta um provedor diferente primeiro
             attempts.sort(key=lambda a: 0 if a[0] == prefer else 1)
+        # prazo total da resposta: nada de minutos tentando modelo por modelo (cada _post respeita o que falta)
+        prazo = time.time() + float(os.environ.get("KEMY_PRAZO_IA", "90") or 90)
+        _PRAZO_IA.fim = prazo
+        pulados = []
         for _idx, (prov, model, fn) in enumerate(attempts):
             if prov in getattr(self, "_dead_provs", set()):
                 continue
+            if time.time() > prazo - 3:
+                errors.append("tempo esgotado tentando as IAs")
+                break
             failure = self._provider_failures.get(prov) or {}
             if float(failure.get("until") or 0) > time.time():
+                pulados.append((prov, model, fn))
                 continue
             _t0 = time.time()
             try:
@@ -4231,9 +4249,21 @@ class LLMClient:
                     "until": time.time() + min(120, 15 * failures) if failures >= 2 else 0,
                 }
                 # chave invalida/proibida (401/403) -> desativa o provedor nesta sessao
-                code = getattr(exc, "code", None)
-                if code in (401, 403) or "401" in str(exc) or "Unauthorized" in str(exc):
+                code = getattr(exc, "code", None) or getattr(exc.__cause__, "code", None)
+                if code in (401, 403) or re.match(r"HTTP 40[13]\b", str(exc)) or "Unauthorized" in str(exc):
                     self._dead_provs = getattr(self, "_dead_provs", set()) | {prov}
+        if not errors and pulados and time.time() < prazo - 3:
+            # todas em espera (falharam há pouco): tenta mesmo assim, em vez de dizer "sem provedor"
+            for prov, model, fn in pulados[:4]:
+                if time.time() > prazo - 3:
+                    break
+                try:
+                    res = fn()
+                    self._provider_failures.pop(prov, None)
+                    self.last_llm = (prov, model, 0)
+                    return res
+                except Exception as exc:
+                    errors.append(f"{prov}/{model}: {exc}")
         # Diagnostico claro de QUAIS provedores tem chave (NVIDIA some quando nao ha chave nvapi-).
         have = [n for n, k in (("nvidia", self.nvidia), ("cerebras", self.cerebras), ("groq", self.groq),
                                ("gemini", self.gemini), ("mistral", self.mistral), ("github", self.github),
@@ -4335,6 +4365,9 @@ class LLMClient:
         return mudancas
 
     def _post(self, url: str, headers: dict, payload: dict, timeout: float = 60) -> dict:
+        resta = getattr(_PRAZO_IA, "fim", 0) - time.time()
+        if 0 < resta < timeout:
+            timeout = max(5.0, resta)
         data = json.dumps(payload).encode("utf-8")
         # User-Agent de navegador: evita o bloqueio 403/1010 do Cloudflare (Cerebras/Groq).
         headers = {"User-Agent": BROWSER_UA, "Accept": "application/json", **headers}
@@ -4360,8 +4393,10 @@ class LLMClient:
                 raise RuntimeError(f"HTTP {exc.code} {body}".strip()) from exc
             except Exception as exc:
                 last_err = exc
-                if attempt < 3:
-                    time.sleep(1.0 * (attempt + 1))
+                # tempo esgotado / sem rede: tentar de novo no mesmo lugar só multiplica a espera
+                lento = isinstance(exc, (TimeoutError, socket.timeout)) or "timed out" in str(exc).lower()
+                if attempt < 1 and not lento and not isinstance(exc, urllib.error.URLError):
+                    time.sleep(1.0)
                     continue
                 raise
         raise last_err or RuntimeError("falha desconhecida")
@@ -4659,7 +4694,10 @@ class LLMClient:
                                      method="POST")
         full = ""
         with urllib.request.urlopen(req, timeout=getattr(self, "_stream_timeout", 45)) as resp:
+            _ult = time.time()
             for raw in resp:
+                if not full and time.time() - _ult > getattr(self, "_stream_timeout", 45):
+                    raise TimeoutError("sem resposta (só sinais de espera)")   # fila cheia: passa pra próxima IA
                 line = raw.decode("utf-8", "ignore").strip()
                 if not line.startswith("data:"):
                     continue
@@ -4707,7 +4745,10 @@ class LLMClient:
     def _gemini_sse(self, req, on_chunk) -> str:
         full = ""
         with urllib.request.urlopen(req, timeout=getattr(self, "_stream_timeout", 45)) as resp:
+            _ult = time.time()
             for raw in resp:
+                if not full and time.time() - _ult > getattr(self, "_stream_timeout", 45):
+                    raise TimeoutError("sem resposta (só sinais de espera)")   # fila cheia: passa pra próxima IA
                 line = raw.decode("utf-8", "ignore").strip()
                 if not line.startswith("data:"):
                     continue
@@ -5295,14 +5336,12 @@ class Speaker:
             if not os.path.exists(path) or os.path.getsize(path) < 256:
                 raise RuntimeError("edge-tts falhou")
         except Exception:
+            # voz escolhida falhou AGORA (rede piscou): só ESTA frase vai na reserva; a sua voz continua escolhida
             reserva = "pt-BR-ThalitaMultilingualNeural" if self.voice == VOZ_RESERVA else VOZ_RESERVA
-            if getattr(self, "_reserva_usada", False):
-                raise
-            self._reserva_usada = True
-            if self.log:   # voz escolhida indisponível: troca pela reserva (e avisa uma vez)
-                self.log(f"A voz escolhida não respondeu agora; usei a {'Thalita' if 'Thalita' in reserva else 'Francisca'}.")
-            self.voice = reserva
-            asyncio.run(_gen(self.voice))
+            if self.log and not getattr(self, "_reserva_avisada", False):
+                self._reserva_avisada = True
+                self.log(f"A voz escolhida não respondeu agora; usei a {'Thalita' if 'Thalita' in reserva else 'Francisca'} nesta frase.")
+            asyncio.run(_gen(reserva))
             if not os.path.exists(path) or os.path.getsize(path) < 256:
                 raise RuntimeError("edge-tts falhou")
         return path
@@ -5384,6 +5423,12 @@ class Speaker:
         if self._engine is not None:
             try:
                 self._engine.stop()
+            except Exception:
+                pass
+        cb = getattr(self, "on_stop", None)   # parou no meio: avisa (senão a Kemy fica "falando" pra sempre e surda)
+        if cb:
+            try:
+                cb()
             except Exception:
                 pass
 
@@ -8611,6 +8656,7 @@ class WebApi:
         self.taskdb = TaskStore(config_dir() / "kemy_tasks.db")   # fila resumivel (2o plano)
         self.speaker.on_start = self._on_speak_start
         self.speaker.on_done = self._on_speak_done
+        self.speaker.on_stop = self._on_speak_stop
         self.listener = Listener()
         threading.Thread(target=self._mini_mouth_loop, daemon=True).start()
 
@@ -8637,6 +8683,15 @@ class WebApi:
         self.vts.speaking = True
         self._speaking = True
         self._state("speaking")
+
+    def _on_speak_stop(self) -> None:
+        """Fala interrompida (parar/mudo/microfone): solta o estado 'falando' sem rearmar a escuta."""
+        self.vts.speaking = False
+        self._speaking = False
+        try:
+            self.vts.set_mouth(0.0)
+        except Exception:
+            pass
 
     def _on_speak_done(self) -> None:
         self.vts.speaking = False
@@ -9230,6 +9285,7 @@ class WebApi:
                 nome = " ".join(h["sig"].split()[:3])
                 msg = f"Reparei que você costuma me pedir coisas como \"{ex}\". Quer que eu crie um atalho pra isso? É só dizer 'sim'."
             self._pending_habit = h
+            self._pending_habit_ts = time.time()
             self._msg("kemy", "💡 " + msg)
             if self.speaker.available:
                 self.speaker.say(msg[:240]); self._state("speaking")
@@ -9242,11 +9298,18 @@ class WebApi:
         h = getattr(self, "_pending_habit", None)
         if not h:
             return False
+        if time.time() - getattr(self, "_pending_habit_ts", 0) > 120:   # oferta velha: não pega mensagem nova como resposta
+            self._pending_habit = None
+            return False
         t = (text or "").strip().lower()
-        sim = re.match(r"(?i)^(sim|s|claro|pode|pode ser|quero|bora|isso|fa[çc]a|manda|com certeza|aceito|ok|blz|beleza)\b", t)
-        nao = re.match(r"(?i)^(n[ãa]o|nao|nops|deixa|agora n[ãa]o|depois|melhor n[ãa]o|esquece)\b", t)
+        # resposta CURTA (só 'sim'/'não'…): 'quero um site de padaria' não é aceitar o atalho
+        sim = len(t) <= 30 and re.fullmatch(r"(?i)(sim|s|claro|pode|pode ser|quero|bora|isso|fa[çc]a|manda|com certeza|aceito|ok|blz|beleza)"
+                                            r"(?: (?:sim|pode|cria|faz|por favor|kemy))*[.!]*", t)
+        nao = len(t) <= 30 and re.fullmatch(r"(?i)(n[ãa]o|nao|nops|agora n[ãa]o|depois|melhor n[ãa]o|esquece|deixa (?:pra l[aá]|quieto))"
+                                            r"(?: (?:obrigad[oa]|valeu|kemy))*[.!]*", t)
         if not (sim or nao):
-            return False   # resposta não relacionada -> segue o fluxo normal
+            self._pending_habit = None   # falou de outra coisa: a oferta caduca
+            return False
         self._pending_habit = None
         vistos = self._load_json(config_dir() / "kemy_habito_visto.json", [])
         if h.get("sig") and h["sig"] not in vistos:
@@ -12361,7 +12424,8 @@ class WebApi:
         try:
             if ((re.search(r"\b(historico|ultimas horas|dia todo|grafico)\b", t)
                  and re.search(r"\b(pc|computador|maquina|cpu|processador|gpu|temperatura|notebook|memoria)\b", t))
-                    or (re.search(r"\bhoje\b", t) and re.search(r"\b(temperatura|esquent\w*|quente|aqueceu)\b", t))):
+                    or (re.search(r"\bhoje\b", t) and re.search(r"\b(temperatura|esquent\w*|quente|aqueceu)\b", t)
+                        and re.search(r"\b(pc|computador|maquina|cpu|processador|gpu|placa|notebook)\b", t))):
                 self._say_reply(self.resumo_hist())
                 return True
             if (re.search(r"\b(temperatura|temp|quente|esquent\w*|aquec\w*|calor)\b", t)
@@ -12980,6 +13044,8 @@ class WebApi:
                 self._say_reply("\n".join(f"⏳ {tm.get('nome') or self._fmt_dur(tm['dur'])}: faltam "
                                           f"{self._fmt_dur(max(0, tm['fim'] - time.time()))}" for tm in ts.values()))
             return True
+        if is_build_request(t) and re.search(r"\b(app|site|programa|jogo|pagina|codigo)\b", t):
+            return False   # 'cria um app de timer de 25 minutos' é pedido de código
         if re.search(r"\b(cancela|para|tira|desliga)\w*\b.*\btimers?\b", t):
             ts = getattr(self, "_timers", {}) or {}
             for tm in ts.values():
@@ -13151,11 +13217,12 @@ class WebApi:
         """Intercepta pedidos de relógio/lembrete/timer/agenda. Retorna True se tratou."""
         low = (text or "").strip().lower()
         # Relógio / calendário: responde na hora
-        if re.search(r"(?i)^(que horas|qual.*hora|horas s[ãa]o)\b", low):
+        if re.fullmatch(r"(?i)\W*(kemy\W+)?(que horas (s[ãa]o|[ée])( agora)?|qual (a|é a|e a) hora( agora)?|horas s[ãa]o|me diz as horas|"
+                        r"sabe que horas s[ãa]o)\W*", low):
             n = datetime.datetime.now()
             self._say_reply(f"Agora são {n.strftime('%H:%M')}.")
             return True
-        if re.search(r"(?i)\b(que dia (é|e) hoje|qual.*data|data de hoje|que dia (é|e) amanh)", low):
+        if re.search(r"(?i)\b(que dia (é|e) hoje|qual (a|é a|e a) data( de)? hoje|qual (a|é a) data\W*$|data de hoje|que dia (é|e) amanh)", low):
             n = datetime.datetime.now()
             d = n + (datetime.timedelta(days=1) if "amanh" in low else datetime.timedelta())
             self._say_reply(f"Hoje é {self.DOW_PT[n.weekday()]}, {n.day} de {self.MES_PT[n.month-1]} de {n.year}."
@@ -13176,7 +13243,19 @@ class WebApi:
                 self._say_reply("Sua agenda:\n" + "\n".join(linhas))
             return True
         # Cancelar
-        if re.search(r"(?i)\b(cancela|apaga|limpa|remove)\b.*\b(lembrete|alarme|timer|agenda|compromisso)", low):
+        mc = re.search(r"(?i)\b(cancela|apaga|limpa|remove)\b.*\b(lembretes?|alarmes?|timers?|agenda|compromissos?)\b\s*(?:d[aoe]s?|sobre|pra|para)?\s*(.*)$", low)
+        if mc:
+            alvo = re.sub(r"[^\w ]", "", mc.group(3) or "").strip()
+            if alvo and not re.fullmatch(r"(tudo|todos|todas)", alvo):
+                ativos = [r for r in self.reminders if not r.get("done")]
+                achou = [r for r in ativos if alvo in (r.get("text") or "").lower()]
+                if not achou:
+                    self._say_reply(f"Não achei lembrete sobre “{alvo}”. Diga **meus lembretes** pra ver a lista.")
+                    return True
+                self.reminders = [r for r in self.reminders if r not in achou]
+                save_reminders(self.reminders)
+                self._say_reply(f"Apaguei {len(achou)} lembrete(s) sobre “{alvo}”.")
+                return True
             self.reminders = []
             save_reminders(self.reminders)
             self._say_reply("Pronto, limpei todos os lembretes e a agenda.")
@@ -16267,7 +16346,12 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
                 try:
                     while (getattr(self, "clap_on", False) and not self._quitting
                            and not (self.busy or self._speaking or self.continuous)):
-                        if det.feed(st.read(256, exception_on_overflow=False)):
+                        try:
+                            bloco = st.read(256, exception_on_overflow=False)
+                        except Exception:   # fone tirado / troca de microfone: reabre o mic em vez de morrer
+                            time.sleep(1)
+                            break
+                        if det.feed(bloco):
                             acionou = True
                             break
                 finally:
@@ -16301,26 +16385,49 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
     def _wake_loop(self) -> None:
         """Escuta em segundo plano; ao ouvir 'Kemy', trata o resto da fala como comando.
         Tolera variações que o reconhecedor faz (kemi, kemmy, quem é…)."""
+        if getattr(self, "_wake_running", False):   # liga/desliga rápido não deixa 2 escutas abertas
+            return
+        self._wake_running = True
+        try:
+            self._wake_loop_corpo()
+        finally:
+            self._wake_running = False
+
+    def _wake_loop_corpo(self) -> None:
         WAKE = ("kemy", "kemi", "kemmy", "quemy", "kem ", "quem é", "remy", "kely", "kenny", "keny", "creme")
         while not self._quitting and self.wake_on:
-            if self.busy or self._speaking or self.continuous:
+            if self.busy or self._speaking or self.continuous or self.listener_busy():
                 time.sleep(0.4)
                 continue
+            try:
+                self._wake_passo(WAKE)
+            except Exception as e:   # um erro num comando não mata o 'Ei Kemy'
+                log_telemetry({"ev": "wake_erro", "err": str(e)[:160]})
+                time.sleep(1)
+
+    def _wake_passo(self, WAKE) -> None:
+        if True:
             txt = self.listener.listen_text(timeout=6, phrase_limit=7)
             if not txt or not self.wake_on:
-                continue
+                return
             low = " " + txt.lower().strip() + " "
             if self._routine_match(txt):
                 self._handle(txt.strip())
-                continue
+                return
             hit = next((w for w in WAKE if w in low), None)
             if not hit:
-                continue
+                return
             # comando = o que vem depois do "kemy"
             i = low.rfind(hit)
             cmd = txt[max(0, i - 1 + len(hit)):].strip(" ,.!?;:")
             if not cmd:   # só chamou o nome -> confirma e ouve o comando
                 self._say_reply("Oi! Pode falar.")
+                fim = time.time() + 8   # espera ela terminar de falar (senão o mic ouve a própria Kemy)
+                time.sleep(0.4)
+                while time.time() < fim and (self._speaking or not self.speaker._queue.empty()
+                                             or getattr(self.speaker, "_synth_busy", False)):
+                    time.sleep(0.15)
+                time.sleep(0.25)
                 cmd = self.listener.listen_text(timeout=6, phrase_limit=30)
             if cmd and cmd.strip() and not self.busy:
                 # reconhece QUEM falou (se o módulo opcional estiver ativo)
@@ -16508,6 +16615,12 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
             self._run_background(text)
             self._state("idle")
             return
+        if self.busy:   # ainda respondendo a anterior: não mistura duas respostas no mesmo balão
+            fila = self.__dict__.setdefault("_fila_msgs", [])
+            if len(fila) < 3:
+                fila.append(text)
+                self._msg("sys", "Termino a resposta anterior e já respondo essa.", store=False)
+            return
         self.busy = True
         self._state("thinking")
         threading.Thread(target=self._process, args=(text,), daemon=True).start()
@@ -16542,8 +16655,13 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         if not m:
             return False
         lesson = m.group(1).strip().rstrip(".!").strip()
-        if len(lesson) < 3:
-            return False
+        if len(lesson) < 3 or t.rstrip().endswith("?"):
+            return False   # 'lembra de mim?' é pergunta, não algo pra guardar
+        try:   # 'lembra de tomar o remédio às 20h' é LEMBRETE com hora, não memória
+            if self._parse_reminder(t):
+                return False
+        except Exception:
+            pass
         if lesson not in self.memories:
             self.memories.append(lesson)
             save_memorias(self.memories)
@@ -16719,8 +16837,17 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         if re.fullmatch(r"(?:sai(?:r)?|desconecta(?:r)?|para(?:r)?)\s+(?:d[oe]\s+)?minecraft|sai do mine", t):
             self.mc_stop(); self._state("idle"); return True
         # Parar tudo (jogo / PC / showdown)
-        if re.fullmatch(r"(?:parar?|para tudo|stop|chega|cancela(?:r)?)", t):
-            self.stop_game(); self.stop_computer(); self.stop_showdown(); self._state("idle"); return True
+        if re.fullmatch(r"(?:kemy )?(?:parar?|para tudo|stop|chega|cancela(?:r)?|para de falar|cala a boca|cala boca|silencio|"
+                        r"fica quieta|shh+|xiu)(?: kemy)?", t):
+            try:
+                self.stop_speak()   # 'para' enquanto ela fala: cala na hora
+            except Exception:
+                pass
+            self.stop_game(); self.stop_computer(); self.stop_showdown()
+            self._msg("sys", "⏹ Parei.", store=False)
+            if not self.busy:
+                self._state("idle")
+            return True
         # Pokémon Showdown (batalha online)
         if re.fullmatch(r"(?:showdown|batalha(?:r)?(?: de| no)? pok\w*|joga(?:r)? showdown|pok\w* showdown)", t):
             self.showdown_play(); return True
@@ -16846,7 +16973,9 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
                 if not fim and buf["falado"] == 0 and len(limpo) > 70:   # 1ª frase longa: começa a falar na vírgula
                     vs = [m.end() for m in re.finditer(r"[,;:](?=\s)", limpo) if m.end() >= 35]
                     fim = vs[-1] if vs else 0
-            fim = min(fim, 600)
+            if fim > 600:   # corta num fim de frase (ou espaço), nunca no meio da palavra
+                ms6 = [m.end() for m in re.finditer(r"[.!?…](?=\s|$)", limpo[:600])]
+                fim = ms6[-1] if ms6 else (limpo.rfind(" ", 0, 600) if limpo.rfind(" ", 0, 600) > 0 else 600)
             trecho = limpo[buf["falado"]:fim]
             if fim > buf["falado"] and trecho.strip():
                 self.speaker.say(trecho)
@@ -17307,7 +17436,20 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
             return None
         import math
         nq = math.sqrt(sum(x * x for x in qv)) or 1.0
-        cache = self._vecs_for(texts)
+        falt = [t for t in texts if self._emb_key(t) not in self._emb_cache]
+        if len(falt) > 3:   # muita lembrança sem vetor: calcula em 2º plano e responde com o que já tem
+            if not getattr(self, "_emb_bg", False):
+                self._emb_bg = True
+                def _bg(lst=falt[:120]):
+                    try:
+                        for i in range(0, len(lst), 60):
+                            self._vecs_for(lst[i:i + 60])
+                    finally:
+                        self._emb_bg = False
+                threading.Thread(target=_bg, daemon=True).start()
+            cache = {t: self._emb_cache.get(self._emb_key(t)) for t in texts}
+        else:
+            cache = self._vecs_for(texts)
         scored = []
         for i, t in enumerate(texts):
             v = cache.get(t)
@@ -18073,6 +18215,10 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         except Exception as exc:
             chat, save = (f"Falhei: {exc}", None)
         self.busy = False
+        fila = self.__dict__.get("_fila_msgs") or []
+        if fila:   # mensagem que chegou enquanto respondia: processa agora (sem perder)
+            prox = fila.pop(0)
+            threading.Timer(0.3, lambda: self._process_fila(prox)).start()
         if getattr(self, "_streamed_done", False):
             # ja foi exibido em tempo real (streaming): so guarda no historico
             self._streamed_done = False
@@ -18099,11 +18245,26 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         threading.Thread(target=self._maybe_episode, daemon=True).start()   # memória entre conversas
         if getattr(self, "_spoke_stream", False):   # já foi falando enquanto escrevia (streaming)
             self._spoke_stream = False
+            try:   # a fala pode ter acabado ANTES de liberar o 'busy': rearma a escuta do modo conversa
+                sp = self.speaker
+                if not self._speaking and sp._queue.empty() and sp._audio_q.empty() and not getattr(sp, "_synth_busy", False):
+                    self._after_speak()
+            except Exception:
+                pass
         elif self.speaker.available and chat:
             self.speaker.say(chat[:600])
             self._state("speaking")
         else:
             self._after_speak()
+
+    def _process_fila(self, text: str) -> None:
+        if self.busy:
+            self.__dict__.setdefault("_fila_msgs", []).insert(0, text)
+            return
+        self.busy = True
+        self._state("thinking")
+        threading.Thread(target=self._process, args=(text,), daemon=True).start()
+        threading.Thread(target=self._busy_heartbeat, daemon=True).start()
 
     def _process_direct(self, text: str):
         it = self._cur()
@@ -18120,9 +18281,8 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         current = "" if so_papo else relevant_project_files(base, text)   # RAG de codebase (só o relevante)
         # Conversa simples -> prompt LEVE e resposta rapida; criar/editar codigo -> prompt completo.
         # Projeto aberto só vira tarefa de código quando a mensagem fala do projeto (não "qual a capital da França?")
-        do_projeto = bool(re.search(r"(?i)\b(site|p[aá]gina|projeto|c[oó]digo|arquivo|bot[aã]o|menu|layout|cor(es)?|fonte|"
-                                    r"imagem|imagens|foto|css|html|js|script|erro|bug|funciona|quebr|tela|se[çc][aã]o|"
-                                    r"rodap[eé]|cabe[çc]alho|formul[aá]rio|banner|logo|texto d|deploy|publica|app)\b", text or ""))
+        do_projeto = bool(re.search(r"(?i)\b(site|p[aá]gina|projeto|c[oó]digo|arquivo|bot[aã]o|menu|layout|css|html|js|"
+                                    r"script|bug|se[çc][aã]o|rodap[eé]|cabe[çc]alho|formul[aá]rio|banner|deploy)\b", text or ""))
         build = (not so_papo) and (is_build_request(text) or (bool(current) and do_projeto))
         msgs = []
         for e in (it.get("log") if it else []) or []:
@@ -18211,6 +18371,12 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
                     reply = self._chat_streaming(system, msgs[-hist_n:], tier=tier)   # resposta em tempo real
                     self._streamed_done = True
             except Exception:
+                if getattr(self, "_spoke_stream", False):   # falou um pedaço e a IA caiu: a resposta nova é falada inteira
+                    try:
+                        self.speaker.stop()
+                    except Exception:
+                        pass
+                    self._spoke_stream = False
                 mt, fa, pf = _chat_tier_params(tier)
                 reply = self.llm.chat(system, msgs[-hist_n:], max_tokens=mt, fast=fa, prefer=pf)
             fixed = self._code_selfcheck(reply)   # código Python da resposta precisa ao menos compilar
@@ -18298,8 +18464,9 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         ths = [threading.Thread(target=f, daemon=True) for f in (_r_reqs, _r_refs, _r_plano, _r_route)]
         for t in ths:
             t.start()
+        _fim_join = time.time() + 95   # prazo ÚNICO pros 4 (antes eram 95 s cada, um depois do outro)
         for t in ths:
-            t.join(timeout=95)
+            t.join(timeout=max(0.0, _fim_join - time.time()))
         if R.get("reqs"):
             system += ("\n\nREQUISITOS DO PEDIDO (atenda TODOS, sem esquecer nenhum; ao final confira "
                        "item por item):\n" + R["reqs"])
@@ -20533,7 +20700,12 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         ult = getattr(self, "_ultimo_pedido_img", None)
         if ult and time.time() - ult[1] < 900 and len(t) < 160 and not self._GERA_IMG_RE.search(t) and re.match(
                 r"(?:agora\s+|e\s+)?(?:mais|menos|muda|mude|troca|troque|coloca|coloque|poe|ponha|tira|tire|deixa|deixe|"
-                r"faz|faca|outr[oa]|sem|com|em\s+(?:estilo|formato)|estilo|formato|versao|refaz|refaca|melhora|melhore)\b", t):
+                r"faz|faca|outr[oa]|sem|com|em\s+(?:estilo|formato)|estilo|formato|versao|refaz|refaca|melhora|melhore)\b", t) and (
+                # precisa falar da imagem (cor, fundo, estilo, realista...) — 'com certeza', 'sem problemas', 'faz um site' não
+                re.search(r"\b(imagem|foto|desenho|ela|isso|essa|fundo|cor|cores|estilo|formato|story|stories|wallpaper|banner|"
+                          r"realista|cartoon|anime|escur\w*|clar\w*|colorid\w*|brilh\w*|vers[aã]o|outra|outro|detalh\w*|"
+                          r"vermelh\w*|azul|verde|amarel\w*|roxo|rosa|pret\w*|branc\w*|sorrindo|grande|pequen\w*|zoom|luz|"
+                          r"noite|dia|chuva|neve|ceu|texto|logo|nome)\b", t) and not re.search(r"\b(site|pagina|app|sistema|codigo|programa|jogo|planilha)\b", t)):
             threading.Thread(target=self._gerar_imagem, args=(ult[0] + ". Ajuste pedido: " + text,), daemon=True).start()
             return True
         m = self._GERA_IMG_RE.search(t)

@@ -2090,6 +2090,43 @@ class NomeKemyTests(unittest.TestCase):
         self.assertEqual(c("passa o creme pra mim"), "passa o creme pra mim")
 
 
+KF = K.KF
+
+
+class RevisaoRotasTests(unittest.TestCase):
+    def test_build_so_com_palavra_inteira(self):
+        self.assertFalse(K.is_build_request("qual a capital da França?"))
+        self.assertFalse(K.is_build_request("minha criança tá doente"))
+        self.assertFalse(K.is_build_request("deixa eu te contar uma coisa"))
+        self.assertTrue(K.is_build_request("cria um site de padaria"))
+        self.assertTrue(K.is_build_request("faz uma api em python"))
+
+    def test_frase_comum_nao_vira_automacao(self):
+        self.assertFalse(KF.e_pedido_automacao("toda noite eu tenho pesadelo"))
+        self.assertFalse(KF.e_pedido_automacao("todo dia eu acordo cansado"))
+        self.assertTrue(KF.e_pedido_automacao("todo dia às 8h me manda as notícias"))
+        self.assertTrue(KF.e_pedido_automacao("toda noite apaga as luzes"))
+
+    def test_lista_de_tarefas_nao_e_compras(self):
+        self.assertEqual(KF.entender_lista("mostra minha lista de tarefas"), ("", []))
+        self.assertEqual(KF.entender_lista("adiciona leite na lista de compras")[0], "add")
+
+    def test_hora_e_data_so_quando_pergunta_mesmo(self):
+        o = K.WebApi.__new__(K.WebApi)
+        o.falas = []
+        o._say_reply = o.falas.append
+        o.reminders = []
+        self.assertTrue(o._maybe_reminder("que horas são?"))
+        self.assertFalse(o._maybe_reminder("qual a melhor hora pra dormir?"))
+        self.assertFalse(o._maybe_reminder("qual a data de lançamento do GTA 6?"))
+
+    def test_oferta_de_atalho_caduca(self):
+        o = K.WebApi.__new__(K.WebApi)
+        o._pending_habit, o._pending_habit_ts = {"sig": "x", "texts": ["x"]}, time.time()
+        self.assertFalse(o._maybe_confirm_habit("quero um site de padaria"))
+        self.assertIsNone(o._pending_habit)
+
+
 class PalmasTests(unittest.TestCase):
     @staticmethod
     def _bloco(amp, ruido=True, n=256):

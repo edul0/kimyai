@@ -423,14 +423,27 @@ def _norm_auto(t: str) -> str:
     return re.sub(r"\s+", " ", "".join(c for c in t if unicodedata.category(c) != "Mn")).strip(" .!?")
 
 
+# "toda noite eu tenho pesadelo" NÃO é automação: precisa de horário explícito, intervalo, e-mail ou um pedido
+_AUTO_HORA_RE = re.compile(r"\b(?:as|a)\s+\d{1,2}(?:[:h]\d{2})?\b|\b\d{1,2}\s*(?:h|horas?)\b|\b\d{1,2}:\d{2}\b|meio[- ]dia|meia[- ]noite|a\s+cada\s+\d")
+_AUTO_ACAO_RE = re.compile(r"\b(me\s+\w+|manda|mande|avisa|avise|lembra|lembre|mostra|mostre|fala|fale|diz|diga|liga|ligue|desliga|"
+                           r"desligue|acende|acenda|apaga|apague|toca|toque|resume|resuma|abre|abra|roda|rode|executa|execute|"
+                           r"verifica|verifique|checa|cheque|limpa|limpe|faz|faca|notifica|envia|envie|le|leia|status)\b")
+
+
+def _automacao_de_verdade(t: str) -> bool:
+    return bool(re.search(r"(?:sempre que|quando)\s+(?:chegar|receber|vier)", t) or _AUTO_HORA_RE.search(t)
+                or _AUTO_ACAO_RE.search(t))
+
+
 def e_pedido_automacao(texto: str) -> bool:
-    return bool(_GATILHO_RE.match(_norm_auto(texto)))
+    t = _norm_auto(texto)
+    return bool(_GATILHO_RE.match(t)) and _automacao_de_verdade(t)
 
 
 def entender_automacao(texto: str) -> dict:
     """Texto -> {'quando': {...}, 'acao': '...', 'celular': bool, 'descricao': '...'} ou {} se não entendeu."""
     t = _norm_auto(texto)
-    if not _GATILHO_RE.match(t):
+    if not _GATILHO_RE.match(t) or not _automacao_de_verdade(t):
         return {}
     celular = bool(re.search(r"\b(no|pro|para o|pelo)\s+(celular|telefone|cel)\b|\bnotifica", t))
     resto = t
@@ -592,6 +605,8 @@ def entender_alarme(t: str) -> dict:
 
 def entender_lista(t: str) -> tuple:
     """Lista de compras: ('add'|'tira'|'ver'|'limpa'|'manda', [itens]) ou ('', [])."""
+    if re.search(r"\b(tarefas?|afazeres|pendencias|to ?do)\b", t) and not re.search(r"\bcompras?\b", t):
+        return "", []   # 'minha lista de tarefas' é a lista de tarefas, não a de compras
     if not re.search(r"\blistas? de compras?\b|\bminha lista\b|\b(na|da) lista$|\b(na|da) (minha )?lista\b(?! de)|"
                      r"^(limpa|apaga|zera|esvazia|manda|envia|ve|mostra) a lista\b(?! de (?!compras))", t):
         return "", []
