@@ -5017,18 +5017,18 @@ def detect_emotion(text: str) -> str:
     return "neutro"
 
 
-# Vozes neurais grátis (Microsoft Edge). A Thalita é a mais natural/expressiva em pt-BR; a Francisca fica de reserva.
+# Vozes neurais grátis (Microsoft Edge). Padrão: Francisca (a voz antiga, mais natural sem mexer no tom).
 VOZES = [
-    ("pt-BR-ThalitaMultilingualNeural", "Thalita", "natural e expressiva (padrão)"),
+    ("pt-BR-FranciscaNeural", "Francisca", "a voz clássica dela, clara e natural (padrão)"),
+    ("pt-BR-ThalitaMultilingualNeural", "Thalita", "expressiva, multilíngue"),
     ("kemy-fofa", "Fofa", "estilo anime: mais aguda, animada e rapidinha"),
-    ("pt-BR-FranciscaNeural", "Francisca", "clássica e bem clara"),
     ("en-US-AvaMultilingualNeural", "Ava", "suave, com um sotaque leve"),
     ("en-US-EmmaMultilingualNeural", "Emma", "jovem e animada, sotaque leve"),
     ("pt-BR-AntonioNeural", "Antônio", "masculina"),
 ]
 VOZ_PADRAO, VOZ_RESERVA = VOZES[0][0], "pt-BR-FranciscaNeural"
 # Estilos montados em cima de uma voz neural: (voz base, velocidade extra %, tom extra Hz)
-VOZ_ESTILO = {"kemy-fofa": ("pt-BR-ThalitaMultilingualNeural", 8, 38)}
+VOZ_ESTILO = {"kemy-fofa": ("pt-BR-ThalitaMultilingualNeural", 6, 22)}
 VOZ_APELIDO = {"anime": "kemy-fofa", "fofinha": "kemy-fofa"}
 
 
@@ -5051,11 +5051,12 @@ def voz_salva() -> str:
 
 # Ajuste de voz por emocao. Edge TTS aceita rate/pitch; ElevenLabs, stability/style.
 EMO_EDGE = {
-    "animada":   {"rate": "+14%", "pitch": "+18Hz"},
-    "feliz":     {"rate": "+7%",  "pitch": "+10Hz"},
-    "carinhosa": {"rate": "-6%",  "pitch": "+6Hz"},
-    "seria":     {"rate": "-4%",  "pitch": "-6Hz"},
-    "triste":    {"rate": "-10%", "pitch": "-12Hz"},
+    # mudanças pequenas de tom: deslocar muito o tom da voz neural deixa ela robótica
+    "animada":   {"rate": "+8%",  "pitch": "+4Hz"},
+    "feliz":     {"rate": "+4%",  "pitch": "+2Hz"},
+    "carinhosa": {"rate": "-4%",  "pitch": "+0Hz"},
+    "seria":     {"rate": "-3%",  "pitch": "-2Hz"},
+    "triste":    {"rate": "-8%",  "pitch": "-4Hz"},
     "neutro":    {"rate": "+0%",  "pitch": "+0Hz"},
 }
 EMO_ELEVEN = {
@@ -5266,11 +5267,13 @@ class Speaker:
             if not os.path.exists(path) or os.path.getsize(path) < 256:
                 raise RuntimeError("edge-tts falhou")
         except Exception:
-            if self.voice == VOZ_RESERVA:
+            reserva = "pt-BR-ThalitaMultilingualNeural" if self.voice == VOZ_RESERVA else VOZ_RESERVA
+            if getattr(self, "_reserva_usada", False):
                 raise
-            if self.log:   # voz escolhida indisponível: volta pra reserva (e avisa uma vez)
-                self.log("A voz escolhida não respondeu agora; usei a Francisca.")
-            self.voice = VOZ_RESERVA
+            self._reserva_usada = True
+            if self.log:   # voz escolhida indisponível: troca pela reserva (e avisa uma vez)
+                self.log(f"A voz escolhida não respondeu agora; usei a {'Thalita' if 'Thalita' in reserva else 'Francisca'}.")
+            self.voice = reserva
             asyncio.run(_gen(self.voice))
             if not os.path.exists(path) or os.path.getsize(path) < 256:
                 raise RuntimeError("edge-tts falhou")

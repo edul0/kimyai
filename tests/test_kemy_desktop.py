@@ -1363,7 +1363,7 @@ class VozEscolhaTests(unittest.TestCase):
         self.assertEqual(o.speaker.voice, "pt-BR-AntonioNeural")
         self.assertEqual(K.voz_salva(), "pt-BR-AntonioNeural")      # fica salva
         self.assertTrue(o._maybe_voz("usa a voz da Thalita"))
-        self.assertEqual(o.speaker.voice, K.VOZ_PADRAO)
+        self.assertEqual(o.speaker.voice, "pt-BR-ThalitaMultilingualNeural")
         for nada in ("aprende minha voz", "voz alta por favor agora", "abaixa o volume da voz", "voz xyz"):
             self.assertFalse(o._maybe_voz(nada), nada)
 
@@ -1473,7 +1473,7 @@ class ModelosTests(unittest.TestCase):
 
 class VozFofaTests(unittest.TestCase):
     def test_estilo_fofa_soma_tom_e_velocidade_na_thalita(self):
-        self.assertEqual(K._voz_edge("kemy-fofa", "+14%", "+18Hz"), ("pt-BR-ThalitaMultilingualNeural", "+22%", "+56Hz"))
+        self.assertEqual(K._voz_edge("kemy-fofa", "+14%", "+18Hz"), ("pt-BR-ThalitaMultilingualNeural", "+20%", "+40Hz"))
         self.assertEqual(K._voz_edge("pt-BR-FranciscaNeural", "-4%", "-6Hz"), ("pt-BR-FranciscaNeural", "-4%", "-6Hz"))
 
 
