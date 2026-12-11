@@ -2006,6 +2006,44 @@ class BancoFotosTests(unittest.TestCase):
         self.assertEqual(r[0]["creator"], "Ana")
 
 
+class MidiaEVozTests(unittest.TestCase):
+    def _api(self):
+        o = K.WebApi.__new__(K.WebApi)
+        o.falas = []
+        o._say_reply = o.falas.append
+        o._tratamento = lambda: ""
+        o._media_pause = lambda: None
+        o._media_resume = lambda: None
+        return o
+
+    def test_pausar_e_continuar_video(self):
+        o = self._api()
+        for frase in ("pausar o vídeo", "Kemy, pausa", "pausa o youtube", "da um pause"):
+            self.assertTrue(o._maybe_pc_control(frase), frase)
+        self.assertTrue(o._maybe_pc_control("continuar o vídeo"))
+        self.assertTrue(o._maybe_pc_control("continua"))          # logo depois de pausar: é o vídeo
+
+    def test_continua_sozinho_sem_pausa_nao_e_video(self):
+        o = self._api()
+        self.assertFalse(o._maybe_pc_control("continua"))         # pode ser 'continua a resposta'
+        self.assertTrue(o._maybe_pc_control("continua o vídeo"))
+
+    def test_whisper_da_groq_e_filtra_fantasma(self):
+        ouvinte = K.Listener.__new__(K.Listener)
+        resp = um.MagicMock()
+        resp.__enter__.return_value.read.return_value = json.dumps({"text": "pausa o vídeo"}).encode()
+        with um.patch.dict(os.environ, {"GROQ_API_KEY": "gsk_teste"}), \
+                um.patch.object(K.urllib.request, "urlopen", return_value=resp) as uo:
+            self.assertEqual(ouvinte._groq_whisper(b"RIFF....WAVE"), "pausa o vídeo")
+            req = uo.call_args[0][0]
+            self.assertIn("audio/transcriptions", req.full_url)
+            self.assertIn(b"whisper-large-v3", req.data)
+        resp.__enter__.return_value.read.return_value = json.dumps({"text": "Legendas pela comunidade Amara.org"}).encode()
+        with um.patch.dict(os.environ, {"GROQ_API_KEY": "gsk_teste"}), \
+                um.patch.object(K.urllib.request, "urlopen", return_value=resp):
+            self.assertEqual(ouvinte._groq_whisper(b"RIFF....WAVE"), "")
+
+
 class PalmasTests(unittest.TestCase):
     @staticmethod
     def _bloco(amp, ruido=True, n=256):

@@ -5374,9 +5374,9 @@ class Listener:
                 # detecta o fim da fala mais rapido (menos espera apos voce parar)
                 # espera uma pausa de verdade antes de cortar (0,55 s cortava a frase no meio)
                 try:
-                    self._recognizer.pause_threshold = float(os.environ.get("KEMY_PAUSA_FALA", "1.1") or 1.1)
+                    self._recognizer.pause_threshold = float(os.environ.get("KEMY_PAUSA_FALA", "0.9") or 0.9)
                 except ValueError:
-                    self._recognizer.pause_threshold = 1.1
+                    self._recognizer.pause_threshold = 0.9
                 self._recognizer.non_speaking_duration = 0.5
                 sr.Microphone.list_microphone_names()
                 self._mic_ok = True
@@ -5403,14 +5403,55 @@ class Listener:
             self._whisper = None
         return self._whisper
 
+    # frases que o Whisper "inventa" quando só tem silêncio/ruído
+    _WHISPER_FANTASMA = re.compile(r"(?i)^\W*(legendas? (pela|por)|obrigad[oa] por assistir|inscreva-se|amara\.org|"
+                                   r"tchau\W*$|obrigad[oa]\W*$|\.+$|e a[ií]\W*$)")
+
+    def _groq_whisper(self, wav: bytes) -> str:
+        """Whisper large-v3 na Groq (grátis com a sua GROQ_API_KEY): bem mais preciso que o Google."""
+        raw = " ".join(os.environ.get(n, "") for n in ["GROQ_API_KEY"] + [f"GROQ_API_KEY{i}" for i in range(2, 10)])
+        chaves = [k for k in re.split(r"[\s,;]+", raw) if k.startswith("gsk_")]
+        if not chaves or not wav or time.time() < getattr(self, "_groq_stt_pausa", 0):
+            return ""
+        dica = os.environ.get("KEMY_VOCABULARIO", "") or \
+            "Kemy, pausa o vídeo, continua, YouTube, Spotify, Netflix, Ambilight, PS5, abre o Chrome, status do PC."
+        lim = "----kemy" + uuid.uuid4().hex
+        def campo(n, v):
+            return f"--{lim}\r\nContent-Disposition: form-data; name=\"{n}\"\r\n\r\n{v}\r\n".encode("utf-8")
+        corpo = (campo("model", os.environ.get("KEMY_STT_MODELO", "whisper-large-v3-turbo")) + campo("language", "pt") +
+                 campo("temperature", "0") + campo("response_format", "json") + campo("prompt", dica[:400]) +
+                 f"--{lim}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fala.wav\"\r\n"
+                 "Content-Type: audio/wav\r\n\r\n".encode() + wav + f"\r\n--{lim}--\r\n".encode())
+        for k in chaves[:3]:
+            try:
+                req = urllib.request.Request("https://api.groq.com/openai/v1/audio/transcriptions", data=corpo,
+                                             headers={"Authorization": f"Bearer {k}",
+                                                      "Content-Type": f"multipart/form-data; boundary={lim}"})
+                with urllib.request.urlopen(req, timeout=12) as r:
+                    txt = (json.loads(r.read().decode("utf-8", "ignore")).get("text") or "").strip()
+                return "" if self._WHISPER_FANTASMA.match(txt) else txt
+            except urllib.error.HTTPError as e:
+                if e.code == 429:
+                    continue
+                if e.code in (400, 404):   # modelo trocado/sem acesso: não insiste por 1 h
+                    self._groq_stt_pausa = time.time() + 3600
+                    return ""
+            except Exception:
+                return ""
+        return ""
+
     def _transcribe(self, audio) -> str:
-        """Transcreve o áudio: Whisper LOCAL (melhor/offline, usa GPU) se instalado; senão Google."""
+        """Transcreve o áudio: Whisper da Groq (grátis, bem preciso) → Whisper LOCAL (se instalado) → Google."""
         wav = None
         try:
-            wav = audio.get_wav_data()
+            wav = audio.get_wav_data(convert_rate=16000, convert_width=2)
             self.last_audio = wav
         except Exception:
             self.last_audio = None
+        if wav:
+            txt = self._groq_whisper(wav)
+            if txt:
+                return txt
         m = self._whisper_model()
         if m is not None and wav:
             try:
@@ -9701,6 +9742,7 @@ class WebApi:
 
     def _maybe_pc_control(self, text: str) -> bool:
         t = self._norm(text)
+        t = re.sub(r"^(?:ei |oi |e ai )?(?:kemy|kemi) ", "", re.sub(r"\s+", " ", t))
         if not t or len(t) > 60:
             return False
         VUP, VDN, MUTE, NEXT, PREV, PLAY = 0xAF, 0xAE, 0xAD, 0xB0, 0xB1, 0xB3
@@ -9722,11 +9764,18 @@ class WebApi:
             return self._vk(NEXT) and ok("Próxima")
         if re.fullmatch(r"(?:volta|anterior)(?: a)?(?: musica| faixa)(?: anterior)?|musica anterior", t):
             return self._vk(PREV) and ok("Voltei a música")
-        if re.fullmatch(r"(?:pausa|pausar|para) (?:a )?(?:musica|som)|pausa|despausa|continua (?:a )?musica|solta a musica", t):
-            if "pausa" in t or "para" in t:
-                threading.Thread(target=self._media_pause, daemon=True).start()
-                return ok("Pausei")
-            return self._vk(PLAY) and ok("Continuando")
+        midia = r"(?: (?:o|a|esse|essa|este|esta))? (?:video|musica|som|filme|serie|episodio|youtube|spotify|netflix|audio|player)"
+        if re.fullmatch(r"(?:kemy )?(?:pausa|pausar|pause|pausa ai|pausa isso|da pause|da um pause|para|pare|parar)" + midia +
+                        r"(?: (?:ai|pra mim|por favor))?|(?:kemy )?(?:pausa|pausar|pause|da (?:um )?pause)(?: (?:ai|isso|pra mim|por favor))?", t):
+            self._midia_pausada_ts = time.time()
+            threading.Thread(target=self._media_pause, daemon=True).start()
+            return ok("Pausei")
+        if re.fullmatch(r"(?:kemy )?(?:continua|continuar|continue|despausa|despausar|retoma|retomar|volta|voltar|solta|da play|play|"
+                        r"pode continuar|tira do pause|tira o pause)(?:" + midia + r")?(?: (?:ai|pra mim|por favor|de onde parou))?", t) and (
+                re.search(midia.strip(), t) or re.search(r"despaus|pause|play", t)
+                or time.time() - getattr(self, "_midia_pausada_ts", 0) < 4 * 3600):   # 'continua' sozinho = vídeo só se ela pausou algo
+            threading.Thread(target=self._media_resume, daemon=True).start()
+            return ok("Continuando")
         if re.fullmatch(r"(?:bloqueia|trava|bloquear|travar)(?: o)? (?:pc|computador|tela)", t):
             try:
                 import ctypes
@@ -15970,9 +16019,27 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $asTask=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]
 function Await($op,$t){$x=$asTask.MakeGenericMethod($t).Invoke($null,@($op));$x.Wait(-1)|Out-Null;$x.Result}
 $M=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
-$mgr=Await ($M::RequestAsync()) ($M); $n=0
-foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing'){ Await ($s.TryPauseAsync()) ([bool])|Out-Null; $n++ } }
-"PAUSED:$n"
+$mgr=Await ($M::RequestAsync()) ($M); $ids=@()
+foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing'){ Await ($s.TryPauseAsync()) ([bool])|Out-Null; $ids+=$s.SourceAppUserModelId } }
+"PAUSED:" + ($ids -join '|')
+"""
+
+    # continua o que ESTÁ pausado (de preferência o que ela mesma pausou); não pausa nada por engano
+    _PS_MEDIA_RESUME = r"""
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]
+function Await($op,$t){$x=$asTask.MakeGenericMethod($t).Invoke($null,@($op));$x.Wait(-1)|Out-Null;$x.Result}
+$M=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
+$mgr=Await ($M::RequestAsync()) ($M)
+$all=@($mgr.GetSessions())
+if($all|?{"$($_.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing'}){'JA_TOCANDO';exit}
+$pref=@(($env:KEMY_PAUSADOS -split '\|')|?{$_})
+$alvo=$all|?{"$($_.GetPlaybackInfo().PlaybackStatus)" -eq 'Paused' -and $pref -contains $_.SourceAppUserModelId}|Select -First 1
+if(-not $alvo){ $c=$mgr.GetCurrentSession(); if($c -and "$($c.GetPlaybackInfo().PlaybackStatus)" -eq 'Paused'){ $alvo=$c } }
+if(-not $alvo){ $alvo=$all|?{"$($_.GetPlaybackInfo().PlaybackStatus)" -eq 'Paused'}|Select -First 1 }
+if(-not $alvo){'NADA';exit}
+$ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
 """
 
     def _media_pause(self) -> None:
@@ -15980,8 +16047,29 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
         if os.name != "nt":
             return
         try:
-            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", self._PS_MEDIA_PAUSE],
-                           capture_output=True, text=True, timeout=15, **proc_quiet())
+            r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", self._PS_MEDIA_PAUSE],
+                               capture_output=True, text=True, timeout=15, **proc_quiet())
+            out = (r.stdout or "").strip().splitlines()
+            ids = out[-1][7:] if out and out[-1].startswith("PAUSED:") else ""
+            if ids:
+                self._midia_pausada, self._midia_pausada_ts = ids, time.time()
+            elif r.returncode != 0:
+                self._vk(0xB3)   # sem o controle de mídia do Windows: tecla play/pause
+        except Exception:
+            pass
+
+    def _media_resume(self) -> None:
+        """'continua': dá play no que está pausado (de preferência o que ela pausou), sem pausar nada por engano."""
+        if os.name != "nt":
+            return
+        try:
+            env = dict(os.environ, KEMY_PAUSADOS=getattr(self, "_midia_pausada", "") or "")
+            r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", self._PS_MEDIA_RESUME],
+                               capture_output=True, text=True, timeout=15, env=env, **proc_quiet())
+            out = (r.stdout or "").strip()
+            self._midia_pausada_ts = 0
+            if r.returncode != 0 or not out:
+                self._vk(0xB3)   # sem o controle de mídia do Windows: tecla play/pause
         except Exception:
             pass
 
