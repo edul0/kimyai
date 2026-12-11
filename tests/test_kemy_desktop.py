@@ -2157,3 +2157,62 @@ class PalmasTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RevisaoComandosTests(unittest.TestCase):
+    def setUp(self):
+        self.o = K.WebApi.__new__(K.WebApi)
+        self.o._tratamento = lambda: ""
+        self.o._state = lambda *a, **k: None
+        self.o._actions = lambda *a, **k: None
+        self.o._open_music = lambda *a, **k: None
+        self.falas = []
+        self.o._say_reply = lambda t, *a, **k: self.falas.append(t)
+
+    def test_tocar_so_quando_pede_musica(self):
+        with um.patch.object(K, "find_music_video", return_value="abc123"):
+            self.assertIsNone(self.o._try_play_intent("eu quero ouvir sua opinião sobre isso"))
+            self.assertIsNone(self.o._try_play_intent("ele toca no assunto toda vez"))
+            self.assertIsNone(self.o._try_play_intent("escuta, tô com um problema"))
+            self.assertIn("Tocando", self.o._try_play_intent("toca matuê"))
+            self.assertIn("Tocando", self.o._try_play_intent("Kemy, coloca a música Ela Partiu"))
+
+    def test_tarefa_exige_pedido_claro(self):
+        with um.patch.object(self.o, "_todo_load", return_value=[]), um.patch.object(self.o, "_todo_save"):
+            self.assertFalse(self.o._maybe_todo("Todo mundo sabe disso"))
+            self.assertFalse(self.o._maybe_todo("tarefa de casa é muito chata"))
+            self.assertTrue(self.o._maybe_todo("adiciona na lista de tarefas comprar ração"))
+            self.assertTrue(self.o._maybe_todo("tarefa: ligar pro banco"))
+
+    def test_gasto_so_com_dinheiro(self):
+        with um.patch.object(self.o, "_gastos_load", return_value=[]), um.patch.object(self.o, "_gastos_save"):
+            self.assertFalse(self.o._maybe_gastos("comprei um pc com 16gb de ram"))
+            self.assertFalse(self.o._maybe_gastos("paguei 3 vezes a mesma conta"))
+            self.assertTrue(self.o._maybe_gastos("gastei 50 no mercado"))
+            self.assertTrue(self.o._maybe_gastos("comprei um tênis por 300 reais"))
+
+    def test_bom_dia_com_pedido_nao_vira_resumo(self):
+        with um.patch.object(K.threading, "Thread") as th:
+            self.assertFalse(self.o._maybe_briefing("bom dia, me ajuda com meu currículo"))
+            self.assertTrue(self.o._maybe_briefing("Bom dia Kemy!"))
+            self.assertTrue(self.o._maybe_briefing("bom dia, tudo bem?"))
+
+    def test_max_sozinho_nao_abre_streaming(self):
+        with um.patch.object(self.o, "computer_use") as cu:
+            self.assertFalse(self.o._maybe_assistir("coloca o volume no max"))
+            cu.assert_not_called()
+
+
+class SilencioWhisperTests(unittest.TestCase):
+    def test_silencio_da_groq_nao_cai_no_google(self):
+        ouvinte = K.Listener.__new__(K.Listener)
+        ouvinte._recognizer = um.Mock()
+        ouvinte._whisper_model = lambda: None
+        audio = um.Mock(); audio.get_wav_data.return_value = b"RIFF"
+
+        def groq(wav):
+            ouvinte._groq_ouviu = True
+            return ""
+        ouvinte._groq_whisper = groq
+        self.assertEqual(ouvinte._transcribe(audio), "")
+        ouvinte._recognizer.recognize_google.assert_not_called()

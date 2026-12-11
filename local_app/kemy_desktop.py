@@ -1520,22 +1520,6 @@ def extract_run_commands(text: str) -> list[str]:
     return cmds
 
 
-def download_to(url: str, dest: Path, timeout: int = 90) -> bool:
-    """Baixa um binario (imagem) para o disco, com 2 tentativas. True se ok."""
-    for attempt in range(2):
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 KemyDesktop"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = resp.read()
-            if len(data) < 800:
-                raise RuntimeError("vazio")
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(data)
-            return True
-        except Exception:
-            time.sleep(1.0 * (attempt + 1))
-    return False
-
 
 def extract_thumb_requests(text: str) -> list[dict]:
     """Le blocos ```kemy-thumb (uma por linha: 'TITULO | cena em ingles | arquivo.png')."""
@@ -5457,6 +5441,7 @@ class Listener:
     def __init__(self) -> None:
         self.available = VOICE_SUPPORT["stt"]
         self._recognizer = None
+        self._mic_lock = threading.Lock()   # um uso do microfone por vez
         self._mic_ok = False
         if self.available:
             try:
@@ -5522,6 +5507,7 @@ class Listener:
                                                       "Content-Type": f"multipart/form-data; boundary={lim}"})
                 with urllib.request.urlopen(req, timeout=12) as r:
                     txt = (json.loads(r.read().decode("utf-8", "ignore")).get("text") or "").strip()
+                self._groq_ouviu = True   # a Groq respondeu: silêncio aqui é silêncio mesmo
                 return "" if self._WHISPER_FANTASMA.match(txt) else txt
             except urllib.error.HTTPError as e:
                 if e.code == 429:
@@ -5542,9 +5528,12 @@ class Listener:
         except Exception:
             self.last_audio = None
         if wav:
+            self._groq_ouviu = False
             txt = self._groq_whisper(wav)
             if txt:
                 return corrigir_nome(txt)
+            if self._groq_ouviu:
+                return ""   # Whisper ouviu só ruído/silêncio: não deixa o Google inventar frase
         m = self._whisper_model()
         if m is not None and wav:
             try:
@@ -5581,6 +5570,9 @@ class Listener:
         def _worker() -> None:
             import speech_recognition as sr
 
+            if not self._mic_lock.acquire(timeout=8):
+                on_error("O microfone está ocupado. Tente de novo.")
+                return
             try:
                 with sr.Microphone() as source:
                     on_state("listening")
@@ -5597,6 +5589,8 @@ class Listener:
                 on_error("Nao entendi o audio. Fale um pouco mais claro.")
             except Exception as exc:  # pragma: no cover
                 on_error(f"Falha no reconhecimento: {exc}")
+            finally:
+                self._mic_lock.release()
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -5604,12 +5598,19 @@ class Listener:
         """Escuta SÍNCRONA: ouve uma fala e devolve o texto (ou '' se nada). Usado pelo wake word."""
         if not (self.available and self._mic_ok):
             return ""
+        if not self._mic_lock.acquire(timeout=1):
+            return ""   # botão de falar está usando o microfone
         try:
             import speech_recognition as sr
             with sr.Microphone() as source:
                 self._recognizer.adjust_for_ambient_noise(source, duration=0.15)
                 audio = self._recognizer.listen(source, timeout=timeout, phrase_time_limit=phrase_limit)
-            return self._transcribe(audio)   # Whisper local se tiver; senão Google (guarda last_audio)
+        except Exception:
+            return ""
+        finally:
+            self._mic_lock.release()
+        try:
+            return self._transcribe(audio)   # fora do lock: transcrever não prende o microfone
         except Exception:
             return ""
 
@@ -5799,12 +5800,6 @@ class KemyVoiceApp:
 
     def _current(self) -> dict | None:
         return next((c for c in self.convos if c["id"] == self.active_id), None)
-
-    def _has_ai_keys(self) -> bool:
-        keys = ("GEMINI_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY", "OPENROUTER_API_KEY",
-                "NVIDIA_API_KEY", "MISTRAL_API_KEY", "GITHUB_MODELS_TOKEN", "GITHUB_TOKEN",
-                "SAMBANOVA_API_KEY", "OPENAI_API_KEY", "COHERE_API_KEY", "CLOUDFLARE_API_TOKEN")
-        return any(self.env_file_vars.get(k) for k in keys)
 
     # ----- UI ----- #
     def _build_ui(self) -> None:
@@ -6075,55 +6070,6 @@ class KemyVoiceApp:
         except Exception as exc:
             self._log(f"Login falhou: {exc}", "sys")
 
-    def _connect_backend(self) -> None:
-        if not _healthcheck(f"{self.base_url}/api/status"):
-            self._start_server()
-            if not self._wait_ready():
-                self.root.after(0, lambda: self._log("Servidor nao respondeu a tempo.", "sys"))
-                self.root.after(0, lambda: self._set_state("error"))
-                return
-        try:
-            self.api.login(APP_USER, APP_PASSWORD)
-            item = self._current()
-            self.api.session_id = item.get("session_id") if item else None
-            self.connected = True
-            self.root.after(0, lambda: self._set_state("idle"))
-            self.root.after(0, lambda: self._log(
-                f"Pronta (modo limitado). Pasta: {self.workspace_root}", "sys"))
-        except Exception as exc:
-            self.root.after(0, lambda e=exc: self._log(f"Falha ao conectar: {e}", "sys"))
-            self.root.after(0, lambda: self._set_state("error"))
-
-    def _backend_env(self) -> dict:
-        env = dict(os.environ)
-        env.update(self.env_file_vars)
-        env["KEMY_AUTH_USER"] = APP_USER
-        env["KEMY_AUTH_PASSWORD"] = APP_PASSWORD
-        env["KEMY_AUTH_SECRET"] = APP_SECRET
-        return env
-
-    def _start_server(self) -> None:
-        os.chdir(ROOT_DIR)
-        if getattr(sys, "frozen", False):
-            cmd = [sys.executable, "--serve", "--host", self.host, "--port", str(self.port)]
-        else:
-            cmd = [sys.executable, str(Path(__file__).resolve()), "--serve",
-                   "--host", self.host, "--port", str(self.port)]
-        try:
-            self.process = subprocess.Popen(
-                cmd, cwd=str(ROOT_DIR), env=self._backend_env(),
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-        except Exception as exc:
-            self.root.after(0, lambda e=exc: self._log(f"Nao consegui subir o backend: {e}", "sys"))
-
-    def _wait_ready(self) -> bool:
-        for _ in range(90):
-            if _healthcheck(f"{self.base_url}/api/status"):
-                return True
-            time.sleep(0.35)
-        return False
-
     # ----- avatar (imagem) ----- #
     def _autoload_avatar(self) -> None:
         for cand in (EXE_DIR / "avatar.png", config_dir() / "avatar.png",
@@ -6217,22 +6163,6 @@ class KemyVoiceApp:
             self._log("IA direta ativa (chaves locais).", "sys")
         else:
             threading.Thread(target=self._connect_online, daemon=True).start()
-
-    def _restart_backend(self) -> None:
-        self.connected = False
-        self.root.after(0, lambda: self._set_state("offline"))
-        if self.process is not None and self.process.poll() is None:
-            try:
-                self.process.terminate()
-                self.process.wait(timeout=6)
-            except Exception:
-                try:
-                    self.process.kill()
-                except Exception:
-                    pass
-        self.process = None
-        time.sleep(1.2)
-        self._bootstrap()
 
     # ----- update ----- #
     def _check_update(self) -> None:
@@ -9061,34 +8991,6 @@ class WebApi:
                   f"IA ativa: {self.llm.primary_label()}.")
         self._state("idle")
 
-    def show_obs_url(self) -> None:
-        url = self.obs_url()
-        if url:
-            self._msg("kemy", "🎥 **Overlay pro OBS** (fundo transparente): no OBS adicione uma "
-                      f"**Fonte → Navegador** e cole esta URL:\n\n{url}\n\nDicas: marque "
-                      "'Atualizar quando não visível' desligado; use `?nolabel=1` no fim da URL pra "
-                      "esconder o texto de estado. A Kemy fala em sincronia automaticamente.")
-        else:
-            self._msg("sys", "Não consegui subir o overlay do OBS agora (avatar.html ausente?).", store=False)
-
-    def toggle_pet(self) -> None:
-        """Mostra/esconde o mascote flutuante (janela transparente sempre no topo)."""
-        win = getattr(self, "pet_win", None)
-        if not win:
-            self._msg("sys", "O mascote flutuante não está disponível nesta versão.", store=False)
-            return
-        self._pet_visible = not getattr(self, "_pet_visible", True)
-        vis = self._pet_visible
-
-        def _do():
-            try:
-                win.show() if vis else win.hide()
-            except Exception:
-                pass
-        threading.Thread(target=_do, daemon=True).start()
-        self._msg("sys", "🪄 Mascote flutuante " + ("ligado (arraste pra onde quiser)." if vis
-                  else "escondido."), store=False)
-
     def _update_flag(self) -> None:
         local = versao_local_completa()
         res = ler_resultado_update()
@@ -9205,8 +9107,10 @@ class WebApi:
 
     def _maybe_briefing(self, text: str) -> bool:
         """'bom dia' / 'meu dia' / 'resumo do dia' / 'me atualiza' -> briefing na hora."""
-        if re.search(r"(?i)^(bom dia|meu dia|resumo do dia|me atualiza|novidades|o que tem (pra|para) hoje|"
-                     r"me d[aá] um resumo|briefing)\b", (text or "").strip()):
+        t = re.sub(r"\s+", " ", self._norm(text or "")).strip()
+        if re.fullmatch(r"(?:(?:oi|ei) )?(?:kemy )?(?:bom dia|meu dia|resumo do dia|me atualiza|novidades|o que tem (?:pra|para) hoje|"
+                        r"me da um resumo|briefing)(?: (?:do dia|de hoje|kemy|amor|minha linda))*"
+                        r"(?: (?:tudo bem|tudo bom|como vai|como voce (?:esta|ta)|como vc ta))?", t):
             threading.Thread(target=lambda: self._daily_briefing(force=True), daemon=True).start()
             return True
         return False
@@ -10604,7 +10508,10 @@ class WebApi:
         trat = self._tratamento()
         fim = f", {trat}." if trat else "."
         m = re.match(r"(?i)^\s*(?:kemy,?\s+)?(gastei|paguei|comprei|recebi|ganhei|entrou)\s+(.{1,140})$", bruto)
-        if m and re.search(r"\d", m.group(2)):
+        dinheiro = bool(m) and (
+            re.search(r"(?i)r\$|\breais\b|\breal\b|\bconto|\bpila|\bpratas\b|\bmil\b|\d,\d{2}\b|\bpor\s+\d", m.group(2))
+            or re.match(r"\s*\d[\d.,]*\s*(?:$|(?:no|na|nos|nas|em|com|de|do|da|pro|pra|para)\s)", m.group(2)))
+        if m and dinheiro and not re.search(r"(?i)\d\s*(?:gb|mb|tb|kg|g|km|cm|mm|m|anos?|meses|m[eê]s|dias?|horas?|h|min|x|vezes|%|pol)\b", m.group(2)):
             entrada = m.group(1).lower() in ("recebi", "ganhei", "entrou")
             resto = m.group(2)
             mpor = re.search(r"(?i)\b(?:por|de|a)\s+(?:r\$\s*)?(\d[\d.,]*\s*(?:mil)?)\s*(?:reais|real|conto|pila|pratas)?\s*$", resto)
@@ -11204,19 +11111,6 @@ class WebApi:
         except Exception:
             return None
 
-    def _rc_cursor(self, img) -> None:
-        p = self._rc_pos_mouse()
-        if not p:
-            return
-        from PIL import ImageDraw
-        x, y = p
-        k = max(1.0, img.size[0] / 1280) * 1.6
-        seta = [(0, 0), (0, 17), (4.5, 13), (7.5, 20), (10.5, 18.8), (7.5, 12), (13, 12)]
-        pts = [(x + a * k, y + b * k) for a, b in seta]
-        d = ImageDraw.Draw(img)
-        d.polygon(pts, fill=(255, 255, 255), outline=(0, 0, 0))
-        d.line(pts + [pts[0]], fill=(0, 0, 0), width=max(1, int(k)))
-
     _RC_VK = {"enter": 0x0D, "backspace": 0x08, "tab": 0x09, "esc": 0x1B, "space": 0x20, "left": 0x25, "up": 0x26,
               "right": 0x27, "down": 0x28, "delete": 0x2E, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
               "win": 0x5B, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "f4": 0x73, "f5": 0x74, "f11": 0x7A,
@@ -11669,9 +11563,6 @@ class WebApi:
         with self.__dict__.setdefault("_feed_lock", threading.Lock()):
             return [e for e in self.__dict__.get("_feed_list", []) if e["seq"] > since]
 
-    def _mobile_ativo(self) -> bool:
-        return time.time() - getattr(self, "_mob_last_sync", 0) < 90
-
     def _deliver(self, path, nome: str = "") -> bool:
         """Entrega um arquivo no celular: registra (só ids registrados podem ser baixados) e avisa no feed."""
         import secrets
@@ -12004,8 +11895,8 @@ class WebApi:
         trat = self._tratamento()
         fim = f", {trat}." if trat else "."
         m = re.match(r"(?i)^\s*(?:kemy,?\s+)?(?:anot[ae]\s+na\s+(?:minha\s+)?lista|(?:adiciona|coloca|p[õo]e|bota)\s+na\s+"
-                     r"(?:minha\s+)?(?:lista|lista de tarefas|minhas tarefas)|nova tarefa|tarefa|to\s*do|preciso fazer)"
-                     r"\s*[:,\-]?\s+(.{2,180})$", bruto)
+                     r"(?:minha\s+)?(?:lista de tarefas|minhas tarefas|lista)|nova tarefa\s*[:,\-]?|(?:tarefa|to[\s-]?do|preciso fazer)\s*:)"
+                     r"\s*(.{2,180})$", bruto)
         if m:
             novas = [x.strip(" .") for x in re.split(r"\s*(?:;|\be também\b|\be tamb[ée]m\b)\s*", m.group(1)) if len(x.strip(" .")) > 1]
             itens = self._todo_load()
@@ -13406,13 +13297,6 @@ class WebApi:
         except Exception as e:
             return False, str(e)
 
-    def _tv_key(self, name: str) -> bool:
-        code = self.TV_KEYS.get(name)
-        if not code:
-            return False
-        ok, _ = self._tv_adb(["shell", "input", "keyevent", code])
-        return ok
-
     # ------------------------------------------------------------ casa inteligente (estilo Alexa)
     _CASA_PROCURA_RE = re.compile(r"(procura|busca|acha|encontra|configura|escaneia)r? (os |meus )?(dispositivos|aparelhos|lampadas|luzes)( da casa| de casa)?|configura(r)? (a )?casa")
     _CASA_LISTA_RE = re.compile(r"(meus|quais) (dispositivos|aparelhos)( de casa| da casa)?|minha casa|casa inteligente")
@@ -13869,29 +13753,6 @@ class WebApi:
                         "na TV. O que você quer?")
         return True
 
-    def mobile_ask(self, text: str) -> str:
-        """Processa uma mensagem vinda do celular e devolve a resposta em texto.
-        Usa o mesmo cérebro do desktop (a tela do PC espelha o que rolar)."""
-        text = (text or "").strip()
-        if not text:
-            return ""
-        with self._mobile_lock:
-            # tempo/lembrete respondem direto (e ja avisam por voz no PC)
-            try:
-                if self._maybe_reminder(text):
-                    last = self._cur()
-                    log = (last or {}).get("log") or []
-                    return log[-1]["t"] if log and log[-1].get("r") == "kemy" else "Feito."
-            except Exception:
-                pass
-            try:
-                self._origem = "cel"
-                self._msg("user", text)
-                chat, _ = self._process_direct(text)
-                return (chat or "Feito.").strip()
-            except Exception as e:
-                return f"Falhei: {e}"
-
     # ===================== JARVIS: sincronia na nuvem (Supabase, grátis) =====================
     def _sb_creds(self):
         v = self.env_vars or {}
@@ -14007,15 +13868,6 @@ class WebApi:
             if announce:
                 self._msg("sys", f"Não consegui sincronizar agora: {e}", store=False)
             return False
-
-    def cloud_sql(self) -> None:
-        """Mostra o SQL (1x) pra criar a tabela de sync no Supabase."""
-        sql = ("create table if not exists kemy_sync (id text primary key, data jsonb, "
-               "updated_at timestamptz default now());\n"
-               "alter table kemy_sync enable row level security;\n"
-               "create policy kemy_all on kemy_sync for all using (true) with check (true);")
-        self._msg("kemy", "Pra ligar a sincronia na nuvem (Supabase), cola e roda isto no SQL Editor do "
-                  "seu projeto Supabase (1x):\n\n" + sql + "\n\nDepois é só usar normal — eu sincronizo sozinha.")
 
     def _cloud_loop(self) -> None:
         """Sincronia em TEMPO REAL: a cada poucos segundos, envia se o local mudou e puxa se a
@@ -14361,10 +14213,6 @@ class WebApi:
         except Exception as exc:
             self._msg("sys", f"Falha ao definir a pasta: {exc}", store=False)
 
-    def analyze_image(self, prompt: str = "") -> None:
-        # alias antigo -> agora aceita qualquer arquivo
-        self.attach_file(prompt)
-
     def attach_file(self, prompt: str = "") -> None:
         """Anexa QUALQUER arquivo: imagem, PDF, video, Excel, CSV/texto — a Kemy le/ve e responde."""
         try:
@@ -14376,27 +14224,6 @@ class WebApi:
             return
         path = Path(res[0] if isinstance(res, (list, tuple)) else res)
         self._route_attachment(path, prompt)
-
-    def attach_data(self, name: str = "arquivo", b64: str = "", prompt: str = "") -> None:
-        """Recebe um arquivo COLADO ou ARRASTADO na UI (bytes em base64 do navegador). Salva num
-        temporario e roteia igual ao anexo normal (imagem->visao, PDF/doc/planilha/texto->leitura)."""
-        try:
-            raw = base64.b64decode((b64 or "").split(",")[-1])  # tolera data: URL (data:...;base64,XXXX)
-        except Exception as exc:
-            self._msg("sys", f"Não consegui ler o arquivo colado/arrastado: {exc}", store=False)
-            return
-        if not raw:
-            return
-        safe = re.sub(r"[^\w.\-]+", "_", (name or "arquivo"))[:80] or "arquivo"
-        if "." not in safe:
-            safe += ".png"   # paste de imagem normalmente vem sem nome/extensao
-        try:
-            tmp = Path(tempfile.gettempdir()) / ("kemy_anexo_" + safe)
-            tmp.write_bytes(raw)
-        except Exception as exc:
-            self._msg("sys", f"Não consegui salvar o arquivo colado: {exc}", store=False)
-            return
-        self._route_attachment(tmp, prompt)
 
     _COPIA_RE = re.compile(r"(?i)\b(copi\w*|transcrev\w*|transcri\w*|extra\w* o texto|ocr|digit\w*|escrev\w* o que)")
 
@@ -15146,15 +14973,15 @@ class WebApi:
         """'abre a netflix e coloca scott pilgrim' -> ela mesma faz no PC (você vê e pode pausar)."""
         t = (text or "").strip()
         m = re.search(r"(?i)\b(?:coloca|coloque|bota|bote|p[õo]e|toca|passa|assistir|abre|abra|quero ver)\b.*\b(netflix|prime video|"
-                      r"amazon prime|disney\+?|disney plus|max|hbo max|globoplay|youtube)\b|\b(netflix|prime video|disney\+?|"
-                      r"globoplay|max)\b.*\b(coloca|bota|p[õo]e|passa|assistir|ver)\b", t)
+                      r"amazon prime|disney\+?|disney plus|hbo max|na max|globoplay|youtube)\b|\b(netflix|prime video|disney\+?|"
+                      r"globoplay|hbo max)\b.*\b(coloca|bota|p[õo]e|passa|assistir|ver)\b", t)
         if not m or len(t) > 160:
             return False
         if re.fullmatch(r"(?:kemy )?(?:abre|abra|abrir|abri|entra no|entra na|vai no|vai na)(?: o| a)? (?:netflix|prime video|amazon prime|"
                         r"disney\+?|disney plus|max|hbo max|globoplay|youtube(?: music)?)(?: (?:pra mim|por favor|no pc|ai|aqui))*",
                         self._norm(t)):
             return False   # só abrir (sem pedir filme): abre na hora, sem a Kemy 'pilotar' o PC
-        servico = (m.group(1) or m.group(2) or "").lower()
+        servico = (m.group(1) or m.group(2) or "").lower().replace("na max", "max")
         if servico == "youtube" and not re.search(r"(?i)\b(filme|s[ée]rie|epis[óo]dio|assistir)\b", t):
             return False   # 'toca X no youtube' continua indo pro tocador de música
         self.computer_use(f"{t}. Abra o {servico} no navegador e coloque o conteúdo pedido pra tocar (play).")
@@ -15548,12 +15375,6 @@ class WebApi:
             if r.get("msg"):
                 self._msg("sys", f"🎮 {r['msg']}", store=False)
 
-    def toggle_overlay(self) -> None:
-        """Modo mini foi REMOVIDO (era a principal causa de travamento). Para overlay de
-        stream, use o OBS: Window Capture na janela da Kemy (recorte no avatar)."""
-        self._msg("sys", "O modo Mini foi removido (deixava o app travado). Pra stream, "
-                  "use o OBS → Window Capture na janela da Kemy e recorte no avatar. 🎥", store=False)
-
     def preview(self) -> None:
         """Abre o preview do site da conversa atual no navegador."""
         it = self._cur()
@@ -15576,16 +15397,6 @@ class WebApi:
             self._msg("sys", "Ainda nao ha um site para visualizar nesta conversa.", store=False)
             return
         self._open_preview(base)
-
-    def open_preview_external(self) -> None:
-        it = self._cur()
-        base = Path(it["project"]) if it else (self.workspace_root / "projeto")
-        idx = base / "index.html"
-        if idx.exists():
-            try:
-                abrir_url(idx.as_uri())
-            except Exception:
-                pass
 
     def deploy_site(self) -> None:
         """Publica o site (index.html) num link público grátis (Netlify)."""
@@ -15636,74 +15447,6 @@ class WebApi:
             self.busy = False
             self._msg("kemy", f"Não consegui publicar: {exc}. Confere se o token do Netlify está certo.")
             self._after_speak()
-
-    def import_ai_data(self) -> None:
-        """Importa dados de outra IA (export do Claude/ChatGPT etc.) e extrai o que importa
-        sobre o usuario pra memoria — assim a Kemy 'ja te conhece'."""
-        try:
-            res = self.window.create_file_dialog(webview_open_dialog())  # type: ignore
-        except Exception:
-            res = None
-        if not res:
-            return
-        src = res[0] if isinstance(res, (list, tuple)) else res
-        self._msg("kemy", "Lendo seus dados e aprendendo sobre você…")
-        self._state("thinking")
-
-        def work():
-            try:
-                raw = Path(src).read_text(encoding="utf-8", errors="ignore")
-            except Exception as e:
-                self._msg("kemy", f"Não consegui ler o arquivo: {e}"); self._state("idle"); return
-            # extrai texto de conversa (funciona com JSON do Claude/ChatGPT ou texto puro)
-            text = raw
-            try:
-                data = json.loads(raw)
-                bits = []
-
-                def walk(o):
-                    if isinstance(o, dict):
-                        for k, v in o.items():
-                            if k in ("text", "content", "parts") and isinstance(v, str):
-                                bits.append(v)
-                            else:
-                                walk(v)
-                    elif isinstance(o, list):
-                        for it in o:
-                            walk(it)
-                    elif isinstance(o, str) and len(o) > 12:
-                        bits.append(o)
-                walk(data)
-                if bits:
-                    text = "\n".join(bits)
-            except Exception:
-                pass
-            text = text[:30000]
-            try:
-                out = self.llm.chat(
-                    "Extraia um PERFIL do usuario a partir destas conversas com outra IA: nome, como gosta "
-                    "de ser tratado, area/profissao, stack/linguagens favoritas, gostos e projetos recorrentes, "
-                    "estilo de resposta preferido. Responda SO um JSON array de frases curtas e duraveis "
-                    "(maximo 15), cada uma um fato/preferencia. Sem texto fora do JSON.",
-                    [{"role": "user", "content": text}], max_tokens=700, fast=True)
-                facts = self._parse_facts(out)
-            except Exception as e:
-                self._msg("kemy", f"Falha ao analisar: {e}"); self._state("idle"); return
-            novos = 0
-            existentes = {m.lower() for m in self.memories}
-            for f in facts:
-                frase = (f.get("fato") if isinstance(f, dict) else str(f)).strip()
-                if len(frase) > 5 and frase.lower() not in existentes:
-                    self.memories.append(frase); existentes.add(frase.lower()); novos += 1
-            if novos:
-                save_memorias(self.memories)
-                amostra = "\n- ".join(self.memories[-min(novos, 6):])
-                self._msg("kemy", f"Importei {novos} coisa(s) sobre você e já guardei na memória:\n- {amostra}\n\n"
-                          "Agora eu já te conheço em toda conversa.")
-            else:
-                self._msg("kemy", "Li o arquivo mas não achei dados novos pra guardar.")
-            self._state("idle")
-        threading.Thread(target=work, daemon=True).start()
 
     # ===================== LIVE2D: modelo animado escolhido pelo usuário =====================
     def _l2d_pref(self) -> Path:
@@ -15869,35 +15612,6 @@ class WebApi:
                 continue
         return n
 
-    def reset_live2d_model(self) -> None:
-        try:
-            self._l2d_pref().unlink()
-        except Exception:
-            pass
-        self._js(f"useLocalL2D({json.dumps(self.live2d_model_url())})")
-        self._msg("sys", "Voltei pra modelo animada padrão da Kemy.", store=False)
-
-    def import_env(self) -> None:
-        try:
-            res = self.window.create_file_dialog(webview_open_dialog())  # type: ignore
-        except Exception:
-            res = None
-        if not res:
-            return
-        src = res[0] if isinstance(res, (list, tuple)) else res
-        try:
-            shutil.copyfile(src, config_dir() / ".env")
-        except Exception as exc:
-            self._msg("sys", f"Falha ao salvar .env: {exc}", store=False)
-            return
-        self.env_path = config_dir() / ".env"
-        self.env_vars = load_merged_env()
-        self.workspace_root = self._workspace()
-        self.llm = LLMClient(self.env_vars)
-        self.mode = "direct" if self.llm.available else "online"
-        self._msg("sys", "Config salva. IA reconfigurada.", store=False)
-        threading.Thread(target=self._connect, daemon=True).start()
-
     def listen(self) -> None:
         if not self.listener.available:
             self._msg("sys", "🎤 Microfone indisponivel neste PC (instale o PyAudio ou verifique o microfone).", store=False)
@@ -15969,19 +15683,6 @@ class WebApi:
     def _routine_match(self, text: str) -> bool:
         return bool(self._ROTINA_TRABALHO.search(text or "") or self._ROTINA_FIM.search(text or ""))
 
-    def _work_playlist(self) -> str:
-        """Playlist do modo trabalho: link salvo pelo usuário ou busca pela 'Wake Up to Reality'."""
-        try:
-            v = (config_dir() / "kemy_playlist_trabalho.txt").read_text(encoding="utf-8").strip()
-            if re.fullmatch(r"(https://open\.spotify\.com/(?:intl-[\w-]+/)?playlist/[A-Za-z0-9]+(?:\?[\w=&.-]*)?|spotify:playlist:[A-Za-z0-9]+)", v):
-                return v
-        except Exception:
-            pass
-        achada = self._find_playlist("Wake Up to Reality")
-        if achada:
-            return achada
-        return "spotify:search:" + urllib.parse.quote("Wake Up to Reality")
-
     def _work_music_url(self) -> str:
         """URL que JÁ ABRE TOCANDO no YouTube: link do YouTube salvo pelo usuário (playlist/vídeo), ou a
         música 'Wake Up to Reality' emendando num mix automático (list=RD...)."""
@@ -16006,19 +15707,6 @@ class WebApi:
         vid = youtube_first_video("Wake Up to Reality")
         return f"https://www.youtube.com/watch?v={vid}&list=RD{vid}&autoplay=1" if vid else ""
 
-    def _find_playlist(self, nome: str) -> str:
-        """Acha a playlist pública no Spotify pela web (sem login/chave) e guarda pra próxima vez."""
-        try:
-            r = web_search(f'"{nome}" spotify playlist', limit=8) or ""
-            m = re.search(r"open\.spotify\.com/(?:intl-[\w-]+/)?playlist/([A-Za-z0-9]{22})", r)
-            if not m:
-                return ""
-            link = "https://open.spotify.com/playlist/" + m.group(1)
-            (config_dir() / "kemy_playlist_trabalho.txt").write_text(link, encoding="utf-8")
-            return link
-        except Exception:
-            return ""
-
     _PS_SPOTIFY_PLAY = r"""
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -16031,31 +15719,6 @@ if(-not $s){'NOSESSION';exit}
 if("$($s.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing'){'PLAYING';exit}
 $ok=Await ($s.TryPlayAsync()) ([bool]);"TRIED:$ok"
 """
-
-    def _media_play(self) -> None:
-        """Dá play no Spotify de forma CONFIÁVEL pelo controle de mídia oficial do Windows: pergunta se já
-        está tocando e só manda 'tocar' se não estiver (nunca pausa por engano). Tenta por ~20s, enquanto
-        o Spotify termina de abrir. Sem isso disponível, cai pra tecla de mídia Play."""
-        for _ in range(7):
-            try:
-                r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                                    self._PS_SPOTIFY_PLAY], capture_output=True, text=True, timeout=12,
-                                   **proc_quiet())
-                out = (r.stdout or "").strip()
-            except Exception:
-                out = "ERRO"
-            if out == "PLAYING":
-                return
-            if out.startswith("ERRO") or (r.returncode != 0 and not out):
-                break   # sem o controle de mídia: usa a tecla
-            time.sleep(3)   # NOSESSION (abrindo) ou TRIED (confere de novo se começou a tocar)
-        try:
-            import ctypes
-            u32 = ctypes.windll.user32   # type: ignore[attr-defined]
-            u32.keybd_event(0xB3, 0, 0, 0)   # VK_MEDIA_PLAY_PAUSE
-            u32.keybd_event(0xB3, 0, 2, 0)
-        except Exception:
-            pass
 
     def _open_music(self, url: str) -> None:
         """Música abre SEMPRE no Microsoft Edge (pedido do usuário); sem Edge, cai no navegador padrão.
@@ -16684,26 +16347,6 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
                 best, bs = sk, s
         return best if bs >= 2 else None
 
-    def _learn_skill(self, goal: str) -> None:
-        """Aprende a tarefa: deriva uma RECEITA de passos (reutilizavel) e salva pra proxima vez."""
-        try:
-            out = self.llm.chat(
-                "Voce vai APRENDER a fazer uma tarefa no PC do usuario (Windows) pra repetir depois. "
-                "Escreva uma RECEITA curta e generica de passos praticos (abrir o app certo, achar o campo, "
-                "digitar, clicar enviar, etc.), que sirva pra qualquer pessoa/numero. Responda SO um JSON: "
-                '{"name":"nome curto da habilidade","desc":"quando usar","recipe":"passo 1...\\npasso 2..."}.',
-                [{"role": "user", "content": f"Tarefa: {goal}"}], max_tokens=400, fast=True)
-            m = re.search(r"\{.*\}", out or "", re.DOTALL)
-            sk = json.loads(m.group(0)) if m else {}
-            if isinstance(sk, dict) and sk.get("recipe"):
-                # nao duplica
-                if not any((s.get("name", "").lower() == sk.get("name", "").lower()) for s in self.skills):
-                    self.skills.append(sk)
-                    save_skills(self.skills)
-                    self._msg("sys", f"Aprendi uma habilidade nova: {sk.get('name')}. Vou lembrar pra próxima.", store=False)
-        except Exception:
-            pass
-
     def learn_or_do(self, goal: str) -> None:
         """Faz a tarefa no PC. Se ja aprendeu, usa a receita; se nao, aprende fazendo e salva."""
         if not goal:
@@ -16744,12 +16387,17 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
     def _try_play_intent(self, text: str):
         """'toca/coloca/bota <música>' -> acha no YouTube e já toca no YouTube MUSIC (com rádio emendando)."""
         t = (text or "").strip()
-        m = re.search(r"(?i)\b(?:to(?:ca|car|que|quem)|play|bota(?:r)?(?: (?:a|uma))?(?: m[uú]sica)?|p[oõ]e(?: (?:a|uma))? m[uú]sica|"
-                      r"coloca(?:r)?(?: (?:a|uma))? m[uú]sica|coloca pra tocar|bota pra tocar|p[oõ]e pra tocar|"
-                      r"quero ouvir|quero escutar|me mostra a m[uú]sica|escuta(?:r)?)\s+(.+)", t)
+        m = re.match(r"(?i)^\s*(?:(?:ei |oi )?kemy,?\s+)?(?:(?:por favor|pode|vc pode|voc[eê] pode|agora|a[ií])\s+)*"
+                     r"(?:me\s+)?(?:to(?:ca|car|que|quem)|play|bota(?:r)?(?: (?:a|uma))?(?: m[uú]sica)?|p[oõ]e(?: (?:a|uma))? m[uú]sica|"
+                     r"coloca(?:r)?(?: (?:a|uma))? m[uú]sica|coloca pra tocar|bota pra tocar|p[oõ]e pra tocar|"
+                     r"quero ouvir|quero escutar|me mostra a m[uú]sica)\s+(.+)", t)
         if not m:
             return None
         q = m.group(1).strip()
+        # 'quero ouvir sua opinião', 'toca no assunto', 'toca aqui' não são música
+        if re.match(r"(?i)(?:sua|seu|tua|teu|voc[eê]|vc|o que|isso|aqui|ai\b|a[ií]\b|opini|sobre|falar|no assunto|"
+                    r"na ferida|o terror|a real|de novo\b|mais\b|um pouco|minha voz|meu cora)", q):
+            return None
         wants_spotify = bool(re.search(r"(?i)spotify", t))
         q = re.sub(r"(?i)\s*\b(?:n[oa]|pelo|pela|via)\s+(spotify|youtube(?: music)?|yt|deezer).*$", "", q)
         q = re.sub(r"(?i)\s*\bpra tocar\b.*$", "", q)
@@ -16759,6 +16407,7 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         q = re.sub(r"\s{2,}", " ", q).strip(" ,.-")
         if len(q) < 2:
             return None
+        self._state("thinking")   # a busca da música leva alguns segundos
         if wants_spotify and os.name == "nt":
             try:
                 os.startfile("spotify:search:" + urllib.parse.quote(q))
@@ -17555,32 +17204,6 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
             self._msg("kemy", "\n\n".join(parts) + "\n\n(Pra apagar isso, diga 'esquece tudo' ou use o menu.)")
         self._state("idle")
 
-    def export_chat(self) -> None:
-        """Exporta a conversa atual pra um arquivo .md (e abre)."""
-        it = self._cur()
-        if not it or not it.get("log"):
-            self._msg("sys", "Não há conversa pra exportar aqui.", store=False)
-            return
-        lines = [f"# {it.get('title') or 'Conversa com a Kemy'}", ""]
-        for e in it["log"]:
-            who = "Você" if e.get("r") == "user" else ("Kemy" if e.get("r") == "kemy" else "Sistema")
-            lines.append(f"**{who}:** {e.get('t', '')}\n")
-        try:
-            self.workspace_root.mkdir(parents=True, exist_ok=True)
-            dest = self.workspace_root / f"conversa_{int(time.time())}.md"
-            dest.write_text("\n".join(lines), encoding="utf-8")
-        except Exception as exc:
-            self._msg("sys", f"Falha ao exportar: {exc}", store=False)
-            return
-        self._msg("kemy", f"Exportei nossa conversa pra: {dest}")
-        try:
-            if os.name == "nt":
-                os.startfile(str(dest))  # type: ignore[attr-defined]
-            else:
-                abrir_url(dest.as_uri())
-        except Exception:
-            pass
-
     def clear_memory(self) -> None:
         """Apaga a memoria aprendida (mantem as Instrucoes que voce escreveu)."""
         self.memories = []
@@ -17752,61 +17375,6 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
             self._state("idle")
 
         threading.Thread(target=work, daemon=True).start()
-
-    def show_telemetry(self) -> None:
-        """Observabilidade: resume o log local de chamadas de IA — por provedor: nº de chamadas,
-        taxa de sucesso, latência média, fallbacks e o último erro. Pra VER onde engasga."""
-        try:
-            lines = telemetry_file().read_text(encoding="utf-8", errors="ignore").splitlines()
-        except Exception:
-            lines = []
-        evs = []
-        for ln in lines[-3000:]:
-            try:
-                d = json.loads(ln)
-                if d.get("ev") == "llm":
-                    evs.append(d)
-            except Exception:
-                pass
-        if not evs:
-            self._msg("kemy", "Ainda não tenho dados de telemetria — use a Kemy um pouco e volte aqui. "
-                      "(Eu registro cada chamada de IA: provedor, latência, sucesso/falha e fallback.)")
-            return
-        agg = {}
-        fb = 0
-        for e in evs:
-            p = e.get("prov", "?")
-            a = agg.setdefault(p, {"n": 0, "ok": 0, "ms": 0, "msn": 0, "lasterr": ""})
-            a["n"] += 1
-            if e.get("ok"):
-                a["ok"] += 1
-                a["ms"] += e.get("ms", 0); a["msn"] += 1
-            else:
-                a["lasterr"] = e.get("err", "")
-            if e.get("ok") and e.get("fallback"):
-                fb += 1
-        linhas = [f"📊 Telemetria (últimas {len(evs)} chamadas de IA):", ""]
-        for p, a in sorted(agg.items(), key=lambda kv: -kv[1]["n"]):
-            taxa = int(100 * a["ok"] / a["n"]) if a["n"] else 0
-            avg = int(a["ms"] / a["msn"]) if a["msn"] else 0
-            linha = f"• {p}: {a['n']} cham., {taxa}% ok, {avg}ms médio"
-            if a["lasterr"]:
-                linha += f" — último erro: {a['lasterr'][:70]}"
-            linhas.append(linha)
-        linhas.append("")
-        linhas.append(f"↪️ Respostas que precisaram de fallback (1ª IA falhou): {fb}")
-        # comandos de sistema executados (exit code / bloqueados)
-        cmds = [json.loads(ln) for ln in lines[-3000:] if '"ev": "cmd"' in ln or '"ev":"cmd"' in ln]
-        if cmds:
-            okc = sum(1 for c in cmds if c.get("exit") == 0)
-            blk = sum(1 for c in cmds if c.get("blocked"))
-            fail = len(cmds) - okc - blk
-            linhas.append("")
-            linhas.append(f"🖥️ Comandos no PC: {len(cmds)} (ok {okc}, falha {fail}, bloqueados {blk})")
-            last = cmds[-1]
-            linhas.append(f"   último: {str(last.get('cmd',''))[:70]} → exit {last.get('exit','?')}")
-        linhas.append("Quanto mais fallback/falha, mais algo está engasgando — vale trocar a chave/ordem.")
-        self._msg("kemy", "\n".join(linhas))
 
     def test_providers(self) -> None:
         """Diagnostico: testa cada IA configurada e diz qual esta viva (e qual a 'inteligencia')."""
@@ -18116,7 +17684,6 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         topic = m.group(1).strip().rstrip("?.!").strip()
         if len(topic) < 2:
             return False
-        self._msg("user", text) if False else None
         self.busy = True
         self._state("thinking")
         threading.Thread(target=self._ingest_topic, args=(topic,), daemon=True).start()
@@ -19086,16 +18653,6 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         provs = self.llm.providers()
         return [p for p in mapping[cat] if p in provs] + [p for p in provs if p not in mapping[cat]]
 
-    def _spec_label(self, text: str, prov: str) -> str:
-        if prov == "groq":
-            return "Kimi K2 (código)"
-        if prov == "github":
-            return "GPT-5 (gpt-5-chat)"
-        names = {"nvidia": "NVIDIA (Kimi K2.6 / GLM-5.1 / DeepSeek-V4-Pro)", "cerebras": "Cerebras (Qwen-Coder 480B)",
-                 "gemini": "Gemini 3", "mistral": "Mistral (Codestral)",
-                 "sambanova": "SambaNova", "openai": "OpenAI", "openrouter": "OpenRouter"}
-        return names.get(prov, prov)
-
     def _moa(self, system: str, msgs: list, text: str, route: list | None = None, prefer_model: str = "") -> str:
         """Mixture of Agents: 2 ESPECIALISTAS (modelos diferentes, escolhidos pela tarefa)
         geram EM PARALELO, e um modelo forte junta o melhor dos dois (metade do tempo de espera)."""
@@ -19982,69 +19539,6 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
                 f"{cmd}\n\nDeixar rodar? (Cancele se não pediu isso — pode ser conteúdo malicioso.)"))
         except Exception:
             return False
-
-    def _run_py_capture(self, base: Path):
-        pys = list(base.glob("*.py"))
-        if not pys:
-            return None
-        main = next((p for p in pys if p.name in ("main.py", "app.py", "run.py")), pys[0])
-        for pyexe in ("python", "py", "python3"):
-            try:
-                p = subprocess.run([pyexe, str(main)], cwd=str(base), capture_output=True, text=True, timeout=20)
-                out = ((p.stdout or "") + (p.stderr or "")).strip()
-                self._msg("sys", f"$ python {main.name}\n{(out[:500] or '(sem saída)')}", store=False)
-                return f"python {main.name} (retcode {p.returncode}):\n{out[:1500]}"
-            except FileNotFoundError:
-                continue
-            except Exception:
-                return None
-        return None
-
-    def _agent_loop(self, text: str, base: Path, max_steps: int = 5) -> str:
-        """Agente autonomo (estilo Codex/Claude Code): trabalha em passos — cria, roda, le a
-        saida/erro e corrige — ate concluir a tarefa."""
-        base.mkdir(parents=True, exist_ok=True)
-        self._msg("sys", "🤖 Modo agente ligado — vou trabalhar em passos até terminar.", store=False)
-        last_output = ""
-        for step in range(1, max_steps + 1):
-            self._state("thinking")
-            files_ctx = read_project_files(base)
-            sys_p = (self._memoria_prefix(text) + SYSTEM_PROMPT + "\n\n=== MODO AGENTE ===\nVoce trabalha em PASSOS "
-                     "ate CONCLUIR a tarefa, como um engenheiro autonomo. A cada passo: crie/edite arquivos "
-                     "(<<<FILE>>>/<<<EDIT>>>) e, se precisar instalar/rodar/testar, use ```kemy-run (voce VE a "
-                     "saida e os erros e continua corrigindo). Avance de verdade a cada passo, nao repita o que ja "
-                     "esta feito. Quando estiver 100% pronto E funcionando, escreva <<<DONE>>> numa linha e um "
-                     "resumo curto do que entregou.")
-            usr = (f"TAREFA: {text}\n\nARQUIVOS ATUAIS DO PROJETO:\n{files_ctx or '(vazio)'}\n\n"
-                   f"SAIDA DO ULTIMO COMANDO/EXECUCAO:\n{last_output[-1600:] or '(nada ainda)'}\n\n"
-                   f"Continue (passo {step}). Se ja concluiu, responda com <<<DONE>>> e o resumo.")
-            try:
-                reply = self.llm.chat(sys_p, [{"role": "user", "content": usr}], max_tokens=16000)
-            except Exception as exc:
-                return f"O agente parou por um erro: {exc}"
-            self._msg("sys", f"🤖 Passo {step}/{max_steps}…", store=False)
-            files, chat = parse_llm_files(reply)
-            edits = parse_edits(reply)
-            self._apply_edits(edits, base)
-            self._save(files, base)
-            self._localize_images(base)
-            self._ensure_scripts_linked(base)
-            cmds = extract_run_commands(reply)
-            if cmds:
-                last_output = self._run_capture(cmds, base)
-            else:
-                pyout = self._run_py_capture(base)
-                last_output = pyout if pyout is not None else ""
-            if "<<<DONE>>>" in reply:
-                summ = reply.split("<<<DONE>>>")[-1].strip() or chat or "Tarefa concluída!"
-                self._msg("sys", f"✅ Agente concluiu em {step} passo(s).", store=False)
-                self._open_preview(base)
-                return summ[:700] or "Pronto, tarefa concluída!"
-            if not files and not edits and not cmds and step >= 2:
-                self._open_preview(base)
-                return (chat or "Acho que terminei — dá uma olhada e me diz se falta algo.")[:700]
-        self._open_preview(base)
-        return "Cheguei no limite de passos. O projeto avançou bastante — me diz o que ainda falta que eu continuo."
 
     def _agent_plan(self, text: str) -> list:
         """Quebra o objetivo em 3-7 tarefas concretas e ordenadas (pro painel ao vivo)."""
@@ -21961,13 +21455,6 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         self.send_text(f"revisa o arquivo {rel} do projeto: corrija bugs, melhore a qualidade e o "
                        "visual, SEM quebrar nem remover o que já funciona. Entregue o arquivo pronto.")
 
-    def fix_preview_error(self, msg: str) -> None:
-        """Botão da barra vermelha do preview: manda o erro de runtime pra Kemy corrigir."""
-        m = re.sub(r"\s+", " ", str(msg or ""))[:300].strip()
-        if m:
-            self.send_text(f"o preview do site deu este erro de JavaScript em tempo real: \"{m}\" — "
-                           "ache a causa no código do projeto e corrija.")
-
     def _learn_from_edit(self, rel: str, old: str, new: str) -> None:
         """Compara o antes/depois da SUA edição e extrai uma PREFERÊNCIA durável de estilo/código,
         pra Kemy gerar do seu jeito na próxima. Guarda na memória (com dedup)."""
@@ -22043,10 +21530,6 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         if self.continuous and self.connected and not self.busy:
             threading.Timer(0.7, self.listen).start()
 
-    def vts_connect(self) -> None:
-        self._msg("sys", "Conectando ao VTube Studio…", store=False)
-        self.vts.start()
-
     def set_voice(self, data: str) -> None:
         """Configura a voz de personagem (ElevenLabs): data = 'chave|voice_id'.
         Valida a chave de verdade e diz o erro exato se falhar."""
@@ -22103,13 +21586,6 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         except Exception:
             pass
         self._msg("sys", "✅ Voz personalizada ativada com sucesso!", store=False)
-
-    def vts_test(self) -> None:
-        if not self.vts.authed:
-            self._msg("sys", "Conecte o VTube Studio primeiro (botao 🎭 VTuber).", store=False)
-            return
-        self._msg("sys", f"Testando a boca no parametro '{self.vts.mouth_param}' — olhe a janela do VTS…", store=False)
-        threading.Thread(target=self.vts.test, daemon=True).start()
 
     def check_update(self) -> None:
         threading.Thread(target=self._do_update, daemon=True).start()
