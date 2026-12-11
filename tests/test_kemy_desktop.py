@@ -2271,3 +2271,24 @@ class JanelaContextoTests(unittest.TestCase):
         self.assertTrue(o._seguimento_seguro("como vai estar o tempo amanhã em Curitiba?"))
         self.assertFalse(o._seguimento_seguro("desliga o pc agora"))
         self.assertFalse(o._seguimento_seguro("manda o resumo das notícias por email pro chefe"))
+
+
+class DecidirProjetoTests(unittest.TestCase):
+    CASOS = [
+        ("cria um site para minha padaria", False, "criar"), ("faz um app de lista de compras", False, "criar"),
+        ("você pode criar uma landing page pra minha loja?", False, "criar"), ("me faz um pdf sobre energia solar", False, "criar"),
+        ("vamos fazer um jogo da cobrinha", False, "criar"), ("gera um relatório de vendas em pdf", False, "criar"),
+        ("escreve um script python que renomeia arquivos", False, "criar"),
+        ("como faço pra criar um site?", False, ""), ("quanto custa um app?", False, ""), ("o que é uma api?", False, ""),
+        ("como faço pra mudar minha senha do gmail?", False, ""), ("abre o youtube", False, ""), ("muda de assunto", False, ""),
+        ("tira uma foto da tela", False, ""), ("faz uma pausa", False, ""), ("eu fiz um site ontem", False, ""),
+        ("faz isso de novo", False, ""), ("qual a capital da frança", True, ""), ("o que você acha do layout?", True, ""),
+        ("muda a cor do botão pra azul", False, ""),
+        ("quero um app de treino", False, "perguntar"), ("preciso de um site pra minha barbearia", False, "perguntar"),
+        ("muda a cor do botão pra azul", True, "editar"), ("deu erro no login", True, "editar"),
+        ("adiciona uma seção de depoimentos", True, "editar"),
+    ]
+
+    def test_so_comeca_projeto_quando_pedem(self):
+        erros = [(t, p, e, K.decidir_construcao(t, p)) for t, p, e in self.CASOS if K.decidir_construcao(t, p) != e]
+        self.assertEqual(erros, [])

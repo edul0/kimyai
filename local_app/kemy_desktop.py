@@ -3118,6 +3118,57 @@ def is_build_request(text: str) -> bool:
     return bool(_BUILD_RE.search((text or "").lower()))
 
 
+_OBJ_PROJETO = (r"site|sites|p[aá]gina|landing(?: page)?|app|apps|aplicativo|sistema|jogo|game|loja|e-?commerce|dashboard|painel|"
+                r"api|bot|script|programa|plataforma|portf[oó]lio|blog|crud|calculadora|extens[aã]o|ferramenta|projeto|"
+                r"pdf|documento|relat[oó]rio|apresenta[çc][aã]o|slides?|planilha|curr[ií]culo|logo|logotipo|thumb(?:nail)?|"
+                r"capa|banner|convite|cart[aã]o de visita|post|formul[aá]rio|tela de login|login|cadastro|interface|layout|"
+                r"componente|fun[çc][aã]o|c[oó]digo|html|automa[çc][aã]o|backend|frontend|servidor")
+_VERBO_CRIAR = (r"cri[ae]r?|fa[zç]a?|faca|fazer|faz|mont[ae]r?|desenvolv[ae]r?|desenvolver|constr[oó]i|constru[ai]r?|construir|"
+                r"program[ae]r?|ger[ae]r?|codific[ae]r?|elabor[ae]r?|escrev[ae]r?|produz[ai]r?|produzir|bota no ar")
+_VERBO_EDITAR = (r"mud[ae]r?|alter[ae]r?|ajust[ae]r?|corrig[ei]r?|corrige|consert[ae]r?|melhor[ae]r?|adicion[ae]r?|acrescent[ae]r?|"
+                 r"coloc[ae]r?|bot[ae]r?|p[oõ]e|tir[ae]r?|remov[ae]r?|troc[ae]r?|aument[ae]r?|diminu[ai]r?|deix[ae]r?|"
+                 r"refa[zç]a?|refatore?|estiliz[ae]r?|implement[ae]r?|inclu[ai]r?|arrum[ae]r?|otimiz[ae]r?|traduz[ai]r?")
+_PARTE_PROJETO = (_OBJ_PROJETO + r"|cor|cores|fonte|bot[aã]o|bot[oõ]es|imagem|imagens|foto|fotos|texto|t[ií]tulo|se[çc][aã]o|"
+                  r"cabe[çc]alho|header|rodap[eé]|footer|menu|tela|estilo|css|js|card|cards|fundo|anima[çc][aã]o|link|"
+                  r"responsivo|mobile|vers[aã]o|arquivo|pasta|erro|bug|parte|aba|campo|tabela|gr[aá]fico|modal")
+_PERGUNTA_RE = re.compile(
+    r"(?i)^\s*(?:(?:ei |oi )?kemy,?\s+)?(?:como|o que|oq|qual|quais|quanto|quantos|quantas|por ?que|porque|pq|onde|quando|quem|"
+    r"ser[aá] que|vale a pena|[eé] poss[ií]vel|[eé] dif[ií]cil|[eé] f[aá]cil|me explica|explica|o que voc[eê] acha|"
+    r"oq vc acha|voc[eê] sabe|vc sabe|conhece|qual a diferen[çc]a|me ensina|ensina)\b")
+_PEDIDO_EDUCADO_RE = re.compile(
+    r"(?i)^\s*(?:(?:ei |oi )?kemy,?\s+)?(?:(?:voc[eê]|vc)\s+)?(?:pode|poderia|consegue|conseguiria|da pra|d[aá] pra|tem como|"
+    r"bora|vamos|quero que (?:voc[eê]|vc))\s+(?:me\s+)?(?:" + _VERBO_CRIAR + r")\b")
+
+
+def decidir_construcao(text: str, tem_projeto: bool = False) -> str:
+    """Quando a Kemy deve COMEÇAR a produzir algo.
+    'criar'    -> pedido claro de criar (verbo de criar + o que criar: 'cria um site de padaria')
+    'editar'   -> mudar o projeto aberto nesta conversa ('muda a cor do botão', 'deu erro no login')
+    'perguntar'-> parece querer algo, mas não pediu pra fazer ('quero um app de treino') -> confirma antes
+    ''         -> conversa / pergunta normal (responde rápido, não mexe em nada)"""
+    t = re.sub(r"\s+", " ", (text or "").strip().lower())
+    if not t:
+        return ""
+    obj = re.search(r"\b(?:" + _OBJ_PROJETO + r")\b", t)
+    if _PEDIDO_EDUCADO_RE.search(t) and obj:
+        return "criar"   # 'pode criar um site pra minha loja?' é pedido, não pergunta
+    pergunta = bool(_PERGUNTA_RE.search(t))
+    criar = re.search(r"(?:^|[\s,.;:!])(?:me |pra mim |para mim )?(?:" + _VERBO_CRIAR + r")\s+(?:(?:um|uma|o|a|os|as|meu|minha|"
+                      r"esse|essa|outro|outra|novo|nova|pra mim|para mim|me)\s+){0,3}(?:\S+\s+){0,3}?(?:" + _OBJ_PROJETO + r")\b", t)
+    if criar and not pergunta:
+        return "criar"
+    if tem_projeto and not pergunta:
+        if re.search(r"(?:^|[\s,.;:!])(?:" + _VERBO_EDITAR + r")\b", t) and re.search(r"\b(?:" + _PARTE_PROJETO + r")\b", t):
+            return "editar"
+        if re.search(r"\b(?:deu erro|t[aá] dando erro|n[aã]o (?:funciona|abre|carrega|aparece)|quebrou|t[aá] quebrado|bugou|"
+                     r"error|exception|traceback|undefined|404|500)\b", t):
+            return "editar"
+    if not pergunta and obj and re.search(r"^(?:eu )?(?:quero|queria|preciso|precisava|gostaria de ter|seria (?:legal|bom) ter|"
+                                         r"t[oô] pensando em|to pensando em|pensei em)\b", t):
+        return "perguntar"
+    return ""
+
+
 def _chat_tier_params(tier: str):
     """(max_tokens, fast, prefer) por nivel de conversa — economiza a cota do GPT-5."""
     if tier == "hard":
@@ -16236,6 +16287,14 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         if self._maybe_confirm_habit(text):   # respondeu à oferta de atalho ("sim/não")
             return
         tn = self._norm(text).strip(" ?!.")
+        oferta = getattr(self, "_oferta_build", None)
+        if oferta:
+            self._oferta_build = None
+            if time.time() - oferta[1] < 600 and re.fullmatch(
+                    r"(?:sim|s|pode|pode criar|pode sim|cria|bora|manda ver|faz|faca|pode fazer|isso|quero|claro|vai|ok|beleza)"
+                    r"(?: (?:sim|ai|pra mim|kemy|agora))*", tn):
+                self._sentido_msg = "Pode criar: " + oferta[0]
+                text = "cria " + oferta[0]
         if re.fullmatch(r"/?compact\w*|(?:compacta|resume|resumir|limpa|enxuga)(?:r)? (?:a |essa |esta )?conversa", tn):
             self.compactar_conversa(); self._state("idle"); return
         if re.fullmatch(r"/?contexto|(?:quanto|como) (?:de |esta |ta )?(?:o |a )?(?:contexto|janela de contexto)(?: esta| ta)?(?: cheio| cheia)?", tn):
@@ -18008,16 +18067,24 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         # papo ("como foi seu dia?") nunca vira tarefa de código, mesmo com um projeto aberto na conversa
         so_papo = self._is_smalltalk(text) and not is_build_request(text)
         current = "" if so_papo else relevant_project_files(base, text)   # RAG de codebase (só o relevante)
+        decisao = "" if so_papo else decidir_construcao(text, tem_projeto=bool(current))
+        if decisao == "perguntar":   # quer algo, mas não pediu pra fazer: confirma antes de sair produzindo
+            self._oferta_build = (text, time.time())
+            alvo = (re.search(r"\b(?:" + _OBJ_PROJETO + r")\b", text.lower()) or [""])[0] or "isso"
+            self._actions([("Pode criar", "pode criar"), ("Só conversar", "só quero conversar sobre a ideia")], delay=0.6)
+            return (f"Quer que eu já crie esse {alvo} agora? Se preferir, a gente conversa sobre a ideia antes "
+                    "(público, funções, estilo) e eu monto depois."), None
         # Conversa simples -> prompt LEVE e resposta rapida; criar/editar codigo -> prompt completo.
         # Projeto aberto só vira tarefa de código quando a mensagem fala do projeto (não "qual a capital da França?")
-        do_projeto = bool(re.search(r"(?i)\b(site|p[aá]gina|projeto|c[oó]digo|arquivo|bot[aã]o|menu|layout|css|html|js|"
-                                    r"script|bug|se[çc][aã]o|rodap[eé]|cabe[çc]alho|formul[aá]rio|banner|deploy)\b", text or ""))
-        build = (not so_papo) and (is_build_request(text) or (bool(current) and do_projeto))
+        build = decisao in ("criar", "editar")
         msgs = []
         for e in (it.get("log") if it else []) or []:
             msgs.append({"role": "assistant" if e.get("r") == "kemy" else "user", "content": e.get("t", "")})
         papo = (not build) and self._is_smalltalk(text)   # só conversar: caminho leve e rápido
-        web = self._web_context(text, auto=not papo)
+        # busca na web e memória rodam JUNTAS (antes uma esperava a outra: pergunta simples demorava)
+        _web = {}
+        _tw = threading.Thread(target=lambda: _web.__setitem__("v", self._web_context(text, auto=not papo)), daemon=True)
+        _tw.start()
         self._auto_learn(text)            # aprende sozinha com preferencias/correcoes
         self._learn_signal(text)          # loop de autoaprendizado: correção/elogio moldam o cérebro
         # 🤖 Modo agente autonomo (multi-passo) para tarefas que pedem "ate funcionar/completo".
@@ -18033,6 +18100,8 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         mem += self._habilidades_prefix(text)   # HABILIDADES: instruções de especialista que combinam com o pedido
         mem += self._summary_prefix()   # resumo da conversa longa (não perde o fio)
         mem += self._episodes_prefix()  # o que rolou nas conversas anteriores (memória de verdade)
+        _tw.join(timeout=8)
+        web = _web.get("v", "")
         quem = (f"\n[Quem esta falando agora: {self._current_speaker}. Trate essa pessoa pelo nome.]"
                 if getattr(self, "_current_speaker", "") else "")
         if not build:
