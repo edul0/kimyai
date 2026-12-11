@@ -46,6 +46,7 @@ if (-not (Test-Path kemy_version.txt)) { New-Item -ItemType File kemy_version.tx
   --collect-submodules "uvicorn" `
   --collect-submodules "anyio" `
   --hidden-import "agencia_kemy" `
+  --hidden-import "kemy_navegador" `
   --hidden-import "pyttsx3.drivers" `
   --hidden-import "pyttsx3.drivers.sapi5" `
   --hidden-import "comtypes" `

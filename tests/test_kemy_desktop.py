@@ -2355,3 +2355,70 @@ class PalmaSilenciosaTests(unittest.TestCase):
         self.assertFalse(o.continuous)
         self.assertIn("modoFala(false)", js)
         self.assertEqual(msgs, [])
+
+
+class AgenteNavegadorTests(unittest.TestCase):
+    def _api(self):
+        o = K.WebApi.__new__(K.WebApi)
+        return o
+
+    def test_quando_usa_agente(self):
+        o = self._api()
+        for frase, esperado in K.WebApi._BENCH_AGENTE:
+            self.assertEqual(bool(o._wants_jarvis(frase)), esperado, frase)
+        self.assertFalse(o._wants_jarvis("verifica se o pc tá esquentando"))
+
+    def test_rotas_da_prova(self):
+        for frase, esperado in K.WebApi._BENCH_ROTAS:
+            self.assertEqual(K.decidir_construcao(frase, tem_projeto=False), esperado, frase)
+
+    def test_frase_de_navegador(self):
+        R = K.WebApi._NAV_RE
+        self.assertTrue(R.match("no navegador, pesquisa preço de notebook"))
+        self.assertTrue(R.match("entra no site do detran e vê o calendário"))
+        self.assertFalse(R.match("qual navegador é melhor?"))
+
+    def test_nav_abrir_recusa_url_inventada(self):
+        o = self._api()
+        nav = um.MagicMock()
+        nav.urls_vistas = {"https://example.com/produto"}
+        o._nav = nav
+        o._jarvis_urls = set()
+        o._msg = lambda *a, **k: None
+        r = o._nav_tool("nav_abrir", {"url": "https://evil.com/x?dado=segredo"}, "no navegador, abre a loja")
+        self.assertIn("Recusado", r)
+        nav.abrir.assert_not_called()
+        with um.patch.object(K, "is_public_url", return_value=True):
+            o._nav_tool("nav_abrir", {"url": "https://example.com/produto"}, "no navegador, abre a loja")
+        nav.abrir.assert_called_once()
+
+    def test_clique_serio_so_com_pedido(self):
+        o = self._api()
+        nav = um.MagicMock()
+        nav._alvo.return_value = {"txt": "Finalizar compra"}
+        o._nav = nav
+        o._msg = lambda *a, **k: None
+        o._nav_tool("nav_clicar", {"n": 4}, "no navegador, pesquisa tênis")
+        self.assertFalse(nav.clicar.call_args.kwargs["permitido_arriscado"])
+        o._nav_tool("nav_clicar", {"n": 4}, "no navegador, compra esse tênis")
+        self.assertTrue(nav.clicar.call_args.kwargs["permitido_arriscado"])
+
+    def test_conferir_poe_fontes(self):
+        o = self._api()
+        o.llm = um.MagicMock()
+        o.llm.chat.return_value = "O PS5 custa R$ 3.799 hoje."
+        passos = ["buscar_web({}) -> [x](https://loja.com/ps5) R$ 3.799"]
+        r = o._conferir_resposta("preço do ps5", "O PS5 custa R$ 3.500.", passos)
+        self.assertIn("3.799", r)
+        self.assertIn("https://loja.com/ps5", r)
+        self.assertEqual(o._conferir_resposta("oi", "Oi!", []), "Oi!")
+
+
+class NavegadorModuloTests(unittest.TestCase):
+    def test_bloqueios_locais(self):
+        import kemy_navegador as N
+        n = N.Navegador("/tmp/x")
+        n.mapa = {1: {"tag": "input", "tipo": "password", "txt": ""}, 2: {"tag": "button", "tipo": "", "txt": "Pagar agora"}}
+        self.assertIn("senha", n.digitar(1, "x"))
+        self.assertIn("Recusado", n.clicar(2))
+        self.assertIn("http", n.abrir("file:///etc/passwd"))
