@@ -2340,3 +2340,18 @@ class MemoriaLimpaTests(unittest.TestCase):
         self.assertEqual(o._parse_facts("SO um JSON\nnão há nada durável"), [])
         self.assertEqual([f["fato"] for f in o._parse_facts("- gosta de café\n- mora em Curitiba")],
                          ["gosta de café", "mora em Curitiba"])
+
+
+class PalmaSilenciosaTests(unittest.TestCase):
+    def test_palma_sem_fala_fecha_calada(self):
+        o = K.WebApi.__new__(K.WebApi)
+        o.continuous, o.connected, o.busy, o._por_palma = True, True, False, True
+        o._state = lambda *a: None
+        js, msgs = [], []
+        o._js = js.append
+        o._msg = lambda r, t, **k: msgs.append(t)
+        with um.patch.object(K, "log_telemetry"):
+            o._on_listen_error("Nao ouvi nada.")
+        self.assertFalse(o.continuous)
+        self.assertIn("modoFala(false)", js)
+        self.assertEqual(msgs, [])

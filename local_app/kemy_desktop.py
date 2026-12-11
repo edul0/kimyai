@@ -14166,11 +14166,14 @@ class WebApi:
             self._js(f"setToggle('conv',{json.dumps(self.continuous)})")
             if self.continuous:
                 self.wake_on = False   # exclusivo com o wake word (ambos usam o mic)
-                self._msg("sys", "💬 Modo Conversa ligado: pode falar! Eu escuto, respondo e volto a escutar sozinha.", store=False)
+                if not getattr(self, "_por_palma", False):
+                    self._msg("sys", "Modo Conversa ligado: pode falar! Eu escuto, respondo e volto a escutar sozinha.", store=False)
                 if self.connected and not self.busy:
                     self.listen()
             else:
-                self._msg("sys", "Modo Conversa desligado.", store=False)
+                if not getattr(self, "_por_palma", False):
+                    self._msg("sys", "Modo Conversa desligado.", store=False)
+                self._por_palma = False
         elif name == "boost":
             self.boost = not self.boost
             self._js(f"setToggle('boost',{json.dumps(self.boost)})")
@@ -15799,6 +15802,7 @@ class WebApi:
 
     def _on_voz_texto(self, t: str) -> None:
         self._conv_falhas = 0   # ouviu alguém: zera as tentativas sem fala
+        self._por_palma = False
         self._handle(t)
 
     def toggle_econ(self) -> None:
@@ -16196,7 +16200,7 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
                         pass
                 if acionou and self.connected and not self.busy:
                     log_telemetry({"ev": "clap_wake"})
-                    self._msg("sys", "👏 Ouvi as palmas — pode falar!", store=False)
+                    self._por_palma = True   # até alguém falar: nada de aviso no chat; sem fala, fecha calada
                     if self.window and os.environ.get("KEMY_PALMAS_MODO_VOZ", "1") != "0":
                         # mesmo minimizada/na bandeja: traz a janela e abre o modo conversa (só ela na tela)
                         self.show_main()
@@ -16287,6 +16291,14 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
             return
         if self.continuous:
             self._conv_falhas = getattr(self, "_conv_falhas", 0) + 1
+            if getattr(self, "_por_palma", False):   # acordou por 'palma' e ninguém falou: foi barulho
+                self._conv_falhas = 0
+                self.continuous = False
+                self._js("setToggle('conv',false)")
+                self._js("modoFala(false)")
+                self._por_palma = False
+                log_telemetry({"ev": "clap_falso"})
+                return
             if self._conv_falhas >= 2:   # 2 tentativas sem ninguém falando: desliga sozinha, sem spam
                 self._conv_falhas = 0
                 self.continuous = False
