@@ -15,6 +15,14 @@
   function kemyDe(u) { var k = chaveDe(u); if (!k || !NA_KEMY) return "";
     var w = (String(u).match(/width=(\d+)/) || [0, 1024])[1], h = (String(u).match(/height=(\d+)/) || [0, 1024])[1];
     return (location.port === "8799" ? "" : "http://127.0.0.1:8799") + "/_kemy_img?p=" + encodeURIComponent(k) + "&w=" + w + "&h=" + h; }
+  // banco de fotos do site: o Openverse recusa o navegador (401); no PC a própria Kemy busca as fotos
+  if (NA_KEMY && window.fetch) { var f0 = window.fetch;
+    window.fetch = function (u, o) {
+      try { var s = typeof u === "string" ? u : (u && u.url) || "";
+        if (/^https:\/\/api\.openverse\.(org|engineering)\/v1\/images\/?\?/.test(s)) { var sp = new URL(s).searchParams;
+          return f0.call(window, (location.port === "8799" ? "" : "http://127.0.0.1:8799") + "/_kemy_fotos?q=" +
+            encodeURIComponent(sp.get("q") || "") + "&n=" + (sp.get("page_size") || "12")); } } catch (e) {}
+      return f0.apply(this, arguments); }; }
   function localDe(u) { var k = chaveDe(u); return MAPA && k && MAPA[k] ? new URL(MAPA[k], BASE).href : ""; }
   function arrumaStorage() {
     try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i), v = localStorage.getItem(k);
@@ -22,7 +30,6 @@
       var n = v.replace(POL, function (u) { var l = localDe(u); return l ? new URL(l).pathname : u; }); if (n !== v) localStorage.setItem(k, n); } } catch (e) {}
   }
   function semPollinations() {
-    if (!MAPA) return;
     Array.prototype.forEach.call(document.querySelectorAll("img[src*='pollinations.ai']"), function (im) {
       var l = localDe(im.getAttribute("src")); im.removeAttribute("srcset");
       if (l) { im.src = l; return; }
@@ -85,6 +92,6 @@
   var t = null; function agenda() { clearTimeout(t); t = setTimeout(roda, 250); }
   if (document.readyState !== "loading") agenda(); else document.addEventListener("DOMContentLoaded", agenda);
   window.addEventListener("load", agenda);
-  new MutationObserver(agenda).observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(agenda).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "style"] });
   window.addEventListener("scroll", function () { if (scrollY < 40) agenda(); }, { passive: true });
 })();

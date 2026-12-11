@@ -724,18 +724,21 @@ class LoopGuard:
 
 class ClapDetector:
     """Detecta PALMA DUPLA (clap-clap) em áudio int16 mono, sem IA nem numpy.
-    Palma = estalo: sobe de repente (ataque) e morre rápido (<~190ms). Voz, música e barulho
-    contínuo são SUSTENTADOS -> não passam. Duas palmas entre 0,12s e 0,9s = aciona."""
+    Palma = estalo: sobe de repente (ataque) e morre rápido (<~250ms). Voz, música e barulho
+    contínuo são SUSTENTADOS -> não passam. Duas palmas entre 0,1s e 1,1s = aciona.
+    Blocos de 16 ms (o ataque não se perde dividido entre dois blocos) e limiares relativos ao
+    ruído do ambiente (microfone de notebook com redução de ruído chega bem mais baixo)."""
 
-    def __init__(self, rate: int = 16000, frame: int = 512, sens: float = 1.0):
+    def __init__(self, rate: int = 16000, frame: int = 256, sens: float = 1.0):
         self.dt = frame / float(rate)
-        self.floor = 300.0            # ruído de fundo (RMS), se adapta sozinho
-        self.prev = 0.0
+        self.floor = 200.0            # ruído de fundo (RMS), se adapta sozinho
+        self.hist = [0.0] * 4         # últimos blocos antes do ataque
         self.t = 0.0
-        self.cand = None              # (t_inicio, rms_max, frames_desde)
+        self.cand = None              # [t_inicio, rms_max, blocos_desde]
         self.last_clap = -10.0
         self.cooldown_until = 0.0
-        self.sens = max(0.4, min(2.5, sens))
+        self.sens = max(0.3, min(3.0, sens))
+        self.max_blocos = max(4, int(0.25 / self.dt))
 
     @staticmethod
     def _stats(data: bytes):
@@ -755,28 +758,29 @@ class ClapDetector:
         rms, peak, zcr = self._stats(data)
         self.t += self.dt
         disparou = False
+        base = max(sum(self.hist) / len(self.hist), self.floor, 1.0)
         if self.cand is None:
-            limiar = max(self.floor * 6.0, 1000.0) / self.sens
-            if rms > limiar and peak > 5000 / self.sens and rms > self.prev * 3.0 and zcr > 0.12:
+            if (rms > max(self.floor * 4.0, 500.0) / self.sens and peak > max(self.floor * 10.0, 2500.0) / self.sens
+                    and rms > base * 2.5 and zcr > 0.06):
                 self.cand = [self.t, rms, 0]
             else:
                 self.floor = 0.97 * self.floor + 0.03 * rms   # só aprende fundo fora de transiente
         else:
             self.cand[2] += 1
             self.cand[1] = max(self.cand[1], rms)
-            if rms < self.cand[1] * 0.35:                     # morreu rápido = palma
+            if rms < self.cand[1] * 0.3:                      # morreu rápido = palma
                 t0 = self.cand[0]
                 self.cand = None
                 if t0 >= self.cooldown_until:
-                    if 0.12 <= t0 - self.last_clap <= 0.9:
+                    if 0.1 <= t0 - self.last_clap <= 1.1:
                         disparou = True
                         self.last_clap = -10.0
                         self.cooldown_until = self.t + 2.0
                     else:
                         self.last_clap = t0
-            elif self.cand[2] > 6:                            # sustentado = voz/música, descarta
+            elif self.cand[2] > self.max_blocos:              # sustentado = voz/música, descarta
                 self.cand = None
-        self.prev = rms
+        self.hist = self.hist[1:] + [rms]
         return disparou
 
 
@@ -1858,6 +1862,79 @@ def buscar_foto(prompt: str, dest: Path, size: str = "1200x800") -> bool:
         except Exception as e:
             _log_img(f"{nome}: {e}")
     return False
+
+
+_FOTOS_CACHE: dict = {}
+
+
+def procurar_fotos(q: str, n: int = 12) -> list:
+    """Lista de fotos reais (só licença de uso comercial) no formato da API do Openverse, para o 'banco de
+    fotos' dos sites rodando no PC: Pexels (com chave) → Openverse → Wikimedia Commons. Cache de 1 hora."""
+    q = re.sub(r"\s+", " ", (q or "")).strip()[:120]
+    n = max(1, min(int(n or 12), 30))
+    if len(q) < 2:
+        return []
+    k = f"{q.lower()}|{n}"
+    c = _FOTOS_CACHE.get(k)
+    if c and time.time() - c[0] < 3600:
+        return c[1]
+    res: list = []
+    chave = os.environ.get("PEXELS_API_KEY", "").strip()
+    if chave:
+        try:
+            st, raw = _baixar(f"https://api.pexels.com/v1/search?query={urllib.parse.quote(q)}&per_page={n}",
+                              {"Authorization": chave}, timeout=20)
+            if st == 200:
+                for f in json.loads(raw.decode("utf-8", "ignore")).get("photos") or []:
+                    src = f.get("src") or {}
+                    res.append({"id": f"pexels-{f.get('id')}", "title": f.get("alt") or q, "url": src.get("large2x") or src.get("large"),
+                                "thumbnail": src.get("medium") or src.get("large"), "width": f.get("width"), "height": f.get("height"),
+                                "creator": f.get("photographer") or "", "license": "pexels", "license_version": "",
+                                "foreign_landing_url": f.get("url") or "", "source": "pexels"})
+            else:
+                _log_img(f"Pexels (busca): HTTP {st}")
+        except Exception as e:
+            _log_img(f"Pexels (busca): {e}")
+    if len(res) < n:
+        try:
+            st, raw = _baixar("https://api.openverse.org/v1/images/?q=" + urllib.parse.quote(q) +
+                              f"&license_type=commercial,modification&mature=false&page_size={n}", timeout=20)
+            if st == 200:
+                for r in json.loads(raw.decode("utf-8", "ignore")).get("results") or []:
+                    if r.get("url"):
+                        r = {c: r.get(c) for c in ("id", "title", "url", "thumbnail", "width", "height", "creator",
+                                                   "license", "license_version", "foreign_landing_url", "source")}
+                        res.append(r)
+            else:
+                _log_img(f"Openverse (busca): HTTP {st}")
+        except Exception as e:
+            _log_img(f"Openverse (busca): {e}")
+    if len(res) < n:
+        try:
+            url = ("https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6"
+                   f"&gsrlimit={n * 2}&gsrsearch={urllib.parse.quote(q + ' filetype:bitmap')}&prop=imageinfo"
+                   "&iiprop=url|size|extmetadata&iiurlwidth=900")
+            st, raw = _baixar(url, {"User-Agent": "KemyDesktop/1.0 (assistente pessoal)"}, timeout=20)
+            if st == 200:
+                for pg in ((json.loads(raw.decode("utf-8", "ignore")).get("query") or {}).get("pages") or {}).values():
+                    ii = (pg.get("imageinfo") or [{}])[0]
+                    meta = ii.get("extmetadata") or {}
+                    lic = re.sub("<[^>]+>", "", (meta.get("LicenseShortName") or {}).get("value", ""))
+                    if not ii.get("thumburl") or re.search(r"\bNC\b|ND|fair use", lic, re.I):
+                        continue
+                    autor = re.sub("<[^>]+>", "", (meta.get("Artist") or {}).get("value", "")).strip()[:80]
+                    res.append({"id": f"wm-{pg.get('pageid')}", "title": re.sub(r"^File:|\.\w+$", "", pg.get("title", "")),
+                                "url": ii["thumburl"], "thumbnail": ii["thumburl"], "width": ii.get("thumbwidth"),
+                                "height": ii.get("thumbheight"), "creator": autor, "license": lic, "license_version": "",
+                                "foreign_landing_url": ii.get("descriptionurl", ""), "source": "wikimedia"})
+            else:
+                _log_img(f"Wikimedia (busca): HTTP {st}")
+        except Exception as e:
+            _log_img(f"Wikimedia (busca): {e}")
+    res = res[:n]
+    if res:
+        _FOTOS_CACHE[k] = (time.time(), res)
+    return res
 
 
 def modo_imagens_site() -> str:
@@ -5292,8 +5369,12 @@ class Listener:
                 self._recognizer = sr.Recognizer()
                 self._recognizer.dynamic_energy_threshold = True
                 # detecta o fim da fala mais rapido (menos espera apos voce parar)
-                self._recognizer.pause_threshold = 0.55
-                self._recognizer.non_speaking_duration = 0.3
+                # espera uma pausa de verdade antes de cortar (0,55 s cortava a frase no meio)
+                try:
+                    self._recognizer.pause_threshold = float(os.environ.get("KEMY_PAUSA_FALA", "1.1") or 1.1)
+                except ValueError:
+                    self._recognizer.pause_threshold = 1.1
+                self._recognizer.non_speaking_duration = 0.5
                 sr.Microphone.list_microphone_names()
                 self._mic_ok = True
             except Exception:
@@ -5367,7 +5448,7 @@ class Listener:
                 with sr.Microphone() as source:
                     on_state("listening")
                     self._recognizer.adjust_for_ambient_noise(source, duration=0.2)
-                    audio = self._recognizer.listen(source, timeout=8, phrase_time_limit=10)
+                    audio = self._recognizer.listen(source, timeout=8, phrase_time_limit=30)
                 on_state("thinking")
                 text = self._transcribe(audio)   # Whisper local se tiver; senão Google
                 if not text:
@@ -8128,6 +8209,36 @@ def start_preview_server(api, port: int = 8799) -> int | None:
 
         def do_GET(self):
             p = self.path.split("?")[0]
+            if p == "/_kemy_contraste.js":
+                for c in (ROOT_DIR / "assets" / "kemy-contraste.js", Path(__file__).resolve().parent / "assets" / "kemy-contraste.js"):
+                    if c.is_file():
+                        body = c.read_bytes()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                self.send_response(404); self.end_headers(); return
+            if p == "/_kemy_fotos":   # banco de fotos do site (o navegador pediria ao Openverse e levaria 401)
+                ref = self.headers.get("Origin", "") or self.headers.get("Referer", "")
+                m_or = re.match(r"(https?://(?:127\.0\.0\.1|localhost)(?::\d+)?)(?:/|$)", ref)
+                if not m_or:
+                    self.send_response(403); self.end_headers(); return
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                try:
+                    lista = procurar_fotos(q.get("q", [""])[0], int(q.get("n", ["12"])[0] or 12))
+                except Exception:
+                    lista = []
+                body = json.dumps({"result_count": len(lista), "page_count": 1, "page": 1, "results": lista},
+                                  ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", m_or.group(1))
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if p == "/_kemy_img":   # imagem pedida pelo site (endereço antigo do Pollinations guardado no navegador)
                 ref = self.headers.get("Referer", "") or self.headers.get("Origin", "")
                 if not re.match(r"https?://(127\.0\.0\.1|localhost)(:\d+)?/", ref):
@@ -8153,6 +8264,9 @@ def start_preview_server(api, port: int = 8799) -> int | None:
                     fp = os.path.join(fp, "index.html")
                 try:
                     body = Path(fp).read_bytes()
+                    if b"kemy-contraste.js" not in body:   # a IA reescreveu a página e tirou a guarda: põe de volta
+                        tag = b'<script src="/_kemy_contraste.js"></script>'
+                        body = body.replace(b"</head>", tag + b"</head>", 1) if b"</head>" in body else tag + body
                     if b"</body>" in body:
                         body = body.replace(b"</body>", ERR_JS + b"</body>", 1)
                     else:
@@ -13972,7 +14086,15 @@ class WebApi:
                             "Combinado: nos sites eu **gero as imagens com IA** (mais lento sem chave). 🎨")
             self._actions([("Refazer imagens deste site", "refaz as imagens do site")])
             return True
-        if re.fullmatch(r"(refaz|refaca|gera|gere|arruma|conserta)r? (de novo )?(as )?imagens( do site| do projeto)?( de novo)?", t):
+        pega_fotos = re.fullmatch(r"(kemy )?(pega|pegue|pegar|busca|busque|buscar|baixa|baixe|baixar|coloca|coloque|bota|bote|poe|ponha)"
+                                  r" (as |umas |)(fotos?|imagens?)( reais| de verdade)?( (do|no) google| da internet| da web| de banco)?"
+                                  r" (pro|pra|para o|para a|no|na|do|da) (site|sistema|loja|projeto|pagina|app)( todo| inteiro)?", t)
+        if pega_fotos:
+            try:
+                (config_dir() / "kemy_modo_imagens.txt").write_text("foto", encoding="utf-8")
+            except Exception:
+                pass
+        if pega_fotos or re.fullmatch(r"(refaz|refaca|gera|gere|arruma|conserta)r? (de novo )?(as )?imagens( do site| do projeto)?( de novo)?", t):
             it = self._cur()
             base = Path(it["project"]) if it and it.get("project") else None
             if not base or not base.is_dir():
@@ -13987,7 +14109,11 @@ class WebApi:
                     v["ok"] = False
                 reg_arq.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
             threading.Thread(target=self._localizar_imgs, args=(base,), daemon=True).start()
-            if not reg:
+            if pega_fotos:
+                self._say_reply("Beleza: vou trocar as imagens do site por **fotos reais** de bancos gratuitos com licença "
+                                "liberada (o Google Imagens não dá: a maioria das fotos lá tem dono). Atualiza a página "
+                                "daqui a pouco. 📷")
+            elif not reg:
                 self._say_reply("Vou procurar as imagens do site e gerar as que faltam. 🖼")
             return True
         if len(t) <= 90 and self._LER_PASTA_RE.fullmatch(t) and not re.search(r"\b(roda|rode|execut|sob|subir|inici)", t):
@@ -15980,7 +16106,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 det = ClapDetector(sens=sens)
                 try:
                     st = pa.open(format=pyaudio.paInt16, channels=1, rate=16000, input=True,
-                                 frames_per_buffer=512)
+                                 frames_per_buffer=256)
                 except Exception:
                     time.sleep(3)
                     continue
@@ -15988,7 +16114,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 try:
                     while (getattr(self, "clap_on", False) and not self._quitting
                            and not (self.busy or self._speaking or self.continuous)):
-                        if det.feed(st.read(512, exception_on_overflow=False)):
+                        if det.feed(st.read(256, exception_on_overflow=False)):
                             acionou = True
                             break
                 finally:
@@ -15999,7 +16125,13 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
                 if acionou and self.connected and not self.busy:
                     log_telemetry({"ev": "clap_wake"})
                     self._msg("sys", "👏 Ouvi as palmas — pode falar!", store=False)
-                    self.listen()
+                    if self.window and os.environ.get("KEMY_PALMAS_MODO_VOZ", "1") != "0":
+                        # mesmo minimizada/na bandeja: traz a janela e abre o modo conversa (só ela na tela)
+                        self.show_main()
+                        time.sleep(0.6)
+                        self._js("modoFala(true)")
+                    else:
+                        self.listen()
                     time.sleep(1.5)
                     while self.listener_busy():   # espera a escuta/resposta terminar
                         time.sleep(0.3)
@@ -16036,7 +16168,7 @@ foreach($s in $mgr.GetSessions()){ if("$($s.GetPlaybackInfo().PlaybackStatus)" -
             cmd = txt[max(0, i - 1 + len(hit)):].strip(" ,.!?;:")
             if not cmd:   # só chamou o nome -> confirma e ouve o comando
                 self._say_reply("Oi! Pode falar.")
-                cmd = self.listener.listen_text(timeout=6, phrase_limit=12)
+                cmd = self.listener.listen_text(timeout=6, phrase_limit=30)
             if cmd and cmd.strip() and not self.busy:
                 # reconhece QUEM falou (se o módulo opcional estiver ativo)
                 try:   # so identifica (carrega o modelo) se houver voz cadastrada

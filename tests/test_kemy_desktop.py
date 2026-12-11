@@ -1985,5 +1985,54 @@ class NodeSiteTests(unittest.TestCase):
         self.assertEqual(env["BROWSER"], "none")
 
 
+
+class BancoFotosTests(unittest.TestCase):
+    def test_procura_fotos_no_formato_openverse_sem_licenca_nc(self):
+        wm = {"query": {"pages": {
+            "1": {"pageid": 1, "title": "File:Bolo.jpg", "imageinfo": [{"thumburl": "https://upload.wikimedia.org/a.jpg",
+                  "thumbwidth": 900, "thumbheight": 600, "descriptionurl": "https://commons.wikimedia.org/a",
+                  "extmetadata": {"LicenseShortName": {"value": "CC BY-SA 4.0"}, "Artist": {"value": "<a>Ana</a>"}}}]},
+            "2": {"pageid": 2, "title": "File:X.jpg", "imageinfo": [{"thumburl": "https://upload.wikimedia.org/b.jpg",
+                  "extmetadata": {"LicenseShortName": {"value": "CC BY-NC 2.0"}}}]}}}}
+
+        def falso(url, *a, **k):
+            if "openverse" in url:
+                return 401, b"{}"
+            return 200, json.dumps(wm).encode()
+        K._FOTOS_CACHE.clear()
+        with um.patch.dict(os.environ, {"PEXELS_API_KEY": ""}), um.patch.object(K, "_baixar", falso):
+            r = K.procurar_fotos("bolo morango", 5)
+        self.assertEqual([x["url"] for x in r], ["https://upload.wikimedia.org/a.jpg"])
+        self.assertEqual(r[0]["creator"], "Ana")
+
+
+class PalmasTests(unittest.TestCase):
+    @staticmethod
+    def _bloco(amp, ruido=True, n=256):
+        import array, random as rnd
+        rnd.seed(amp)
+        a = array.array("h", [max(-32767, min(32767, int(rnd.uniform(-1, 1) * amp))) if ruido else
+                              int(amp * (1 if (i // 20) % 2 else -1)) for i in range(n)])
+        return a.tobytes()
+
+    def _toca(self, det, seq):
+        return any(det.feed(self._bloco(a, r)) for a, r in seq)
+
+    def test_palma_dupla_baixa_de_notebook_aciona(self):
+        det = K.ClapDetector()
+        silencio = [(60, True)] * 40
+        palma = [(6000, True), (2500, True), (600, True), (80, True)]
+        self.assertTrue(self._toca(det, silencio + palma + [(60, True)] * 12 + palma + [(60, True)] * 5))
+
+    def test_voz_sustentada_nao_aciona(self):
+        det = K.ClapDetector()
+        fala = [(60, True)] * 40 + [(5000, False)] * 40 + [(60, True)] * 10 + [(5000, False)] * 40
+        self.assertFalse(self._toca(det, fala))
+
+    def test_uma_palma_so_nao_aciona(self):
+        det = K.ClapDetector()
+        self.assertFalse(self._toca(det, [(60, True)] * 40 + [(6000, True), (2500, True), (600, True)] + [(60, True)] * 120))
+
+
 if __name__ == "__main__":
     unittest.main()
