@@ -4612,6 +4612,9 @@ class LLMClient:
         if prefer:  # papo "inteligente": tenta o modelo preferido (ex.: GPT-5) primeiro
             order.sort(key=lambda a: 0 if a[0] == prefer else 1)
         errs = []
+        # provedor travado (fila cheia, rede ruim) não segura a conversa: no papo rápido, 12 s sem nada = próximo
+        self._stream_timeout = 12 if fast else 45
+        nfal = self.__dict__.setdefault("_fail_n", {})
         for prov, model in order:
             _t0 = time.time()
             primeiro = [0.0]
@@ -4629,11 +4632,15 @@ class LLMClient:
                     ms = (primeiro[0] - _t0) * 1000
                     lat[prov] = ms if prov not in lat else 0.7 * lat[prov] + 0.3 * ms
                 bad.pop(prov, None)
+                nfal.pop(prov, None)
+                self.ultima_resposta = {"prov": prov, "model": model, "ttft": int((primeiro[0] - _t0) * 1000) if primeiro[0] else 0,
+                                        "total": int((time.time() - _t0) * 1000), "falhas": list(errs)}
                 activity.record("model", f"{prov} · {model}", ms=int((time.time()-_t0)*1000),
                                 fallback=bool(errs), streaming=True)
                 return result
             except Exception as exc:
-                bad[prov] = time.time() + 300
+                nfal[prov] = nfal.get(prov, 0) + 1   # falhou de novo: fica mais tempo no fim da fila (até 2 h)
+                bad[prov] = time.time() + min(7200, 300 * 2 ** (nfal[prov] - 1))
                 activity.record("model", f"{prov} · {model}", status="fail",
                                 ms=int((time.time()-_t0)*1000), error=str(exc)[:120], streaming=True)
                 errs.append(f"{prov}: {exc}")
@@ -4644,12 +4651,14 @@ class LLMClient:
     def _openai_stream(self, url, key, model, system, messages, on_chunk, max_tokens) -> str:
         msgs = [{"role": "system", "content": system}] + [{"role": m["role"], "content": m["content"]} for m in messages]
         payload = {"model": model, "messages": msgs, "temperature": 0.6, "max_tokens": max_tokens, "stream": True}
+        if "gpt-oss" in model and any(h in url for h in ("groq.com", "cerebras.ai")):
+            payload["reasoning_effort"] = "low"   # pensa menos antes de responder = começa a falar antes
         req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
                                      headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}",
                                               "User-Agent": BROWSER_UA, "Accept": "text/event-stream"},
                                      method="POST")
         full = ""
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with urllib.request.urlopen(req, timeout=getattr(self, "_stream_timeout", 45)) as resp:
             for raw in resp:
                 line = raw.decode("utf-8", "ignore").strip()
                 if not line.startswith("data:"):
@@ -4675,10 +4684,29 @@ class LLMClient:
                     for m in messages]
         payload = {"system_instruction": {"parts": [{"text": system}]}, "contents": contents,
                    "generationConfig": {"temperature": 0.6, "maxOutputTokens": min(8192, max_tokens)}}
+        # papo rápido: o Flash "pensa" antes de responder (segundos de silêncio). Pede pra pensar pouco.
+        pensa = None
+        if getattr(self, "_stream_timeout", 45) <= 12 and "flash" in model and not getattr(self, "_sem_thinkcfg", False):
+            pensa = {"thinkingBudget": 0} if "2.5" in model else {"thinkingLevel": "low"} if "gemini-3" in model else None
+        if pensa:
+            payload["generationConfig"]["thinkingConfig"] = pensa
         req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
                                      headers={"Content-Type": "application/json"}, method="POST")
+        if pensa:
+            try:
+                return self._gemini_sse(req, on_chunk)
+            except urllib.error.HTTPError as e:
+                if e.code != 400:
+                    raise
+                self._sem_thinkcfg = True   # esse modelo não aceita: manda sem
+                payload["generationConfig"].pop("thinkingConfig", None)
+                req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
+                                             headers={"Content-Type": "application/json"}, method="POST")
+        return self._gemini_sse(req, on_chunk)
+
+    def _gemini_sse(self, req, on_chunk) -> str:
         full = ""
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with urllib.request.urlopen(req, timeout=getattr(self, "_stream_timeout", 45)) as resp:
             for raw in resp:
                 line = raw.decode("utf-8", "ignore").strip()
                 if not line.startswith("data:"):
@@ -9745,6 +9773,20 @@ class WebApi:
         t = re.sub(r"^(?:ei |oi |e ai )?(?:kemy|kemi) ", "", re.sub(r"\s+", " ", t))
         if not t or len(t) > 60:
             return False
+        if re.fullmatch(r"(?:por ?que|pq) (?:voce |vc )?(?:demorou|ta demorando|demora)(?: tanto)?(?: pra responder| pra falar)?|"
+                        r"(?:qual|que) ia (?:voce |vc )?usou|(?:qual|que) ia respondeu", t):
+            u = getattr(self.llm, "ultima_resposta", None)
+            if not u:
+                self._say_reply("Ainda não respondi nada com IA nesta sessão.")
+                return True
+            falhas = u.get("falhas") or []
+            txt = (f"Última resposta: **{u['prov']}** ({u['model']}). Começou a escrever em {u['ttft'] / 1000:.1f} s "
+                   f"e terminou em {u['total'] / 1000:.1f} s.")
+            if falhas:
+                txt += "\n\nAntes dela, falharam: " + "; ".join(f[:90] for f in falhas[:4]) + \
+                       ". Essas ficam no fim da fila por um tempo, pra não atrasar de novo."
+            self._say_reply(txt)
+            return True
         VUP, VDN, MUTE, NEXT, PREV, PLAY = 0xAF, 0xAE, 0xAD, 0xB0, 0xB1, 0xB3
         trat = self._tratamento()
         ok = lambda m: (self._say_reply(m + (f", {trat}." if trat else ".")), True)[1]
@@ -16781,6 +16823,9 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
             else:
                 ms = list(re.finditer(r"[.!?…](?=\s)|\n", limpo))
                 fim = ms[-1].end() if ms else 0
+                if not fim and buf["falado"] == 0 and len(limpo) > 70:   # 1ª frase longa: começa a falar na vírgula
+                    vs = [m.end() for m in re.finditer(r"[,;:](?=\s)", limpo) if m.end() >= 35]
+                    fim = vs[-1] if vs else 0
             fim = min(fim, 600)
             trecho = limpo[buf["falado"]:fim]
             if fim > buf["falado"] and trecho.strip():
@@ -17180,7 +17225,7 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         # "g1:" = vetores do gemini-embedding-001; os antigos (text-embedding-004) não são comparáveis
         return "g1:" + hashlib.md5((t or "").encode("utf-8", "ignore")).hexdigest()
 
-    def _embed(self, texts: list):
+    def _embed(self, texts: list, rapido: bool = False):
         """Gera embeddings via API grátis do Gemini (gemini-embedding-001, 768 dimensões normalizadas).
         O text-embedding-004 foi desligado pelo Google em 14/01/2026. None se indisponível."""
         keys = getattr(self.llm, "gemini_keys", None) or ([self.llm.gemini] if getattr(self.llm, "gemini", "") else [])
@@ -17194,7 +17239,7 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
                        "gemini-embedding-001:batchEmbedContents?key=" + k)
                 req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
                                              headers={"Content-Type": "application/json"})
-                d = self._http_json(req, timeout=15, tries=2)   # retry em rede instavel
+                d = self._http_json(req, timeout=4 if rapido else 15, tries=1 if rapido else 2)   # rápido = pergunta na hora
                 embs = [e.get("values") for e in (d or {}).get("embeddings", [])]
                 if embs and len(embs) == len(texts) and all(embs):
                     out = []
@@ -17203,6 +17248,8 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
                         out.append([x / n for x in v])
                     return out
             except Exception:
+                if rapido:
+                    return None   # na hora da conversa não fica tentando chave por chave
                 continue
         return None
 
@@ -17224,7 +17271,7 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         """Vetores de uma lista de textos (usa cache; embeda só os que faltam)."""
         miss = [t for t in texts if self._emb_key(t) not in self._emb_cache]
         if miss:
-            vs = self._embed(miss)
+            vs = self._embed(miss, rapido=len(miss) <= 3)
             if vs:
                 for t, v in zip(miss, vs):
                     self._emb_cache[self._emb_key(t)] = v

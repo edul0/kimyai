@@ -2044,6 +2044,29 @@ class MidiaEVozTests(unittest.TestCase):
             self.assertEqual(ouvinte._groq_whisper(b"RIFF....WAVE"), "")
 
 
+class LatenciaTests(unittest.TestCase):
+    def test_gemini_rapido_pede_pouco_pensamento_e_aceita_recusa(self):
+        cli = K.LLMClient.__new__(K.LLMClient)
+        cli.gemini, cli._stream_timeout = "k", 12
+        corpos = []
+
+        class Resp:
+            def __enter__(self): return iter([b'data: {"candidates":[{"content":{"parts":[{"text":"oi"}]}}]}\n'])
+            def __exit__(self, *a): return False
+
+        def falso(req, timeout=0):
+            corpos.append(json.loads(req.data))
+            if len(corpos) == 1:
+                raise K.urllib.error.HTTPError(req.full_url, 400, "bad", {}, None)
+            return Resp()
+        with um.patch.object(K.urllib.request, "urlopen", falso):
+            out = cli._gemini_stream("s", [{"role": "user", "content": "oi"}], "gemini-2.5-flash", lambda t: None, 100)
+        self.assertEqual(out, "oi")
+        self.assertEqual(corpos[0]["generationConfig"]["thinkingConfig"], {"thinkingBudget": 0})
+        self.assertNotIn("thinkingConfig", corpos[1]["generationConfig"])
+        self.assertTrue(cli._sem_thinkcfg)
+
+
 class PalmasTests(unittest.TestCase):
     @staticmethod
     def _bloco(amp, ruido=True, n=256):
