@@ -9788,9 +9788,12 @@ class WebApi:
             if nome == "nav_digitar":
                 texto = str(args.get("texto") or "")[:500]
                 # texto que não sai do seu pedido (ex.: dado seu puxado da memória) só com sua confirmação
-                pal = [w for w in re.findall(r"\w{3,}", texto.lower())]
-                do_pedido = sum(1 for w in pal if w in pedido.lower())
-                if pal and do_pedido < 0.6 * len(pal):
+                # toda palavra digitada tem que estar no seu pedido (palavra inteira; só conectivos ficam livres)
+                livres = {"de", "da", "do", "das", "dos", "e", "o", "a", "os", "as", "em", "no", "na", "nos", "nas",
+                          "para", "pra", "com", "por", "um", "uma", "the", "of", "and", "in", "to", "for"}
+                pedido_pal = set(re.findall(r"\w+", pedido.lower()))
+                fora = [w for w in re.findall(r"\w+", texto.lower()) if w not in pedido_pal and w not in livres]
+                if fora or re.search(r"[^\w\s.,!?'\"()-]", texto):
                     el = nav._alvo(args.get("n")) or {}
                     desc = (f"A Kemy quer digitar no site:\n\n\"{texto}\"\n\nCampo: {el.get('txt') or args.get('n')}")
                     if not self._perm_ok("nav_digitar", desc, "medium", lembrar=False):

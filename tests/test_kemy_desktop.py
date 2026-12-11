@@ -2409,7 +2409,9 @@ class AgenteNavegadorTests(unittest.TestCase):
         o._perm_ok = um.MagicMock(return_value=False)
         r = o._nav_tool("nav_digitar", {"n": 1, "texto": "cpf 123 endereço rua tal"}, "no navegador, pesquisa tênis")
         self.assertIn("NÃO permitiu", r); nav.digitar.assert_not_called()
-        o._nav_tool("nav_digitar", {"n": 1, "texto": "tênis"}, "no navegador, pesquisa tênis")
+        r = o._nav_tool("nav_digitar", {"n": 1, "texto": "tênis tênis tênis 4111222233334444"}, "no navegador, pesquisa tênis")
+        self.assertIn("NÃO permitiu", r)
+        o._nav_tool("nav_digitar", {"n": 1, "texto": "preço do tênis"}, "no navegador, pesquisa preço tênis")
         nav.digitar.assert_called_once()
 
     def test_clique_serio_so_com_pedido(self):
