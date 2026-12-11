@@ -464,11 +464,41 @@ def memoria_file() -> Path:
     return config_dir() / "kemy_memoria.json"
 
 
+_MEMORIA_LIXO_RE = re.compile(
+    r"(?i)\bjson\b|^\W*(?:responda|retorne|devolva|so |só |apenas |array|lista vazia|nenhum fato|nada dur[aá]vel|"
+    r"n[aã]o h[aá] fatos|sem fatos|ex\.?:|exemplo)|```|^\W*$")
+
+
+def limpar_memoria(frase) -> str:
+    """Tira resto de JSON/markdown de uma lembrança ('["tem um PC", "se' -> 'tem um PC').
+    Devolve '' se for lixo (eco da instrução, colchete solto, texto cortado sem sentido)."""
+    f = str(frase or "").strip()
+    if not f:
+        return ""
+    if f.count('"') >= 2 and re.search(r'^\W*\[?\s*"', f):
+        f = re.findall(r'"([^"]+)"', f)[0] if re.findall(r'"([^"]+)"', f) else f
+    f = re.sub(r'^[\s\[\]{}"\'`,.:;\-•*]+|[\s\[\]{}"\'`,:;\-•*]+$', "", f).strip()
+    if len(f) < 5 or _MEMORIA_LIXO_RE.search(f) or re.search(r'[\[\]{}]', f):
+        return ""
+    return f
+
+
 def load_memorias() -> list:
-    """Memoria persistente: licoes/preferencias que a Kemy aprendeu com o usuario."""
+    """Memoria persistente: licoes/preferencias que a Kemy aprendeu com o usuario.
+    Lembranças estragadas (resto de JSON salvo por engano) são limpas ao abrir."""
     try:
         d = json.loads(memoria_file().read_text(encoding="utf-8"))
-        return [str(x) for x in d] if isinstance(d, list) else []
+        if not isinstance(d, list):
+            return []
+        limpas, vistas = [], set()
+        for x in d:
+            f = limpar_memoria(x)
+            if f and f.lower() not in vistas:
+                vistas.add(f.lower())
+                limpas.append(f)
+        if len(limpas) != len(d):
+            save_memorias(limpas)
+        return limpas
     except Exception:
         return []
 
@@ -17052,7 +17082,7 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
     def _add_memory(self, frase: str) -> bool:
         """Adiciona uma lembranca EVITANDO duplicata/quase-duplicata (sobreposicao de palavras).
         Retorna True se guardou. Ex.: 'gosta de RPG' nao entra 2x, nem 'gosta de rpg e games'."""
-        frase = (frase or "").strip().rstrip(".!?").strip()
+        frase = limpar_memoria(frase).rstrip(".!?").strip()
         if not (4 < len(frase) < 140):
             return False
         fl = frase.lower()
@@ -17965,18 +17995,29 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
             self._after_speak()
 
     def _parse_facts(self, out: str) -> list:
+        """Lê a lista de fatos da IA. Aguenta bloco ```json, JSON cortado no meio e lista com '-';
+        texto solto (eco da instrução, explicação) NUNCA vira lembrança."""
+        txt = re.sub(r"```(?:json)?", "", out or "").strip()
         try:
-            mt = re.search(r"\[.*\]", out, re.DOTALL)
-            data = json.loads(mt.group(0) if mt else out)
-            return data if isinstance(data, list) else []
+            mt = re.search(r"\[.*\]", txt, re.DOTALL)
+            data = json.loads(mt.group(0) if mt else txt)
+            if isinstance(data, list):
+                return data
+            if isinstance(data, dict):   # {"fatos": [...]}
+                for v in data.values():
+                    if isinstance(v, list):
+                        return v
+            return []
         except Exception:
-            # fallback: linhas com "- fato"
-            facts = []
-            for ln in (out or "").splitlines():
-                ln = ln.strip().lstrip("-•* ").strip()
-                if len(ln) > 8:
-                    facts.append({"fato": ln, "confianca": "media"})
-            return facts[:8]
+            pass
+        if "[" in txt or '"' in txt:   # JSON cortado: aproveita só as frases que fecharam aspas
+            return [m for m in re.findall(r'"([^"\n]{4,140})"', txt) if m.lower() not in ("fato", "confianca", "media", "alta")][:8]
+        facts = []
+        for ln in txt.splitlines():   # só itens de lista ('- gosta de RPG'), nunca linha solta
+            m = re.match(r"^\s*(?:[-•*]|\d+[.)])\s+(.{5,140})$", ln)
+            if m:
+                facts.append({"fato": m.group(1).strip(), "confianca": "media"})
+        return facts[:8]
 
     @staticmethod
     def _cache_key(text: str) -> str:

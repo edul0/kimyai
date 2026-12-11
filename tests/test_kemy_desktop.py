@@ -2292,3 +2292,20 @@ class DecidirProjetoTests(unittest.TestCase):
     def test_so_comeca_projeto_quando_pedem(self):
         erros = [(t, p, e, K.decidir_construcao(t, p)) for t, p, e in self.CASOS if K.decidir_construcao(t, p) != e]
         self.assertEqual(erros, [])
+
+
+class MemoriaLimpaTests(unittest.TestCase):
+    def test_lixo_de_json_nao_vira_lembranca(self):
+        self.assertEqual(K.limpar_memoria('["tem um PC", "se'), "tem um PC")
+        self.assertEqual(K.limpar_memoria('["tem interesse em hardware de computador'), "tem interesse em hardware de computador")
+        self.assertEqual(K.limpar_memoria("SO um JSON"), "")
+        self.assertEqual(K.limpar_memoria("]"), "")
+        self.assertEqual(K.limpar_memoria("gosta de RPG"), "gosta de RPG")
+
+    def test_leitor_de_fatos_aguenta_json_cortado(self):
+        o = K.WebApi.__new__(K.WebApi)
+        self.assertEqual(o._parse_facts('```json\n["tem um PC", "gosta de RPG"]\n```'), ["tem um PC", "gosta de RPG"])
+        self.assertEqual(o._parse_facts('["tem um PC", "se'), ["tem um PC"])
+        self.assertEqual(o._parse_facts("SO um JSON\nnão há nada durável"), [])
+        self.assertEqual([f["fato"] for f in o._parse_facts("- gosta de café\n- mora em Curitiba")],
+                         ["gosta de café", "mora em Curitiba"])

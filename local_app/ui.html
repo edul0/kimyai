@@ -1347,19 +1347,19 @@
     </section>
   </div>
   <div id="meModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:76;align-items:center;justify-content:center">
-    <div style="background:var(--panel2);border:1px solid var(--line);border-radius:18px;width:640px;max-width:94%;max-height:90vh;overflow:auto">
-      <div style="padding:22px 24px;background:linear-gradient(135deg,rgba(60,231,200,.16),rgba(29,111,224,.16));border-bottom:1px solid var(--line);position:relative">
+    <div style="background:var(--bg2);box-shadow:0 24px 60px rgba(0,0,0,.55);border:1px solid var(--line);border-radius:18px;width:640px;max-width:94%;max-height:90vh;overflow:auto">
+      <div style="padding:22px 24px;background:linear-gradient(135deg,rgba(157,123,255,.22),rgba(91,52,214,.10));border-bottom:1px solid var(--line);position:relative">
         <button onclick="closeMe()" style="position:absolute;top:14px;right:16px;background:none;border:0;color:var(--muted);font-size:20px;cursor:pointer">✕</button>
-        <div style="font-size:13px;color:var(--muted);font-weight:700;letter-spacing:1px">🪞 PAINEL DE MIM</div>
+        <div style="font-size:13px;color:var(--muted);font-weight:700;letter-spacing:1px">PAINEL DE MIM</div>
         <div id="meNivel" style="font-size:24px;font-weight:800;margin-top:4px">—</div>
         <div id="meSince" style="color:var(--muted);font-size:13px;margin-top:2px"></div>
       </div>
-      <div id="meCounts" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:16px 24px"></div>
+      <div id="meCounts" style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;padding:16px 24px"></div>
       <div id="meBody" style="padding:0 24px 22px"></div>
     </div>
   </div>
   <div id="verModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:77;align-items:center;justify-content:center">
-    <div style="background:var(--panel2);border:1px solid var(--line);border-radius:16px;width:560px;max-width:94%;max-height:84vh;display:flex;flex-direction:column;overflow:hidden">
+    <div style="background:var(--bg2);box-shadow:0 24px 60px rgba(0,0,0,.55);border:1px solid var(--line);border-radius:16px;width:560px;max-width:94%;max-height:84vh;display:flex;flex-direction:column;overflow:hidden">
       <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line);font-weight:800">
         <span>🕐 Linha do tempo do projeto</span>
         <button onclick="closeVersions()" style="background:none;border:0;color:var(--muted);font-size:20px;cursor:pointer">✕</button>
@@ -1433,7 +1433,7 @@
     </div>
   </div>
   <div id="voiceModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:60;align-items:center;justify-content:center">
-    <div style="background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:24px;width:440px;max-width:92%">
+    <div style="background:var(--bg2);box-shadow:0 24px 60px rgba(0,0,0,.55);border:1px solid var(--line);border-radius:16px;padding:24px;width:440px;max-width:92%">
       <h3 style="margin:0 0 6px">🎙️ Voz personalizada (ElevenLabs)</h3>
       <p style="margin:0 0 14px;color:var(--muted);font-size:13px">Cole a chave da API e o Voice ID. Deixe o ID vazio para usar a voz padrão.</p>
       <input id="vKey" class="input" placeholder="Chave da API (xi-api-key)" style="width:100%;margin-bottom:10px;box-sizing:border-box"/>
@@ -1848,12 +1848,12 @@
   function _esc(s){ var d=document.createElement('div'); d.textContent=(s==null?'':String(s)); return d.innerHTML; }
   function showMePanel(d){
     d=d||{};
-    document.getElementById('meNivel').textContent='💚 '+(d.nivel||'Nos conhecendo');
+    document.getElementById('meNivel').textContent=(d.nivel||'Nos conhecendo');
     var dias=d.since_days||0;
     document.getElementById('meSince').textContent = dias>0
       ? ('A gente se conhece há '+dias+' dia'+(dias>1?'s':'')+(d.since?(' (desde '+d.since+')'):''))
-      : 'Estamos começando a nos conhecer 😊';
-    var c=d.counts||{}, tiles=[['Lembranças',c.memorias||0],['Habilidades',c.habilidades||0],['🧠 Cérebro',c.cerebro||0],['Conhecimento',c.conhecimento||0],['Vozes',c.vozes||0]];
+      : 'Estamos começando a nos conhecer.';
+    var c=d.counts||{}, tiles=[['Lembranças',c.memorias||0],['Habilidades',c.habilidades||0],['Cérebro',c.cerebro||0],['Conhecimento',c.conhecimento||0],['Vozes',c.vozes||0]];
     document.getElementById('meCounts').innerHTML = tiles.map(function(t){
       return '<div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center">'
         +'<div style="font-size:26px;font-weight:800">'+t[1]+'</div>'
@@ -1868,8 +1868,8 @@
     if(d.instrucoes) html+='<div style="margin:14px 0 6px;font-weight:700">Suas instruções</div><div style="background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:10px;font-size:13px;white-space:pre-wrap">'+_esc(d.instrucoes)+'</div>';
     html+=sec('O que eu sei de você', d.memorias, 'Ainda estou aprendendo — fala comigo que eu vou guardando.');
     html+=sec('Habilidades que aprendi a fazer', d.habilidades, 'Nenhuma ainda — me ensina uma tarefa do PC!');
-    html+=sec('🧠 Meu cérebro — lições que me tornam SUA', d.cerebro, 'Ainda vazio. Vou aprendendo do seu jeito conforme você me corrige e usa.');
-    html+=sec('Vozes que reconheço', d.vozes, 'Nenhuma cadastrada. Diga: "aprende minha voz como <seu nome>".');
+    html+=sec('Meu cérebro — lições que me tornam sua', d.cerebro, 'Ainda vazio. Vou aprendendo do seu jeito conforme você me corrige e usa.');
+    html+=sec('Vozes que reconheço', d.vozes, 'Nenhuma cadastrada. Diga: "aprende minha voz como &lt;seu nome&gt;".');
     document.getElementById('meBody').innerHTML=html;
     document.getElementById('meModal').style.display='flex';
   }
