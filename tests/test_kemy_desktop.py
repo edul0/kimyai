@@ -2155,6 +2155,37 @@ class PalmasTests(unittest.TestCase):
         self.assertFalse(self._toca(det, [(60, True)] * 40 + [(6000, True), (2500, True), (600, True)] + [(60, True)] * 120))
 
 
+class PalmasFalsoAlarmeTests(PalmasTests):
+    def test_dois_barulhos_de_forca_diferente_nao_acionam(self):
+        det = K.ClapDetector()
+        forte = [(30000, True), (9000, True), (900, True), (80, True)]
+        fraco = [(6500, True), (2500, True), (600, True), (80, True)]
+        self.assertFalse(self._toca(det, [(60, True)] * 40 + forte + [(60, True)] * 12 + fraco + [(60, True)] * 5))
+
+    def test_depois_de_acionar_espera_antes_de_religar(self):
+        det = K.ClapDetector()
+        palma = [(6000, True), (2500, True), (600, True), (80, True)]
+        dupla = palma + [(60, True)] * 12 + palma
+        self.assertTrue(self._toca(det, [(60, True)] * 40 + dupla + [(60, True)] * 5))
+        self.assertFalse(self._toca(det, [(60, True)] * 60 + dupla + [(60, True)] * 5))
+
+    def test_modo_conversa_desliga_sem_ninguem_falando(self):
+        o = K.WebApi.__new__(K.WebApi)
+        o.continuous, o.connected, o.busy = True, True, False
+        o._state = lambda *a: None
+        js, msgs = [], []
+        o._js = js.append
+        o._msg = lambda r, t, **k: msgs.append(t)
+        o.listen = lambda: None
+        o._on_listen_error("Nao entendi o audio.")
+        self.assertTrue(o.continuous)
+        self.assertEqual(msgs, [])
+        o._on_listen_error("Nao entendi o audio.")
+        self.assertFalse(o.continuous)
+        self.assertIn("modoFala(false)", js)
+        self.assertEqual(len(msgs), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
 

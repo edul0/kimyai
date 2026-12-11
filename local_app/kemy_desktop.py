@@ -769,7 +769,8 @@ class ClapDetector:
         self.last_clap = -10.0
         self.cooldown_until = 0.0
         self.sens = max(0.3, min(3.0, sens))
-        self.max_blocos = max(4, int(0.25 / self.dt))
+        self.max_blocos = max(4, int(0.16 / self.dt))   # palma morre em ~150 ms; batida/porta/fala duram mais
+        self.last_rms = 0.0
 
     @staticmethod
     def _stats(data: bytes):
@@ -791,24 +792,25 @@ class ClapDetector:
         disparou = False
         base = max(sum(self.hist) / len(self.hist), self.floor, 1.0)
         if self.cand is None:
-            if (rms > max(self.floor * 4.0, 500.0) / self.sens and peak > max(self.floor * 10.0, 2500.0) / self.sens
-                    and rms > base * 2.5 and zcr > 0.06):
+            if (rms > max(self.floor * 6.0, 900.0) / self.sens and peak > max(self.floor * 14.0, 5000.0) / self.sens
+                    and rms > base * 4.0 and zcr > 0.08):
                 self.cand = [self.t, rms, 0]
             else:
                 self.floor = 0.97 * self.floor + 0.03 * rms   # só aprende fundo fora de transiente
         else:
             self.cand[2] += 1
             self.cand[1] = max(self.cand[1], rms)
-            if rms < self.cand[1] * 0.3:                      # morreu rápido = palma
-                t0 = self.cand[0]
+            if rms < self.cand[1] * 0.25:                     # morreu rápido = palma
+                t0, forca = self.cand[0], self.cand[1]
                 self.cand = None
                 if t0 >= self.cooldown_until:
-                    if 0.1 <= t0 - self.last_clap <= 1.1:
+                    parecidas = self.last_rms > 0 and 0.4 <= forca / self.last_rms <= 2.5   # 2 palmas da mesma mão
+                    if 0.15 <= t0 - self.last_clap <= 0.9 and parecidas:
                         disparou = True
                         self.last_clap = -10.0
-                        self.cooldown_until = self.t + 2.0
+                        self.cooldown_until = self.t + 30.0   # um barulho repetido não religa toda hora
                     else:
-                        self.last_clap = t0
+                        self.last_clap, self.last_rms = t0, forca
             elif self.cand[2] > self.max_blocos:              # sustentado = voz/música, descarta
                 self.cand = None
         self.hist = self.hist[1:] + [rms]
@@ -15791,9 +15793,13 @@ class WebApi:
         self.speaker.stop()
         self.listener.listen_once(
             on_state=lambda s: self._state(s),
-            on_text=lambda t: self._handle(t),
+            on_text=self._on_voz_texto,
             on_error=self._on_listen_error,
         )
+
+    def _on_voz_texto(self, t: str) -> None:
+        self._conv_falhas = 0   # ouviu alguém: zera as tentativas sem fala
+        self._handle(t)
 
     def toggle_econ(self) -> None:
         """Liga/desliga o modo econômico (poupa tokens/cota: memória e histórico menores)."""
@@ -16279,8 +16285,18 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
                 self._js("setToggle('conv',false)")
             self._msg("sys", "🎤 Nenhum microfone disponivel neste PC. Desliguei a Conversa — pode digitar normalmente. (Conecte um microfone e defina como padrao no Windows para falar.)", store=False)
             return
+        if self.continuous:
+            self._conv_falhas = getattr(self, "_conv_falhas", 0) + 1
+            if self._conv_falhas >= 2:   # 2 tentativas sem ninguém falando: desliga sozinha, sem spam
+                self._conv_falhas = 0
+                self.continuous = False
+                self._js("setToggle('conv',false)")
+                self._js("modoFala(false)")
+                self._msg("sys", "Não ouvi ninguém falando, então desliguei o modo conversa.", store=False)
+                return
+            self._relisten_if_conv()   # 1ª falha: tenta de novo calada
+            return
         self._msg("sys", f"🎤 {e}", store=False)
-        self._relisten_if_conv()
 
     def _relisten_if_conv(self) -> None:
         # No modo Conversa, se nao ouviu nada, tenta de novo automaticamente.
