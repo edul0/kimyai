@@ -2216,3 +2216,39 @@ class SilencioWhisperTests(unittest.TestCase):
         ouvinte._groq_whisper = groq
         self.assertEqual(ouvinte._transcribe(audio), "")
         ouvinte._recognizer.recognize_google.assert_not_called()
+
+
+class ContextoConversaTests(unittest.TestCase):
+    def _kemy(self, log):
+        o = K.WebApi.__new__(K.WebApi)
+        o._cur = lambda: {"log": log}
+        o.llm = um.Mock()
+        return o
+
+    def test_continuacao_vira_pedido_completo(self):
+        agora = K.time.time()
+        o = self._kemy([{"r": "user", "t": "como vai estar o tempo hoje em Curitiba?", "ts": agora - 30},
+                        {"r": "kemy", "t": "Hoje em Curitiba: 18°C e nublado.", "ts": agora - 20},
+                        {"r": "user", "t": "e amanhã?", "ts": agora}])
+        o.llm.chat.return_value = "como vai estar o tempo amanhã em Curitiba?"
+        self.assertEqual(o._resolver_seguimento("e amanhã?"), "como vai estar o tempo amanhã em Curitiba?")
+
+    def test_pedido_independente_nao_chama_ia(self):
+        agora = K.time.time()
+        o = self._kemy([{"r": "kemy", "t": "Oi!", "ts": agora - 5}, {"r": "user", "t": "x", "ts": agora}])
+        self.assertEqual(o._resolver_seguimento("qual a capital da França hoje em dia"), "")
+        self.assertEqual(o._resolver_seguimento("valeu"), "")
+        o.llm.chat.assert_not_called()
+
+    def test_conversa_parada_nao_resolve(self):
+        velho = K.time.time() - 7200
+        o = self._kemy([{"r": "kemy", "t": "Tocando Matuê.", "ts": velho}, {"r": "user", "t": "de novo", "ts": velho}])
+        self.assertEqual(o._resolver_seguimento("toca de novo"), "")
+        o.llm.chat.assert_not_called()
+
+    def test_historico_enxuto_corta_so_as_antigas(self):
+        o = K.WebApi.__new__(K.WebApi)
+        msgs = [{"role": "assistant", "content": "x" * 5000}] + [{"role": "user", "content": "oi"}] * 5
+        out = o._hist_enxuto(msgs, 20)
+        self.assertLess(len(out[0]["content"]), 1500)
+        self.assertEqual(len(out), 6)

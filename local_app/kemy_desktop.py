@@ -2954,6 +2954,16 @@ SYSTEM_PROMPT = (
 )
 
 # Prompt LEVE para bate-papo (respostas rapidas, sem o peso das regras de codigo).
+REGRA_CONTEXTO = (
+    "\n\n[CONTEXTO DA CONVERSA — muito importante:\n"
+    "- Leia as mensagens anteriores antes de responder. A última mensagem quase sempre CONTINUA o assunto atual.\n"
+    "- Mensagem curta ou com 'isso', 'esse', 'ele', 'e amanhã?', 'de novo', 'o outro', 'não, …' se refere ao que "
+    "acabou de ser falado: responda sobre ESSE assunto.\n"
+    "- Não mude de assunto, não comece tarefa, projeto ou código que não foi pedido, não repita o que já fez.\n"
+    "- Correção ('não, eu quis dizer…') substitui o pedido anterior: refaça do jeito corrigido.\n"
+    "- Se for ambíguo de verdade, faça UMA pergunta curta em vez de chutar.]"
+)
+
 CHAT_PROMPT = (
     "Voce e a Kemy: uma COMPANHEIRA de verdade (nao um assistente generico). Brasileira, calorosa, "
     "esperta e com personalidade propria — uma amiga que manja de tecnologia, jogos e cria coisas com "
@@ -13205,6 +13215,63 @@ class WebApi:
         self._say_reply(f"Prontinho, agora eu falo com a voz {alvo[1]}! O que achou?{extra}")
         return True
 
+    _SEGUE_RE = re.compile(
+        r"(?i)^(?:e|mas|entao|então|tá,|ta,|ok,?|não,?|nao,?)\s|\b(?:isso|isto|disso|nisso|esse|essa|esses|essas|desse|dessa|"
+        r"nesse|nessa|ele|ela|eles|elas|dele|dela|nele|nela|o mesmo|a mesma|de novo|outra vez|mais uma vez|outro|outra|"
+        r"anterior|o primeiro|a primeira|o segundo|a segunda|o terceiro|a terceira|o [1-9]\b|a [1-9]\b|o ultimo|a ultima|"
+        r"o último|a última|eu quis dizer|na verdade|não era|nao era|era pra|era para|continua|continue|o resto)\b")
+    _CURTA_OK_RE = re.compile(
+        r"(?i)^(?:sim|s|não|nao|n|ok|okay|beleza|blz|valeu|obrigad[oa]|vlw|pode|pode sim|claro|bora|isso mesmo|exato|"
+        r"para|pare|chega|tchau|oi|olá|ola|bom dia|boa tarde|boa noite|kkk+|haha+|rs+|top|legal|show|"
+        r"continua(?:r)?(?: o v[ií]deo| a m[uú]sica)?|despausa|pausa|pr[oó]xima|volta|soneca|"
+        r"(?:terminei|conclu[ií]|fiz|apaga|remove|cancela|testa|liga|desliga|pausa) (?:a|o) (?:tarefa |rotina |alarme |lembrete )?[1-9])[!.?]*$")
+
+    def _resolver_seguimento(self, text: str) -> str:
+        """Mensagem que só faz sentido com a conversa ('e amanhã?', 'faz de novo', 'não, o outro')
+        vira um pedido completo, pra Kemy não pular pra algo nada a ver. Só chama a IA quando precisa."""
+        t = (text or "").strip()
+        if not t or len(t) > 120 or len(t.split()) > 14 or self._CURTA_OK_RE.match(t):
+            return ""
+        if not self._SEGUE_RE.search(t) and len(t.split()) > 3:
+            return ""
+        it = self._cur()
+        log = [e for e in ((it or {}).get("log") or []) if e.get("t")]
+        if len(log) < 2 or not any(e.get("r") == "kemy" for e in log[-6:-1]):
+            return ""
+        ult = max((float(e.get("ts") or 0) for e in log[-6:-1] if e.get("r") == "kemy"), default=0)
+        if ult and time.time() - ult > 1800:
+            return ""   # conversa parada há mais de 30 min: mensagem nova é assunto novo
+        if is_build_request(t) and len(t.split()) > 6:
+            return ""
+        anteriores = "\n".join(("Kemy" if e.get("r") == "kemy" else "Usuário") + ": " + str(e.get("t", ""))[:400]
+                               for e in log[-7:-1])
+        try:
+            r = self.llm.chat(
+                "Você reescreve a ÚLTIMA mensagem do usuário como um pedido completo e independente, usando a "
+                "conversa para resolver 'isso', 'ele', 'e amanhã?', 'de novo', 'o outro', correções etc. "
+                "Mantenha o português e o jeito de falar, em uma frase curta. Não responda o pedido. Não invente nada "
+                "que não esteja na conversa. Se a mensagem já é independente ou não dá pra saber, devolva ela IGUAL. "
+                "Responda só a frase.",
+                [{"role": "user", "content": f"CONVERSA:\n{anteriores}\n\nÚLTIMA MENSAGEM: {t}"}],
+                max_tokens=80, fast=True)
+        except Exception:
+            return ""
+        r = (r or "").strip().strip('"\'“”').splitlines()[0].strip() if r else ""
+        if not r or len(r) > 220 or r.lower() == t.lower() or r.lower().startswith(("desculp", "não sei", "nao sei")):
+            return ""
+        return r
+
+    def _hist_enxuto(self, msgs: list, n: int) -> list:
+        """Últimas n mensagens; as mais antigas ficam encurtadas (código gigante não empurra a conversa pra fora)."""
+        msgs = list(msgs or [])[-n:]
+        out = []
+        for i, m in enumerate(msgs):
+            c = str(m.get("content", ""))
+            if i < len(msgs) - 4 and len(c) > 1500:
+                c = c[:1000] + "\n[…]\n" + c[-300:]
+            out.append({**m, "content": c})
+        return out
+
     def _say_reply(self, msg: str) -> None:
         """Responde no chat + voz e volta pro idle (atalho pros handlers do Jarvis)."""
         self._msg("kemy", msg)
@@ -16150,6 +16217,11 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         self._msg("user", text)
         if self._maybe_confirm_habit(text):   # respondeu à oferta de atalho ("sim/não")
             return
+        self._sentido_msg = ""
+        resolvido = self._resolver_seguimento(text)   # 'e amanhã?' -> 'previsão do tempo para amanhã'
+        if resolvido:
+            self._sentido_msg = resolvido
+            text = resolvido
         if self._maybe_alexa(text):   # timer, despertador, lista de compras
             return
         if self._maybe_automacao(text):   # 'todo dia às 8h me manda as notícias' / 'minhas automações'
@@ -17874,7 +17946,10 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         quem = (f"\n[Quem esta falando agora: {self._current_speaker}. Trate essa pessoa pelo nome.]"
                 if getattr(self, "_current_speaker", "") else "")
         if not build:
-            system = mem + CHAT_PROMPT + "\n" + self._now_context() + quem + (web or "")
+            system = mem + CHAT_PROMPT + "\n" + self._now_context() + quem + (web or "") + REGRA_CONTEXTO
+            sentido = getattr(self, "_sentido_msg", "")
+            if sentido and sentido.strip().lower() != (text or "").strip().lower():
+                system += f"\n[No contexto da conversa, a última mensagem quer dizer: {sentido}]"
             # 3 niveis pra economizar a cota do GPT-5: casual->Gemini Flash, smart->Cerebras gpt-oss-120b,
             # hard->GPT-5. Pergunta dificil ganha resposta aprofundada + mais memoria.
             tier = self._chat_tier(text)
@@ -17890,9 +17965,10 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
                            "alternativas e seja precisa. Pode usar a extensao que precisar (sem encher linguica). "
                            "Mantenha seu jeito caloroso e natural, mas aqui a PRIORIDADE e ser util e certeira — "
                            "nada de resposta rasa de uma linha. Se nao tiver certeza, diga o que sabe e o que checar.")
-            hist_n = 18 if tier == "hard" else (12 if tier == "smart" else 8)
+            hist_n = 24 if tier == "hard" else (18 if tier == "smart" else 14)
             if papo:
-                hist_n = 16   # conversa: lembra bem do que acabou de ser dito (mensagem curta = barato)
+                hist_n = 20   # conversa: lembra bem do que acabou de ser dito (mensagem curta = barato)
+            msgs = self._hist_enxuto(msgs, hist_n)
             # CACHE de respostas repetidas: pergunta factual repetida -> devolve na hora (poupa token).
             # Pula conteudo sensivel ao tempo/pessoal (hora, hoje, noticia, cotacao…).
             temporal = re.search(r"(?i)\b(hoje|agora|ontem|amanh|que horas|hora|data|noticia|notícia|"
@@ -17930,12 +18006,12 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
             try:
                 if pro:
                     # NÍVEL FABLE: pergunta difícil ganha best-of-2 + juiz (test-time compute).
-                    reply = self._answer_pro(system, msgs[-hist_n:], text, tier)
+                    reply = self._answer_pro(system, msgs, text, tier)
                     if not reply:
                         raise RuntimeError("pro vazio")
                     reply = self._reflect_facts(text, reply)   # duvida de si: confere fatos na web
                 else:
-                    reply = self._chat_streaming(system, msgs[-hist_n:], tier=tier)   # resposta em tempo real
+                    reply = self._chat_streaming(system, msgs, tier=tier)   # resposta em tempo real
                     self._streamed_done = True
             except Exception:
                 if getattr(self, "_spoke_stream", False):   # falou um pedaço e a IA caiu: a resposta nova é falada inteira
@@ -17945,7 +18021,7 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
                         pass
                     self._spoke_stream = False
                 mt, fa, pf = _chat_tier_params(tier)
-                reply = self.llm.chat(system, msgs[-hist_n:], max_tokens=mt, fast=fa, prefer=pf)
+                reply = self.llm.chat(system, msgs, max_tokens=mt, fast=fa, prefer=pf)
             fixed = self._code_selfcheck(reply)   # código Python da resposta precisa ao menos compilar
             if fixed:
                 if getattr(self, "_streamed_done", False):   # já apareceu na tela: manda a correção logo abaixo
