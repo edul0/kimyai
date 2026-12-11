@@ -9765,7 +9765,12 @@ class WebApi:
                 url = str(args.get("url") or "")
                 # anti-exfiltração: só abre endereço que veio do seu pedido, de busca, ou de link visto na página
                 vistos = nav.urls_vistas | getattr(self, "_jarvis_urls", set())
-                if url not in vistos and not re.match(r"^https?://[^/]+/?$", url):
+                # endereço "puro" (só o site) vale apenas se VOCÊ escreveu esse site no pedido
+                host = (urllib.parse.urlparse(url).hostname or "").lower().removeprefix("www.")
+                digitados = {h.lower().removeprefix("www.") for h in re.findall(
+                    r"(?i)\b((?:[a-z0-9-]{1,40}\.)+(?:com|br|net|org|gov|edu|io|app|dev|tv|me|info)(?:\.br)?)\b", pedido)}
+                puro_ok = bool(re.match(r"^https?://[^/?#@]+/?$", url)) and host in digitados
+                if url not in vistos and not puro_ok:
                     return ("Recusado: só abro endereços do pedido, de resultados de busca ou de links da página. "
                             "Use nav_pesquisar ou clique no link.")
                 if not is_public_url(url):
@@ -9781,8 +9786,18 @@ class WebApi:
                 pedido_serio = bool(re.search(r"(?i)\b(compr|pag|envi|mand|public|post|exclu|apag|delet|assin)", pedido))
                 return nav.clicar(args.get("n"), permitido_arriscado=pedido_serio)
             if nome == "nav_digitar":
+                texto = str(args.get("texto") or "")[:500]
+                # texto que não sai do seu pedido (ex.: dado seu puxado da memória) só com sua confirmação
+                pal = [w for w in re.findall(r"\w{3,}", texto.lower())]
+                do_pedido = sum(1 for w in pal if w in pedido.lower())
+                if pal and do_pedido < 0.6 * len(pal):
+                    el = nav._alvo(args.get("n")) or {}
+                    desc = (f"A Kemy quer digitar no site:\n\n\"{texto}\"\n\nCampo: {el.get('txt') or args.get('n')}")
+                    if not self._perm_ok("nav_digitar", desc, "medium", lembrar=False):
+                        return "O usuário NÃO permitiu digitar isso. Não tente de novo; siga sem."
                 self._msg("sys", "Digitando no campo…", store=False)
-                return nav.digitar(args.get("n"), str(args.get("texto") or ""), bool(args.get("enter")))
+                serio = bool(re.search(r"(?i)\b(compr|pag|envi|mand|public|post|entr[ae] na (?:minha )?conta|log(?:a|in))", pedido))
+                return nav.digitar(args.get("n"), texto, bool(args.get("enter")), permitido_arriscado=serio)
             if nome == "nav_rolar":
                 return nav.rolar(args.get("baixo", True) is not False)
             if nome == "nav_voltar":

@@ -28,6 +28,22 @@ _CLIQUE_ARRISCADO = re.compile(
     r"buy|pay|purchase|place order|delete|send|publish|subscribe)\w*")
 
 
+def _privado(url: str) -> bool:
+    """Endereço de rede local/loopback (pelo nome ou IP resolvido)."""
+    import ipaddress
+    host = (urllib.parse.urlparse(url).hostname or "").strip("[]").lower()
+    if not host or host == "localhost" or host.endswith((".local", ".lan", ".internal")):
+        return True
+    try:
+        ips = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            ips = [ipaddress.ip_address(i[4][0]) for i in socket.getaddrinfo(host, None)[:4]]
+        except Exception:
+            return False
+    return any(i.is_private or i.is_loopback or i.is_link_local or i.is_reserved for i in ips)
+
+
 def _achar_navegador() -> str:
     cands = []
     for base in (os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
@@ -276,6 +292,11 @@ class Navegador:
         el = self._alvo(n)
         if not el:
             return f"Elemento [{n}] não existe. Use 'ver' de novo."
+        href = el.get("href") or ""
+        if href and not re.match(r"(?i)^https?://", href) and not href.startswith("javascript:void"):
+            return f"Recusado: [{n}] não é um link web."
+        if href and _privado(href):
+            return f"Recusado: [{n}] leva pra rede local/localhost."
         if _CLIQUE_ARRISCADO.search(el.get("txt", "")) and not permitido_arriscado:
             return (f"Recusado: [{n}] '{el['txt']}' faria uma ação séria (compra/envio/exclusão). "
                     "Só faço isso se o usuário pedir explicitamente.")
@@ -285,12 +306,21 @@ class Navegador:
         self._esperar_carregar(8)
         return self.ver()
 
-    def digitar(self, n, texto: str, enter: bool = False) -> str:
+    def digitar(self, n, texto: str, enter: bool = False, permitido_arriscado: bool = False) -> str:
         el = self._alvo(n)
         if not el:
             return f"Elemento [{n}] não existe. Use 'ver' de novo."
         if el.get("tipo") == "password":
             return "Recusado: não digito em campo de senha. Peça pro usuário digitar."
+        if enter and not permitido_arriscado:
+            # enviar formulário de login/compra/envio é ação séria: só com pedido explícito
+            botoes = self._js(self._sel(n) + "const f=e&&e.form;if(!f)return '';"
+                              "if(f.querySelector('input[type=password]'))return 'senha';"
+                              "return [...f.querySelectorAll('button,input[type=submit]')].map(b=>b.innerText||b.value||'')"
+                              ".join(' ')+' '+(f.getAttribute('action')||'')})()") or ""
+            if botoes == "senha" or _CLIQUE_ARRISCADO.search(botoes):
+                return ("Recusado: enviar esse formulário faria uma ação séria (login/compra/envio). "
+                        "Só faço se o usuário pedir explicitamente.")
         texto = str(texto)[:500]
         try:
             self._cmd("Page.bringToFront", {})

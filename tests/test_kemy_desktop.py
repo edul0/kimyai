@@ -2392,6 +2392,26 @@ class AgenteNavegadorTests(unittest.TestCase):
             o._nav_tool("nav_abrir", {"url": "https://example.com/produto"}, "no navegador, abre a loja")
         nav.abrir.assert_called_once()
 
+    def test_site_puro_so_se_digitado(self):
+        o = self._api()
+        nav = um.MagicMock(); nav.urls_vistas = set()
+        o._nav = nav; o._jarvis_urls = set(); o._msg = lambda *a, **k: None
+        r = o._nav_tool("nav_abrir", {"url": "https://segredo123.evil.com/"}, "no navegador, abre a loja")
+        self.assertIn("Recusado", r)
+        with um.patch.object(K, "is_public_url", return_value=True):
+            o._nav_tool("nav_abrir", {"url": "https://www.detran.sp.gov.br/"}, "entra no site detran.sp.gov.br")
+        nav.abrir.assert_called_once()
+
+    def test_digitar_dado_fora_do_pedido_pede_permissao(self):
+        o = self._api()
+        nav = um.MagicMock(); nav._alvo.return_value = {"txt": "Busca"}
+        o._nav = nav; o._msg = lambda *a, **k: None
+        o._perm_ok = um.MagicMock(return_value=False)
+        r = o._nav_tool("nav_digitar", {"n": 1, "texto": "cpf 123 endereço rua tal"}, "no navegador, pesquisa tênis")
+        self.assertIn("NÃO permitiu", r); nav.digitar.assert_not_called()
+        o._nav_tool("nav_digitar", {"n": 1, "texto": "tênis"}, "no navegador, pesquisa tênis")
+        nav.digitar.assert_called_once()
+
     def test_clique_serio_so_com_pedido(self):
         o = self._api()
         nav = um.MagicMock()
@@ -2422,3 +2442,5 @@ class NavegadorModuloTests(unittest.TestCase):
         self.assertIn("senha", n.digitar(1, "x"))
         self.assertIn("Recusado", n.clicar(2))
         self.assertIn("http", n.abrir("file:///etc/passwd"))
+        n.mapa[3] = {"tag": "a", "tipo": "", "txt": "roteador", "href": "http://192.168.0.1/admin"}
+        self.assertIn("rede local", n.clicar(3))
