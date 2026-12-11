@@ -16750,7 +16750,7 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
             self._msg("kemy", f"Não consegui tirar o print: {exc}")
             self._after_speak()
 
-    _PAPO_RE = re.compile(r"(?i)\b(voc[eê]|vc|tu|te|contigo|kemy|sinto|sentindo|triste|feliz|cansad\w*|"
+    _PAPO_RE = re.compile(r"(?i)\b(voc[eê]|vc|tu|te|contigo|kemy|seu|sua|teu|tua|seus|suas|sinto|sentindo|triste|feliz|cansad\w*|"
                           r"ansios\w*|saudade|t[eé]dio|entediad\w*|amo|gosto d[ea]|acha (de|que)|lembra|conversar|"
                           r"papo|me conta|me fala|t[oô]|estou|tava|meu dia|minha vida|sonho|medo|bom dia|boa noite|"
                           r"boa tarde|oi+|ol[aá]|e a[ií]|kkk+|haha+|rs+)\b")
@@ -20454,12 +20454,20 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
                   "quanto custa", "quem é", "quem e", "documentação", "documentacao", "como faço", "como faco")
         is_question = low.endswith("?") or low.split(" ", 1)[0] in (
             "quem", "quando", "onde", "quanto", "qual", "quais", "como", "porque", "por")
-        auto = auto and (not explicit) and (not is_build_request(text)) and \
+        sobre_ela = bool(re.search(r"(?i)\b(voc[eê]|vc|seu|sua|teu|tua|kemy)\b", low)) and not any(w in low for w in atuais[5:])
+        auto = auto and (not explicit) and (not sobre_ela) and (not is_build_request(text)) and \
             (any(w in low for w in atuais) or (is_question and len(low) > 18))
         if explicit or auto:
             q = text.split(":", 1)[1].strip() if (explicit and ":" in text) else text
             self._msg("sys", f"Buscando na web: {q[:80]}", store=False)
-            r = web_search(q)
+            if explicit:
+                r = web_search(q)
+            else:   # busca automática: no máximo 7 s; depois disso responde sem ela
+                caixa: dict = {}
+                th = threading.Thread(target=lambda: caixa.setdefault("r", web_search(q)), daemon=True)
+                th.start()
+                th.join(7)
+                r = caixa.get("r", "")
             if r:
                 extra += f"\n\nRESULTADOS DA WEB para '{q}':\n{r}"
         if extra:

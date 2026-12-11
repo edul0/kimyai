@@ -2067,6 +2067,17 @@ class LatenciaTests(unittest.TestCase):
         self.assertTrue(cli._sem_thinkcfg)
 
 
+class PapoRapidoTests(unittest.TestCase):
+    def test_pergunta_sobre_ela_e_papo_sem_web(self):
+        o = K.WebApi.__new__(K.WebApi)
+        o._msg = lambda *a, **k: None
+        for f in ("como foi o seu dia?", "e aí, como foi teu dia hoje?", "qual sua comida favorita?"):
+            self.assertTrue(o._is_smalltalk(f), f)
+        with um.patch.object(K, "web_search", side_effect=AssertionError("não devia buscar")):
+            self.assertEqual(o._web_context("como foi o seu dia hoje?", auto=True), "")
+        self.assertFalse(o._is_smalltalk("qual o preço do dólar hoje?"))
+
+
 class PalmasTests(unittest.TestCase):
     @staticmethod
     def _bloco(amp, ruido=True, n=256):
