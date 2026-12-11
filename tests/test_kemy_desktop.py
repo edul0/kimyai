@@ -2078,6 +2078,18 @@ class PapoRapidoTests(unittest.TestCase):
         self.assertFalse(o._is_smalltalk("qual o preço do dólar hoje?"))
 
 
+class NomeKemyTests(unittest.TestCase):
+    def test_corrige_nome_mal_ouvido_so_quando_chama_ela(self):
+        c = K.corrigir_nome
+        self.assertEqual(c("creme, abre o chrome"), "Kemy, abre o chrome")
+        self.assertEqual(c("ei kenny pausa o vídeo"), "ei Kemy pausa o vídeo")
+        self.assertEqual(c("Time, que horas são?"), "Kemy, que horas são?")
+        self.assertEqual(c("obrigado kenny"), "obrigado Kemy")
+        self.assertEqual(c("o time ganhou ontem"), "o time ganhou ontem")
+        self.assertEqual(c("time do flamengo jogou"), "time do flamengo jogou")
+        self.assertEqual(c("passa o creme pra mim"), "passa o creme pra mim")
+
+
 class PalmasTests(unittest.TestCase):
     @staticmethod
     def _bloco(amp, ruido=True, n=256):

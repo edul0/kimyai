@@ -5388,6 +5388,26 @@ class Speaker:
                 pass
 
 
+# Como o reconhecedor costuma ouvir "Kemy": creme, kenny, keny, kemi, quemy, cami, time...
+_NOME_ERRADO = (r"(?:k|c|qu)[eéêiy]m+(?:y|i|e|ie|ey)?|(?:k|c|qu)[eéê]n+(?:y|i|ie|ey)|cr[eéê]m(?:e|y|i)|"
+                r"kimm?y|kimi|kami|camy|cammy|remy|kely|kelly|time|tim+y")
+_NOME_INICIO_RE = re.compile(r"(?i)^(\W*(?:(?:ei|hey|oi|ô|o|ok|e a[ií]|fala)[,\s]+)?)(" + _NOME_ERRADO + r")\b(?=[\s,.!?]|$)")
+_NOME_SAUDA_RE = re.compile(r"(?i)\b(obrigad[oa]|valeu|vlw|tchau|boa noite|bom dia|boa tarde|te amo)([,\s]+)(" + _NOME_ERRADO + r")\b")
+
+
+def corrigir_nome(txt: str) -> str:
+    """Troca o nome mal ouvido por 'Kemy' quando ele está no lugar de chamar ela: no começo da fala
+    ('creme, abre o chrome' / 'ei kenny') ou depois de 'obrigado/valeu/tchau'. No meio da frase não
+    mexe ('o time ganhou' continua igual)."""
+    t = (txt or "").strip()
+    if not t:
+        return t
+    m = _NOME_INICIO_RE.match(t)
+    if m and not (m.group(2).lower() == "time" and re.match(r"(?i)time\s+(do|da|de|dele|dela|ganhou|perdeu|jogou|vai|t[aá])\b", t[m.start(2):])):
+        t = t[:m.start(2)] + "Kemy" + t[m.end(2):]
+    return _NOME_SAUDA_RE.sub(lambda mm: mm.group(1) + mm.group(2) + "Kemy", t)
+
+
 class Listener:
     def __init__(self) -> None:
         self.available = VOICE_SUPPORT["stt"]
@@ -5442,7 +5462,7 @@ class Listener:
         if not chaves or not wav or time.time() < getattr(self, "_groq_stt_pausa", 0):
             return ""
         dica = os.environ.get("KEMY_VOCABULARIO", "") or \
-            "Kemy, pausa o vídeo, continua, YouTube, Spotify, Netflix, Ambilight, PS5, abre o Chrome, status do PC."
+            "A assistente se chama Kemy (fala-se Kêmi). Ei Kemy. Kemy, pausa o vídeo, continua, YouTube, Spotify, Netflix, Ambilight, PS5, abre o Chrome, status do PC."
         lim = "----kemy" + uuid.uuid4().hex
         def campo(n, v):
             return f"--{lim}\r\nContent-Disposition: form-data; name=\"{n}\"\r\n\r\n{v}\r\n".encode("utf-8")
@@ -5479,7 +5499,7 @@ class Listener:
         if wav:
             txt = self._groq_whisper(wav)
             if txt:
-                return txt
+                return corrigir_nome(txt)
         m = self._whisper_model()
         if m is not None and wav:
             try:
@@ -5499,12 +5519,12 @@ class Listener:
                 segs, _info = m.transcribe(arr, language="pt", vad_filter=True)
                 txt = " ".join(s.text for s in segs).strip()
                 if txt:
-                    return txt
+                    return corrigir_nome(txt)
             except Exception:
                 pass
         # fallback: Google (grátis, precisa internet)
         try:
-            return self._recognizer.recognize_google(audio, language="pt-BR") or ""
+            return corrigir_nome(self._recognizer.recognize_google(audio, language="pt-BR") or "")
         except Exception:
             return ""
 
@@ -16281,7 +16301,7 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
     def _wake_loop(self) -> None:
         """Escuta em segundo plano; ao ouvir 'Kemy', trata o resto da fala como comando.
         Tolera variações que o reconhecedor faz (kemi, kemmy, quem é…)."""
-        WAKE = ("kemy", "kemi", "kemmy", "quemy", "kem ", "quem é", "remy", "kely")
+        WAKE = ("kemy", "kemi", "kemmy", "quemy", "kem ", "quem é", "remy", "kely", "kenny", "keny", "creme")
         while not self._quitting and self.wake_on:
             if self.busy or self._speaking or self.continuous:
                 time.sleep(0.4)
