@@ -2252,3 +2252,22 @@ class ContextoConversaTests(unittest.TestCase):
         out = o._hist_enxuto(msgs, 20)
         self.assertLess(len(out[0]["content"]), 1500)
         self.assertEqual(len(out), 6)
+
+
+class JanelaContextoTests(unittest.TestCase):
+    def test_medidor_conta_so_o_que_nao_foi_resumido(self):
+        o = K.WebApi.__new__(K.WebApi)
+        conv = {"log": [{"r": "user", "t": "x" * 36000}] + [{"r": "kemy", "t": "y" * 3600}], "summary": "", "sum_at": 0}
+        o._cur = lambda: conv
+        with um.patch.dict(K.os.environ, {"KEMY_CONTEXTO_MAX": "32000"}):
+            cheio = o.contexto_info()
+            conv["sum_at"], conv["summary"] = 1, "resumo curto"
+            depois = o.contexto_info()
+        self.assertGreater(cheio["pct"], depois["pct"])
+        self.assertTrue(depois["tem_resumo"])
+
+    def test_reescrita_nao_dispara_acao_perigosa(self):
+        o = K.WebApi.__new__(K.WebApi)
+        self.assertTrue(o._seguimento_seguro("como vai estar o tempo amanhã em Curitiba?"))
+        self.assertFalse(o._seguimento_seguro("desliga o pc agora"))
+        self.assertFalse(o._seguimento_seguro("manda o resumo das notícias por email pro chefe"))
