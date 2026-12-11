@@ -18115,9 +18115,15 @@ $ok=Await ($alvo.TryPlayAsync()) ([bool]);"PLAY:$ok"
         # Ver a tela do usuario.
         if re.search(r"(?i)(v[eê]j?a?|olh[ae]|enxerg\w+|analis\w+|print).{0,20}(minha )?tela|o que (tem|h[aá]|aparece|esta|tô|to|estou) (na|vendo na|aqui na)?\s*(minha )?tela", text):
             return self._screen_reply(text), None
-        current = relevant_project_files(base, text)   # RAG de codebase (so o relevante em projetos grandes)
+        # papo ("como foi seu dia?") nunca vira tarefa de código, mesmo com um projeto aberto na conversa
+        so_papo = self._is_smalltalk(text) and not is_build_request(text)
+        current = "" if so_papo else relevant_project_files(base, text)   # RAG de codebase (só o relevante)
         # Conversa simples -> prompt LEVE e resposta rapida; criar/editar codigo -> prompt completo.
-        build = is_build_request(text) or bool(current)
+        # Projeto aberto só vira tarefa de código quando a mensagem fala do projeto (não "qual a capital da França?")
+        do_projeto = bool(re.search(r"(?i)\b(site|p[aá]gina|projeto|c[oó]digo|arquivo|bot[aã]o|menu|layout|cor(es)?|fonte|"
+                                    r"imagem|imagens|foto|css|html|js|script|erro|bug|funciona|quebr|tela|se[çc][aã]o|"
+                                    r"rodap[eé]|cabe[çc]alho|formul[aá]rio|banner|logo|texto d|deploy|publica|app)\b", text or ""))
+        build = (not so_papo) and (is_build_request(text) or (bool(current) and do_projeto))
         msgs = []
         for e in (it.get("log") if it else []) or []:
             msgs.append({"role": "assistant" if e.get("r") == "kemy" else "user", "content": e.get("t", "")})
